@@ -1,0 +1,867 @@
+package pl.bartek.aurishud;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothSocket;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.IBinder;
+
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.reflect.Method;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+
+public class ObdService extends Service {
+    public static final String ACTION_START = "pl.bartek.aurishud.START";
+    public static final String ACTION_RECONNECT = "pl.bartek.aurishud.RECONNECT";
+    public static final String ACTION_SCAN_DTC = "pl.bartek.aurishud.SCAN_DTC";
+    public static final String ACTION_CLEAR_DTC = "pl.bartek.aurishud.CLEAR_DTC";
+    public static final String ACTION_SET_FAN = "pl.bartek.aurishud.SET_FAN";
+    public static final String ACTION_TOGGLE_LOG = "pl.bartek.aurishud.TOGGLE_LOG";
+    public static final String ACTION_CAN_SNIFF = "pl.bartek.aurishud.CAN_SNIFF";
+    public static final String EXTRA_MAC = "mac";
+    public static final String EXTRA_NAME = "name";
+    public static final String EXTRA_FAN = "fan";
+
+    private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private static final String PREFS = "aurishud_prefs";
+    private static final String CHANNEL_ID = "aurishud_obd";
+
+    public static final ObdData DATA = new ObdData();
+
+    private volatile boolean running = false;
+    private volatile boolean forceReconnect = false;
+    private volatile boolean pendingDtcScan = false;
+    private volatile boolean pendingDtcClear = false;
+    private volatile boolean pendingCanSniff = false;
+    private volatile String targetMac = "";
+    private volatile String targetName = "";
+
+    private Thread workerThread;
+    private BluetoothSocket activeSocket;
+    private InputStream inStream;
+    private OutputStream outStream;
+    private String currentHeader = "";
+    private String currentFilter = "";
+    private BufferedWriter logWriter = null;
+    private int logUnflushed = 0;
+    private long fanTestPulseStartMs = 0L;
+    private long fanTestLastCycleMs = 0L;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        startForegroundNotification();
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        targetMac = sp.getString("mac", "");
+        targetName = sp.getString("name", "");
+        startWorker();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String act = intent.getAction();
+            if (ACTION_RECONNECT.equals(act)) {
+                String mac = intent.getStringExtra(EXTRA_MAC);
+                String name = intent.getStringExtra(EXTRA_NAME);
+                if (mac != null && !mac.isEmpty()) {
+                    targetMac = mac;
+                    targetName = (name != null) ? name : mac;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("mac", targetMac)
+                        .putString("name", targetName)
+                        .apply();
+                }
+                forceReconnect = true;
+                closeSocketQuietly();
+            } else if (ACTION_SCAN_DTC.equals(act)) {
+                DATA.dtcBusy = true;
+                DATA.dtcStatus = "Skanowanie błędów OBD...";
+                pendingDtcScan = true;
+            } else if (ACTION_CLEAR_DTC.equals(act)) {
+                DATA.dtcBusy = true;
+                DATA.dtcStatus = "Kasowanie błędów OBD...";
+                pendingDtcClear = true;
+            } else if (ACTION_SET_FAN.equals(act)) {
+                int fan = intent.getIntExtra(EXTRA_FAN, -1);
+                DATA.hvFanManual = fan;
+                if (fan == -2) {
+                    // Start an immediate 15-second fan equalization pulse!
+                    long now = System.currentTimeMillis();
+                    fanTestPulseStartMs = now;
+                    fanTestLastCycleMs = now;
+                    DATA.hvFanTestPulseActive = true;
+                    DATA.hvFanTestSecLeft = 15;
+                } else {
+                    DATA.hvFanTestPulseActive = false;
+                    DATA.hvFanTestSecLeft = 0;
+                }
+            } else if (ACTION_TOGGLE_LOG.equals(act)) {
+                DATA.loggingEnabled = !DATA.loggingEnabled;
+                if (!DATA.loggingEnabled) {
+                    closeLogQuietly();
+                }
+            } else if (ACTION_CAN_SNIFF.equals(act)) {
+                if (DATA.connected && !DATA.canSniffBusy) {
+                    DATA.canSniffBusy = true;
+                    DATA.canSniffSecLeft = 8;
+                    DATA.canSniffUniqueIds = 0;
+                    DATA.canSniffFrames = 0;
+                    pendingCanSniff = true;
+                }
+            }
+        }
+        startWorker();
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        closeSocketQuietly();
+        closeLogQuietly();
+        super.onDestroy();
+    }
+
+    private void startForegroundNotification() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                CHANNEL_ID, "Auris HUD OBD", NotificationManager.IMPORTANCE_LOW);
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.createNotificationChannel(ch);
+            Notification n = new Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Auris HUD")
+                .setContentText("Połączenie OBD-II w tle")
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .build();
+            startForeground(101, n);
+        }
+    }
+
+    private synchronized void startWorker() {
+        if (running && workerThread != null && workerThread.isAlive()) return;
+        running = true;
+        workerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                mainLoop();
+            }
+        }, "AurisHUD-OBD");
+        workerThread.start();
+    }
+
+    private void mainLoop() {
+        while (running) {
+            forceReconnect = false;
+            DATA.connected = false;
+            DATA.fps = 0f;
+
+            BluetoothDevice dev = resolveTargetDevice();
+            if (dev == null) {
+                DATA.reconnecting = true;
+                DATA.statusText = "Brak sparowanego ELM";
+                sleepMs(2500);
+                continue;
+            }
+
+            DATA.adapterName = safeName(dev);
+            DATA.adapterAddress = dev.getAddress();
+            DATA.reconnecting = true;
+            DATA.statusText = "Łączenie: " + DATA.adapterName + "...";
+
+            if (!connectBluetooth(dev)) {
+                DATA.statusText = "Ponawiam (" + DATA.adapterName + ")...";
+                sleepMs(2000);
+                continue;
+            }
+
+            DATA.statusText = "Inicjalizacja ELM...";
+            if (!initElm()) {
+                closeSocketQuietly();
+                DATA.statusText = "Błąd init — ponawiam...";
+                sleepMs(1800);
+                continue;
+            }
+
+            DATA.connected = true;
+            DATA.reconnecting = false;
+            DATA.statusText = DATA.adapterName + (DATA.isStn ? " (STN)" : "");
+            pollingLoop();
+
+            // Disconnected or timed out -> clean close and auto-reconnect!
+            closeSocketQuietly();
+            closeLogQuietly();
+            DATA.connected = false;
+            DATA.canResponding = false;
+            DATA.fps = 0f;
+            DATA.refreshHz = 0f;
+            if (running) {
+                DATA.reconnecting = true;
+                DATA.statusText = "Utracono ELM — ponawiam...";
+                sleepMs(1500);
+            }
+        }
+    }
+
+    private BluetoothDevice resolveTargetDevice() {
+        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        if (bt == null) return null;
+        if (targetMac != null && targetMac.length() == 17) {
+            try {
+                return bt.getRemoteDevice(targetMac);
+            } catch (Exception ignored) {}
+        }
+        Set<BluetoothDevice> bonded;
+        try {
+            bonded = bt.getBondedDevices();
+        } catch (Exception e) {
+            return null;
+        }
+        if (bonded == null || bonded.isEmpty()) return null;
+
+        BluetoothDevice bestVlinker = null;
+        BluetoothDevice bestVlink = null;
+        BluetoothDevice bestObd = null;
+        for (BluetoothDevice d : bonded) {
+            String n = safeName(d).toUpperCase();
+            if (n.contains("VLINKER") || n.contains("FD+") || n.contains("OBDLINK")) {
+                bestVlinker = d;
+            } else if (n.contains("V-LINK") || n.contains("VLINK") || n.contains("VGATE") || n.contains("ICAR")) {
+                bestVlink = d;
+            } else if (n.contains("OBD") || n.contains("ELM")) {
+                bestObd = d;
+            }
+        }
+        BluetoothDevice chosen = bestVlinker != null ? bestVlinker : (bestVlink != null ? bestVlink : bestObd);
+        if (chosen != null) {
+            targetMac = chosen.getAddress();
+            targetName = safeName(chosen);
+        }
+        return chosen;
+    }
+
+    private boolean connectBluetooth(BluetoothDevice dev) {
+        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        try { if (bt != null) bt.cancelDiscovery(); } catch (Exception ignored) {}
+
+        // Try 3 RFCOMM methods (Method 1: Insecure SPP works best on gocsdk head units)
+        for (int method = 0; method < 3 && running && !forceReconnect; method++) {
+            BluetoothSocket sock = null;
+            try {
+                if (method == 0) {
+                    sock = dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                } else if (method == 1) {
+                    sock = dev.createRfcommSocketToServiceRecord(SPP_UUID);
+                } else {
+                    Method m = dev.getClass().getMethod("createInsecureRfcommSocket", int.class);
+                    sock = (BluetoothSocket) m.invoke(dev, 1);
+                }
+                if (sock == null) continue;
+                sock.connect();
+                activeSocket = sock;
+                inStream = sock.getInputStream();
+                outStream = sock.getOutputStream();
+                return true;
+            } catch (Exception e) {
+                try { if (sock != null) sock.close(); } catch (Exception ignored) {}
+            }
+        }
+        return false;
+    }
+
+    private boolean initElm() {
+        currentHeader = "";
+        currentFilter = "";
+        DATA.isStn = false;
+
+        // Fast 0.3s Auris TS / Gen 3 HSD initialization (works on vLinker FD+ AND Vgate 2S Pro!)
+        String r = sendCmd("ATWS", 2000);
+        if (r == null) {
+            r = sendCmd("ATZ", 2500);
+            if (r == null) return false;
+        }
+        if (sendCmd("ATE0", 1000) == null) return false;
+        sendCmd("ATL0", 800);
+        sendCmd("ATS0", 800);
+        sendCmd("ATH1", 800);
+        sendCmd("ATSP6", 800);
+        sendCmd("ATAT1", 800);
+        sendCmd("ATCAF1", 800);
+        sendCmd("ATAL", 800);
+
+        // Auto-detect STN / vLinker FD+ and enable CAN segmentation
+        String sti = sendCmd("STI", 800);
+        if (sti != null && (sti.toUpperCase().contains("STN") || sti.toUpperCase().contains("VLINKER"))) {
+            DATA.isStn = true;
+            sendCmd("STCSEGT 1", 800);
+        }
+        return true;
+    }
+
+    private void pollingLoop() {
+        long lastSlow7E0 = 0;
+        long lastSoc2101 = 0;
+        long lastTemp2187 = 0;
+        long lastInv2170 = 0;
+        long lastFan219B = 0;
+        long lastFanSet = 0;
+        long lastTripTick = System.currentTimeMillis();
+        long fpsWindowStart = System.currentTimeMillis();
+        int framesInWindow = 0;
+        int cyclesInWindow = 0;
+        int consecutiveErrors = 0;
+
+        while (running && !forceReconnect) {
+            long cycleStart = System.currentTimeMillis();
+            long now = cycleStart;
+            long t7e0 = 0, t2174 = 0, t2198 = 0, t2146 = 0, t2161 = 0;
+
+            // Handle on-demand OBD-II DTC Scan / Clear
+            if (pendingDtcScan) {
+                pendingDtcScan = false;
+                runDtcScan();
+                continue;
+            }
+            if (pendingDtcClear) {
+                pendingDtcClear = false;
+                runDtcClear();
+                continue;
+            }
+            if (pendingCanSniff) {
+                pendingCanSniff = false;
+                runCanSniff(8000L);
+                continue;
+            }
+
+            int validInCycle = 0;
+
+            // 1. FAST: 7E0 -> 01040C0D0E1049 3 (Load, RPM, Speed, Ign, MAF/Fuel, Accelerator Pedal)
+            long q0 = System.currentTimeMillis();
+            if (setEcu("7E0", "7E8")) {
+                String resp = sendCmd("01040C0D0E1049 3", 1200);
+                t7e0 = System.currentTimeMillis() - q0;
+                if (resp == null) {
+                    if (++consecutiveErrors >= 4) return; // trigger auto-reconnect!
+                } else {
+                    consecutiveErrors = 0;
+                    int[] p = P3Parser.assembleIsoTp(resp, "7E8");
+                    if (p != null) {
+                        P3Parser.parse7E0Fast(p, DATA);
+                        framesInWindow++;
+                        validInCycle++;
+                    }
+                }
+                // Slow 7E0 (every 3s): Coolant temp + fuel trims
+                if (now - lastSlow7E0 > 3000) {
+                    lastSlow7E0 = now;
+                    String rSlow = sendCmd("01050607 1", 1000);
+                    if (rSlow != null) {
+                        int[] ps = P3Parser.assembleIsoTp(rSlow, "7E8");
+                        if (ps != null) {
+                            P3Parser.parse7E0Slow(ps, DATA);
+                            framesInWindow++;
+                            validInCycle++;
+                        }
+                    }
+                }
+            } else {
+                if (++consecutiveErrors >= 4) return;
+            }
+
+            if (!running || forceReconnect) break;
+
+            // 2. FAST: 7E2 -> Hybrid Control ECU (HV Voltage, Current/DCL/CCL, Braking, MG1/MG2)
+            if (setEcu("7E2", "7EA")) {
+                // 2174: HV Voltage
+                long q1 = System.currentTimeMillis();
+                String r74 = sendCmd("2174 2", 1200);
+                t2174 = System.currentTimeMillis() - q1;
+                if (r74 == null) {
+                    if (++consecutiveErrors >= 4) return;
+                } else {
+                    consecutiveErrors = 0;
+                    int[] p74 = P3Parser.assembleIsoTp(r74, "7EA");
+                    if (p74 != null) {
+                        P3Parser.parse7E2_2174(p74, DATA);
+                        framesInWindow++;
+                        validInCycle++;
+                    }
+                }
+
+                // 2198: HV Current + DCL (Electric limit) + CCL (Regen limit)
+                long q2 = System.currentTimeMillis();
+                String r98 = sendCmd("2198 2", 1200);
+                t2198 = System.currentTimeMillis() - q2;
+                if (r98 != null) {
+                    int[] p98 = P3Parser.assembleIsoTp(r98, "7EA");
+                    if (p98 != null) {
+                        P3Parser.parse7E2_2198(p98, DATA);
+                        framesInWindow++;
+                        validInCycle++;
+                    }
+                }
+
+                // 2146: Braking Regen vs Friction torque
+                long q3 = System.currentTimeMillis();
+                String r46 = sendCmd("2146 5", 1400);
+                t2146 = System.currentTimeMillis() - q3;
+                if (r46 != null) {
+                    int[] p46 = P3Parser.assembleIsoTp(r46, "7EA");
+                    if (p46 != null) {
+                        P3Parser.parse7E2_2146(p46, DATA);
+                        framesInWindow++;
+                        validInCycle++;
+                    }
+                }
+
+                // 2161626768: MG1/MG2 RPM, Torque, Temps
+                long q4 = System.currentTimeMillis();
+                String r61 = sendCmd("2161626768 4", 1400);
+                t2161 = System.currentTimeMillis() - q4;
+                if (r61 != null) {
+                    int[] p61 = P3Parser.assembleIsoTp(r61, "7EA");
+                    if (p61 != null) {
+                        P3Parser.parse7E2_2161(p61, DATA);
+                        framesInWindow++;
+                        validInCycle++;
+                    }
+                }
+
+                // Slow 7E2: SOC (every 2.5s)
+                if (now - lastSoc2101 > 2500) {
+                    lastSoc2101 = now;
+                    String r01 = sendCmd("2101 4", 1400);
+                    if (r01 != null) {
+                        P3Parser.parse7E2_2101(P3Parser.assembleIsoTp(r01, "7EA"), DATA);
+                        framesInWindow++;
+                    }
+                }
+
+                // Slow 7E2: HV Battery Temps (every 5s)
+                if (now - lastTemp2187 > 5000) {
+                    lastTemp2187 = now;
+                    String r87 = sendCmd("2187 3", 1200);
+                    if (r87 != null) {
+                        P3Parser.parse7E2_2187(P3Parser.assembleIsoTp(r87, "7EA"), DATA);
+                        framesInWindow++;
+                    }
+                }
+
+                // Slow 7E2: Inverter Temps (every 5s)
+                if (now - lastInv2170 > 5000) {
+                    lastInv2170 = now;
+                    String r70 = sendCmd("217071 2", 1200);
+                    if (r70 != null) {
+                        P3Parser.parse7E2_2170(P3Parser.assembleIsoTp(r70, "7EA"), DATA);
+                        framesInWindow++;
+                    }
+                }
+
+                // Slow 7E2: Fan speed read (every 4s)
+                if (now - lastFan219B > 4000) {
+                    lastFan219B = now;
+                    String r9B = sendCmd("219B 1", 1000);
+                    if (r9B != null) {
+                        P3Parser.parse7E2_219B(P3Parser.assembleIsoTp(r9B, "7EA"), DATA);
+                        framesInWindow++;
+                    }
+                }
+
+                // Manual HV Fan override or Periodic Test Mode (-2: 15s pulse at speed 4 every 10 min)
+                if (DATA.hvFanManual == -2) {
+                    long elapsedPulse = now - fanTestPulseStartMs;
+                    if (elapsedPulse < 15000L) {
+                        DATA.hvFanTestPulseActive = true;
+                        DATA.hvFanTestSecLeft = (int) Math.max(1, (15000L - elapsedPulse + 999L) / 1000L);
+                        if (now - lastFanSet > 3500) {
+                            lastFanSet = now;
+                            sendCmd("30810604 1", 1000);
+                        }
+                    } else {
+                        if (DATA.hvFanTestPulseActive) {
+                            // Pulse finished -> release manual override back to Auto (speed 0 / ECU control)
+                            DATA.hvFanTestPulseActive = false;
+                            DATA.hvFanTestSecLeft = 0;
+                            sendCmd("30810600 1", 1000);
+                        }
+                        // Trigger next 15s equalization pulse every 10 minutes (600,000 ms)
+                        if (now - fanTestLastCycleMs >= 600000L) {
+                            fanTestPulseStartMs = now;
+                            fanTestLastCycleMs = now;
+                            DATA.hvFanTestPulseActive = true;
+                            DATA.hvFanTestSecLeft = 15;
+                            lastFanSet = now;
+                            sendCmd("30810604 1", 1000);
+                        }
+                    }
+                } else if (DATA.hvFanManual >= 0 && DATA.hvFanManual <= 6 && (now - lastFanSet > 4000)) {
+                    lastFanSet = now;
+                    sendCmd("3081060" + DATA.hvFanManual + " 1", 1000);
+                }
+            }
+
+            // Update trip, refresh Hz & CSV log
+            long tNow = System.currentTimeMillis();
+            long cycleMs = tNow - cycleStart;
+            DATA.canResponding = (validInCycle > 0);
+            if (validInCycle > 0) {
+                cyclesInWindow++;
+            }
+            DATA.updateTrip(tNow - lastTripTick);
+            lastTripTick = tNow;
+            if (tNow - fpsWindowStart >= 1500) {
+                float elapsed = (tNow - fpsWindowStart) / 1000.0f;
+                DATA.fps = framesInWindow / elapsed;
+                DATA.refreshHz = cyclesInWindow / elapsed;
+                framesInWindow = 0;
+                cyclesInWindow = 0;
+                fpsWindowStart = tNow;
+            }
+            if (DATA.loggingEnabled) {
+                appendLogRow(tNow, cycleMs, t7e0, t2174, t2198, t2146, t2161);
+            }
+        }
+    }
+
+    private synchronized void appendLogRow(long ts, long cycleMs, long t7e0, long t2174, long t2198, long t2146, long t2161) {
+        try {
+            if (logWriter == null) {
+                File dir = getExternalFilesDir("logs");
+                if (dir == null) dir = new File(getFilesDir(), "logs");
+                if (!dir.exists()) dir.mkdirs();
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(ts));
+                File f = new File(dir, "auris_" + stamp + ".csv");
+                logWriter = new BufferedWriter(new FileWriter(f, true));
+                DATA.logFileName = f.getName();
+                DATA.logRows = 0;
+                logWriter.write("ts_ms,cycle_ms,hz,pids_s,t_7e0,t_2174,t_2198,t_2146,t_2161,"
+                    + "speed,ice_rpm,ice_load,accel_pct,ign_deg,maf,ice_kw,mg1_trq,lkwh,bsfc_gkwh,stage,"
+                    + "hv_v,hv_a,hv_kw,soc,dcl_kw,ccl_kw,"
+                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan\n");
+            }
+            ObdData d = DATA;
+            logWriter.write(String.format(Locale.US,
+                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d\n",
+                ts, cycleMs, d.refreshHz, d.fps, t7e0, t2174, t2198, t2146, t2161,
+                d.speedKmh, d.iceRpm, d.iceLoadPct, d.accelPedalPct, d.ignTimingDeg, d.mafGs, d.icePowerKw, d.mg1TrqNm,
+                d.instantFuelLkwh, d.instantBsfcGkwh, d.warmupStage,
+                d.hvVoltageV, d.hvCurrentA, d.hvPowerKw, d.socPct, d.dclKw, d.cclKw,
+                d.brakeRegenTrqNm, d.brakeMastCylTrqNm, d.isPureRegen ? 1 : 0, d.brakeRegenPct,
+                d.instantFuelL100, d.instantFuelLh, d.iceTempC, d.hvTempMaxC, d.invTempC, d.hvFanSpeed));
+            DATA.logRows++;
+            if (++logUnflushed >= 10) {
+                logWriter.flush();
+                logUnflushed = 0;
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private synchronized void closeLogQuietly() {
+        if (logWriter != null) {
+            try { logWriter.flush(); } catch (Exception ignored) {}
+            try { logWriter.close(); } catch (Exception ignored) {}
+            logWriter = null;
+            logUnflushed = 0;
+        }
+    }
+
+    private static final class CanIdStat {
+        int count = 0;
+        String firstHex = "";
+        String lastHex = "";
+        boolean changed = false;
+    }
+
+    /**
+     * Passive CAN bus monitor (STMA on STN / ATMA on ELM327) for durationMs.
+     * Captures all broadcast CAN frames into can_summary_*.csv + can_raw_*.csv
+     * so we can inspect exact IDs, frequencies, and optimize active polling!
+     */
+    private void runCanSniff(long durationMs) {
+        DATA.canSniffBusy = true;
+        DATA.canSniffSecLeft = (int) (durationMs / 1000L);
+        DATA.canSniffUniqueIds = 0;
+        DATA.canSniffFrames = 0;
+
+        TreeMap<String, CanIdStat> stats = new TreeMap<String, CanIdStat>();
+        BufferedWriter rawWriter = null;
+        File dir = getExternalFilesDir("logs");
+        if (dir == null) dir = new File(getFilesDir(), "logs");
+        if (!dir.exists()) dir.mkdirs();
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+
+        long startMs = System.currentTimeMillis();
+        try {
+            // Prepare raw passive CAN listening (headers ON, auto-formatting OFF, no filter)
+            sendCmd("ATCRA", 800);
+            sendCmd("ATCAF0", 800);
+            sendCmd("ATH1", 800);
+            sendCmd("ATS0", 800);
+            currentHeader = "";
+            currentFilter = "";
+
+            File rawFile = new File(dir, "can_raw_" + stamp + ".csv");
+            rawWriter = new BufferedWriter(new FileWriter(rawFile, false));
+            rawWriter.write("t_ms,can_id,hex\n");
+
+            if (outStream == null || inStream == null) return;
+            while (inStream.available() > 0) {
+                inStream.read();
+            }
+            String cmd = DATA.isStn ? "STMA\r" : "ATMA\r";
+            outStream.write(cmd.getBytes("US-ASCII"));
+            outStream.flush();
+
+            startMs = System.currentTimeMillis();
+            long endMs = startMs + durationMs;
+            StringBuilder line = new StringBuilder(64);
+            byte[] buf = new byte[512];
+            int totalFrames = 0;
+
+            while (System.currentTimeMillis() < endMs && running && !forceReconnect) {
+                long now = System.currentTimeMillis();
+                DATA.canSniffSecLeft = Math.max(1, (int) ((endMs - now + 999L) / 1000L));
+
+                int avail = inStream.available();
+                if (avail > 0) {
+                    int r = inStream.read(buf, 0, Math.min(avail, buf.length));
+                    if (r < 0) break;
+                    for (int i = 0; i < r; i++) {
+                        char ch = (char) (buf[i] & 0xFF);
+                        if (ch == '\r' || ch == '\n') {
+                            if (line.length() >= 5) {
+                                String s = line.toString().trim().toUpperCase(Locale.US);
+                                // Valid 11-bit CAN frame with ATS0+ATH1: 3 hex ID + even hex payload (e.g. 03B0102030405)
+                                if (isHexOnly(s) && s.length() >= 5 && s.length() <= 19) {
+                                    String id = s.substring(0, 3);
+                                    String payload = s.substring(3);
+                                    CanIdStat st = stats.get(id);
+                                    if (st == null) {
+                                        st = new CanIdStat();
+                                        st.firstHex = payload;
+                                        st.lastHex = payload;
+                                        stats.put(id, st);
+                                    } else {
+                                        if (!payload.equals(st.lastHex)) {
+                                            st.changed = true;
+                                            st.lastHex = payload;
+                                        }
+                                    }
+                                    st.count++;
+                                    totalFrames++;
+                                    DATA.canSniffFrames = totalFrames;
+                                    DATA.canSniffUniqueIds = stats.size();
+                                    if (totalFrames <= 25000) {
+                                        rawWriter.write((now - startMs) + "," + id + "," + payload + "\n");
+                                    }
+                                }
+                            }
+                            line.setLength(0);
+                        } else if (ch == '>') {
+                            // Adapter stopped (e.g. BUFFER FULL on ELM327) -> restart monitor if time remains
+                            if (!DATA.isStn && System.currentTimeMillis() + 400 < endMs) {
+                                outStream.write("ATMA\r".getBytes("US-ASCII"));
+                                outStream.flush();
+                            }
+                            line.setLength(0);
+                        } else if (ch >= 32 && ch < 127) {
+                            if (line.length() < 48) line.append(ch);
+                        }
+                    }
+                } else {
+                    Thread.sleep(2);
+                }
+            }
+
+            // Stop STMA / ATMA cleanly by sending CR and waiting for prompt '>'
+            outStream.write("\r".getBytes("US-ASCII"));
+            outStream.flush();
+            long stopDeadline = System.currentTimeMillis() + 800;
+            while (System.currentTimeMillis() < stopDeadline) {
+                if (inStream.available() > 0) {
+                    int b = inStream.read();
+                    if (b == '>') break;
+                } else {
+                    Thread.sleep(5);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (rawWriter != null) {
+                try { rawWriter.flush(); } catch (Exception ignored) {}
+                try { rawWriter.close(); } catch (Exception ignored) {}
+            }
+            // Write summary CSV sorted by CAN ID
+            double elapsedSec = Math.max(0.5, (System.currentTimeMillis() - startMs) / 1000.0);
+            BufferedWriter sumWriter = null;
+            try {
+                File sumFile = new File(dir, "can_summary_" + stamp + ".csv");
+                sumWriter = new BufferedWriter(new FileWriter(sumFile, false));
+                sumWriter.write("can_id,frames,hz,bytes,changed,first_hex,last_hex\n");
+                for (Map.Entry<String, CanIdStat> e : stats.entrySet()) {
+                    CanIdStat st = e.getValue();
+                    sumWriter.write(String.format(Locale.US, "%s,%d,%.1f,%d,%d,%s,%s\n",
+                        e.getKey(), st.count, st.count / elapsedSec, st.lastHex.length() / 2,
+                        st.changed ? 1 : 0, st.firstHex, st.lastHex));
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (sumWriter != null) {
+                    try { sumWriter.flush(); } catch (Exception ignored) {}
+                    try { sumWriter.close(); } catch (Exception ignored) {}
+                }
+            }
+            // Restore ISO-TP formatting for normal OBD polling
+            sendCmd("ATCAF1", 800);
+            currentHeader = "";
+            currentFilter = "";
+            DATA.canSniffBusy = false;
+            DATA.canSniffSecLeft = 0;
+        }
+    }
+
+    private static boolean isHexOnly(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    private void runDtcScan() {
+        List<String> all = new ArrayList<String>();
+        String[][] ecus = {
+            {"7E0", "7E8", "Silnik"},
+            {"7E2", "7EA", "Hybryda"},
+            {"7E3", "7EB", "Bateria HV"}
+        };
+        for (String[] ecu : ecus) {
+            if (!setEcu(ecu[0], ecu[1])) continue;
+            String r03 = sendCmd("03", 1800);
+            if (r03 != null) all.addAll(P3Parser.parseDtcs(r03, ecu[1], 0x43, ecu[2]));
+            String r07 = sendCmd("07", 1800);
+            if (r07 != null) all.addAll(P3Parser.parseDtcs(r07, ecu[1], 0x47, ecu[2] + " oczek."));
+            String r0A = sendCmd("0A", 1800);
+            if (r0A != null) all.addAll(P3Parser.parseDtcs(r0A, ecu[1], 0x4A, ecu[2] + " stały"));
+        }
+        String msg = all.isEmpty() ? "Brak błędów OBD-II" : ("Znaleziono błędów: " + all.size());
+        DATA.setDtcList(all, msg);
+    }
+
+    private void runDtcClear() {
+        // Clear via standard OBD-II Mode 04 on functional broadcast (7DF) + Engine (7E0) + Hybrid (7E2)
+        sendCmd("ATCRA", 800);
+        currentFilter = "";
+        sendCmd("ATSH 7DF", 800);
+        currentHeader = "7DF";
+        sendCmd("04", 2000);
+        setEcu("7E0", "7E8");
+        sendCmd("04", 1800);
+        setEcu("7E2", "7EA");
+        sendCmd("04", 1800);
+        sleepMs(500);
+        // Re-scan automatically to confirm clear!
+        runDtcScan();
+        if (DATA.getDtcCopy().isEmpty()) {
+            DATA.dtcStatus = "Błędy wykasowane! Brak kodów.";
+        }
+    }
+
+    private boolean setEcu(String txHeader, String rxFilter) {
+        if (!txHeader.equals(currentHeader)) {
+            if (sendCmd("ATSH " + txHeader, 800) == null) return false;
+            currentHeader = txHeader;
+        }
+        if (!rxFilter.equals(currentFilter)) {
+            if (sendCmd("ATCRA " + rxFilter, 800) == null) return false;
+            currentFilter = rxFilter;
+        }
+        return true;
+    }
+
+    private String sendCmd(String cmd, int timeoutMs) {
+        if (outStream == null || inStream == null) return null;
+        try {
+            // Drain any stale bytes before sending
+            while (inStream.available() > 0) {
+                inStream.read();
+            }
+            outStream.write((cmd + "\r").getBytes("US-ASCII"));
+            outStream.flush();
+
+            StringBuilder sb = new StringBuilder();
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            byte[] buf = new byte[256];
+            while (System.currentTimeMillis() < deadline && running && !forceReconnect) {
+                int avail = inStream.available();
+                if (avail > 0) {
+                    int r = inStream.read(buf, 0, Math.min(avail, buf.length));
+                    if (r < 0) return null;
+                    for (int i = 0; i < r; i++) {
+                        char c = (char) (buf[i] & 0xFF);
+                        sb.append(c);
+                        if (c == '>') {
+                            return sb.toString();
+                        }
+                    }
+                } else {
+                    Thread.sleep(1);
+                }
+            }
+            return null; // timeout
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            return null;
+        }
+    }
+
+    private void closeSocketQuietly() {
+        try { if (inStream != null) inStream.close(); } catch (Exception ignored) {}
+        try { if (outStream != null) outStream.close(); } catch (Exception ignored) {}
+        try { if (activeSocket != null) activeSocket.close(); } catch (Exception ignored) {}
+        inStream = null;
+        outStream = null;
+        activeSocket = null;
+        currentHeader = "";
+        currentFilter = "";
+    }
+
+    private static String safeName(BluetoothDevice d) {
+        try {
+            String n = d.getName();
+            return (n != null && !n.isEmpty()) ? n : d.getAddress();
+        } catch (Exception e) {
+            return d.getAddress();
+        }
+    }
+
+    private static void sleepMs(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+    }
+}

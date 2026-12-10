@@ -1,0 +1,11 @@
+# Build outputs
+build/
+*.apk
+*.idsig
+
+# Signing keystore (keep local, do not commit)
+*.jks
+*.keystore
+
+# Local agent notes (contains local IPs/MACs/serials)
+AGENT_NOTES.md

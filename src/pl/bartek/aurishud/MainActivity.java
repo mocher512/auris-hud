@@ -1,0 +1,274 @@
+package pl.bartek.aurishud;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.WindowManager;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+public class MainActivity extends Activity implements HudView.OnActionListener {
+    private HudView hudView;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private AlertDialog dtcDialog;
+    private long lastOverheatBeepMs = 0L;
+
+    private final Runnable refreshTask = new Runnable() {
+        @Override
+        public void run() {
+            if (hudView != null) {
+                hudView.invalidate();
+            }
+            if (ObdService.DATA.iceTempC >= 95) {
+                long now = System.currentTimeMillis();
+                if (now - lastOverheatBeepMs > 10000L) {
+                    lastOverheatBeepMs = now;
+                    playOverheatBeep();
+                }
+            }
+            if (dtcDialog != null && dtcDialog.isShowing()) {
+                updateDtcDialogMessage();
+            }
+            handler.postDelayed(this, 100); // 10 Hz smooth UI redraw
+        }
+    };
+
+    private void playOverheatBeep() {
+        try {
+            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, 85);
+            tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 280);
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try { tg.release(); } catch (Exception ignored) {}
+                }
+            }, 400);
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        hudView = new HudView(this);
+        hudView.setOnActionListener(this);
+        setContentView(hudView);
+
+        ensureRuntimePermissions();
+        startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_START));
+    }
+
+    private void ensureRuntimePermissions() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            List<String> needed = new ArrayList<String>();
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+            }
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN);
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (!needed.isEmpty()) {
+                requestPermissions(needed.toArray(new String[0]), 101);
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.removeCallbacks(refreshTask);
+        handler.post(refreshTask);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(refreshTask);
+    }
+
+    private void startObdService(Intent i) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onBtButtonClick() {
+        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        final List<String> labels = new ArrayList<String>();
+        final List<String> macs = new ArrayList<String>();
+        final List<String> names = new ArrayList<String>();
+
+        labels.add("↻ Ponów połączenie teraz");
+        macs.add("");
+        names.add("");
+
+        if (bt != null) {
+            try {
+                Set<BluetoothDevice> bonded = bt.getBondedDevices();
+                if (bonded != null) {
+                    for (BluetoothDevice d : bonded) {
+                        String n = d.getName();
+                        if (n == null || n.isEmpty()) n = d.getAddress();
+                        labels.add(n + " (" + d.getAddress() + ")");
+                        macs.add(d.getAddress());
+                        names.add(n);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        new AlertDialog.Builder(this)
+            .setTitle("Adapter OBD-II (Bluetooth)")
+            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    Intent i = new Intent(MainActivity.this, ObdService.class);
+                    i.setAction(ObdService.ACTION_RECONNECT);
+                    if (!macs.get(which).isEmpty()) {
+                        i.putExtra(ObdService.EXTRA_MAC, macs.get(which));
+                        i.putExtra(ObdService.EXTRA_NAME, names.get(which));
+                    }
+                    startObdService(i);
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .show();
+    }
+
+    @Override
+    public void onDtcButtonClick() {
+        // Trigger immediate scan when opening DTC dialog
+        if (ObdService.DATA.connected && !ObdService.DATA.dtcBusy) {
+            startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
+        }
+
+        dtcDialog = new AlertDialog.Builder(this)
+            .setTitle("Diagnostyka OBD-II (DTC)")
+            .setMessage(buildDtcText())
+            .setPositiveButton("Skanuj ponownie", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
+                    onDtcButtonClick();
+                }
+            })
+            .setNeutralButton("WYCZYŚĆ BŁĘDY", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    confirmClearDtc();
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .create();
+        dtcDialog.show();
+    }
+
+    private void confirmClearDtc() {
+        new AlertDialog.Builder(this)
+            .setTitle("Wyczyścić błędy OBD-II?")
+            .setMessage("Wyśle polecenie OBD Mode 04 do sterowników silnika (7E0) i układu hybrydowego (7E2).")
+            .setPositiveButton("Tak, wyczyść", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_CLEAR_DTC));
+                    onDtcButtonClick();
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .show();
+    }
+
+    private void updateDtcDialogMessage() {
+        if (dtcDialog != null) {
+            dtcDialog.setMessage(buildDtcText());
+        }
+    }
+
+    private String buildDtcText() {
+        ObdData d = ObdService.DATA;
+        if (!d.connected) {
+            return "Brak połączenia z adapterem ELM327.\nPołącz się z samochodem (READY), aby odczytać błędy.";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(d.dtcStatus.isEmpty() ? "Gotowy do skanowania." : d.dtcStatus);
+        List<String> list = d.getDtcCopy();
+        if (!list.isEmpty()) {
+            sb.append("\n\n");
+            for (String code : list) {
+                sb.append("• ").append(code).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public void onFanButtonClick() {
+        // Cycle HV Battery Fan: Auto (-1) -> TEST (-2: 15s pulse every 10m) -> 3 -> 5 -> 6 (MAX) -> Auto
+        int cur = ObdService.DATA.hvFanManual;
+        int next;
+        String label;
+        if (cur == -1) { next = -2; label = "Wentylator HV: TRYB TESTU (15s co 10 min)"; }
+        else if (cur == -2) { next = 3; label = "Wentylator HV: Ręczny 3/6"; }
+        else if (cur == 3) { next = 5; label = "Wentylator HV: Ręczny 5/6"; }
+        else if (cur == 5) { next = 6; label = "Wentylator HV: MAX 6/6"; }
+        else { next = -1; label = "Wentylator HV: AUTO"; }
+
+        Intent i = new Intent(this, ObdService.class);
+        i.setAction(ObdService.ACTION_SET_FAN);
+        i.putExtra(ObdService.EXTRA_FAN, next);
+        startObdService(i);
+        Toast.makeText(this, label, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onLogButtonClick() {
+        Intent i = new Intent(this, ObdService.class);
+        i.setAction(ObdService.ACTION_TOGGLE_LOG);
+        startObdService(i);
+        boolean willEnable = !ObdService.DATA.loggingEnabled;
+        String msg = willEnable
+            ? "Logowanie CSV: WŁĄCZONE (przytrzymaj dla zrzutu ramek CAN)"
+            : ("Logowanie CSV: ZATRZYMANE (" + ObdService.DATA.logRows + " wierszy)");
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onLogLongClick() {
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(this, "Połącz się z adapterem OBD, aby zrzucić ramki CAN", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ObdService.DATA.canSniffBusy) {
+            Toast.makeText(this, "Zrzut CAN już trwa...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent i = new Intent(this, ObdService.class);
+        i.setAction(ObdService.ACTION_CAN_SNIFF);
+        startObdService(i);
+        Toast.makeText(this, "Zrzut pasywny CAN (8s) → logs/can_summary_*.csv", Toast.LENGTH_LONG).show();
+    }
+}

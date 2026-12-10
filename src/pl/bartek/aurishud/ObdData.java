@@ -1,0 +1,231 @@
+package pl.bartek.aurishud;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class ObdData {
+    // Connection state
+    public volatile boolean connected = false;
+    public volatile boolean reconnecting = false;
+    public volatile String statusText = "Rozłączony";
+    public volatile String adapterName = "";
+    public volatile String adapterAddress = "";
+    public volatile boolean isStn = false;
+    public volatile boolean canResponding = false;
+    public volatile float fps = 0f;         // Valid OBD PID responses per second
+    public volatile float refreshHz = 0f;   // Full telemetry cycles per second
+
+    // Telemetry CSV logging & passive CAN bus sniff
+    public volatile boolean loggingEnabled = true;
+    public volatile int logRows = 0;
+    public volatile String logFileName = "";
+    public volatile boolean canSniffBusy = false;
+    public volatile int canSniffSecLeft = 0;
+    public volatile int canSniffUniqueIds = 0;
+    public volatile int canSniffFrames = 0;
+
+    // Speed & Engine (ICE)
+    public volatile int speedKmh = 0;
+    public volatile int iceRpm = 0;
+    public volatile float iceLoadPct = 0f;
+    public volatile float accelPedalPct = 0f;
+    public volatile float ignTimingDeg = 0f;
+    public volatile float mafGs = 0f;
+    public volatile float icePowerKw = 0f;
+    public volatile int iceTempC = -99;
+    public volatile String warmupStage = "--";
+    private long s1aStartMs = 0L;
+    private boolean s1aDone = false;
+    private boolean s4Reached = false;
+
+    // Electric / HV Battery
+    public volatile float hvVoltageV = 0f;
+    public volatile float hvCurrentA = 0f;
+    public volatile float hvPowerKw = 0f;   // + = discharge (EV drive), - = regeneration
+    public volatile float socPct = 0f;
+    public volatile float dclKw = 27.0f;    // Discharge (Electric) Power Limit (kW)
+    public volatile float cclKw = -25.0f;   // Charge (Regen) Power Limit (kW, negative)
+
+    // Temperatures & Fan
+    public volatile int hvTempMinC = -99;
+    public volatile int hvTempMaxC = -99;
+    public volatile int hvIntakeTempC = -99;
+    public volatile int invTempC = -99;
+    public volatile int mg1TempC = -99;
+    public volatile int mg2TempC = -99;
+    public volatile int ambTempC = -99;
+    public volatile int hvFanSpeed = 0;     // 0..6 actual
+    public volatile int hvFanManual = -1;   // -1 = Auto, -2 = Periodic Test (15s every 10m), 0..6 = manual override
+    public volatile boolean hvFanTestPulseActive = false;
+    public volatile int hvFanTestSecLeft = 0;
+
+    // Motors
+    public volatile int mg1Rpm = 0;
+    public volatile int mg2Rpm = 0;
+    public volatile float mg1TrqNm = 0f;
+    public volatile float mg2TrqNm = 0f;
+
+    // Braking (Regen vs Friction)
+    public volatile float brakeRegenTrqNm = 0f;
+    public volatile float brakeMastCylTrqNm = 0f;
+    public volatile boolean isBraking = false;
+    public volatile boolean isPureRegen = false;
+    public volatile int brakeRegenPct = 100;
+
+    // Fuel consumption, Efficiency (BSFC / L/kWh) & Trip
+    public volatile float instantFuelLh = 0f;
+    public volatile float instantFuelL100 = 0f;
+    public volatile float instantFuelLkwh = 0f;  // L/kWh (sweet spot <= 0.31, good <= 0.35, med <= 0.42)
+    public volatile float instantBsfcGkwh = 0f;  // g/kWh (200..280 g/kWh in HA)
+    public volatile float avgFuelL100 = 0f;
+    public volatile double tripDistKm = 0.0;
+    public volatile double tripEvDistKm = 0.0;
+    public volatile double tripFuelL = 0.0;
+    public volatile long tripTotalMs = 0;
+    public volatile long tripEvMs = 0;
+    public volatile int tripEvPct = 0;
+
+    // DTC Diagnostics
+    public volatile boolean dtcBusy = false;
+    public volatile String dtcStatus = "";
+    public final List<String> dtcCodes = new ArrayList<String>();
+
+    /**
+     * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).
+     */
+    public synchronized void updateWarmupStage() {
+        if (iceTempC <= -90) {
+            warmupStage = "--";
+            return;
+        }
+        long now = System.currentTimeMillis();
+
+        // Once S4 is reached, stay in S4 as long as coolant >= 60 C
+        if (s4Reached) {
+            if (iceTempC >= 60) {
+                warmupStage = "S4";
+                return;
+            } else {
+                s4Reached = false;
+            }
+        }
+
+        if (iceTempC < 40) {
+            if (iceRpm > 700 && s1aStartMs == 0L) {
+                s1aStartMs = now;
+            }
+            // S1a: catalyst warm-up (~55s or retarded ignition < 5 deg)
+            if (!s1aDone) {
+                if (s1aStartMs > 0L && (now - s1aStartMs > 55000L) && ignTimingDeg >= 5f) {
+                    s1aDone = true;
+                } else {
+                    warmupStage = "S1a";
+                    return;
+                }
+            }
+            warmupStage = "S1b";
+        } else if (iceTempC < 70) {
+            s1aDone = true;
+            warmupStage = "S2";
+        } else {
+            // iceTempC >= 70 C: S3 until idle-check completes (ICE stops at low speed/stop)
+            s1aDone = true;
+            if (iceRpm < 100 && speedKmh < 60) {
+                s4Reached = true;
+                warmupStage = "S4";
+            } else {
+                warmupStage = "S3";
+            }
+        }
+    }
+
+    /**
+     * Updates real mechanical ICE kW (from MG1 planetary torque when available) and live L/kWh & BSFC.
+     */
+    public synchronized void updateIceEfficiency() {
+        if (iceRpm < 100) {
+            icePowerKw = 0f;
+            instantFuelLh = 0f;
+            instantFuelL100 = 0f;
+            instantFuelLkwh = 0f;
+            instantBsfcGkwh = 0f;
+            return;
+        }
+        // Toyota Gen 3 PSD planetary ratio: ICE_torque = -3.6 * MG1_torque
+        float psdIceTrq = -3.6f * mg1TrqNm;
+        float mechKw = (psdIceTrq * iceRpm) / 9549.3f;
+        if (mechKw >= 0.8f && mechKw <= 80f) {
+            icePowerKw = mechKw;
+        } else {
+            // Fallback during initial frames before 2161 arrives
+            icePowerKw = Math.min(73f, mafGs * 0.88f);
+        }
+
+        if (icePowerKw >= 1.5f && instantFuelLh > 0.05f) {
+            instantFuelLkwh = Math.min(2.5f, instantFuelLh / icePowerKw);
+            instantBsfcGkwh = instantFuelLkwh * 745.0f;
+        } else {
+            instantFuelLkwh = 0f;
+            instantBsfcGkwh = 0f;
+        }
+    }
+
+    public synchronized void updateBraking() {
+        // Verified from real Auris TS log: both brk_reg_trq (-161..0) and brk_mcyl_trq (-416..0) are NEGATIVE!
+        // brk_mcyl_trq is TOTAL requested brake torque; brk_reg_trq is the REGENERATIVE portion.
+        float regen = Math.abs(brakeRegenTrqNm);
+        float demand = Math.abs(brakeMastCylTrqNm);
+
+        // Ignore tiny noise (< 10 Nm) or foot resting on brake while stopped (speed == 0)
+        if ((regen < 8f && demand < 10f) || speedKmh == 0) {
+            isBraking = false;
+            isPureRegen = false;
+            brakeRegenPct = 100;
+            return;
+        }
+
+        isBraking = true;
+        float total = Math.max(regen, demand);
+        float friction = Math.max(0f, demand - regen);
+        if (friction <= 12f || regen >= demand * 0.92f) {
+            isPureRegen = true;
+            brakeRegenPct = 100;
+        } else {
+            isPureRegen = false;
+            brakeRegenPct = Math.max(0, Math.min(100, Math.round((regen / total) * 100f)));
+        }
+    }
+
+    public synchronized void updateTrip(long dtMs) {
+        if (dtMs <= 0 || dtMs > 5000) return;
+        double dtHours = dtMs / 3600000.0;
+        double dKm = speedKmh * dtHours;
+        double dFuel = instantFuelLh * dtHours;
+        tripDistKm += dKm;
+        tripFuelL += dFuel;
+        if (speedKmh > 0) {
+            tripTotalMs += dtMs;
+            if (iceRpm < 100) {
+                tripEvMs += dtMs;
+                tripEvDistKm += dKm;
+            }
+            tripEvPct = tripDistKm > 0.001
+                ? Math.min(100, (int) Math.round((tripEvDistKm / tripDistKm) * 100.0))
+                : 0;
+        }
+        if (tripDistKm > 0.05) {
+            avgFuelL100 = (float) ((tripFuelL / tripDistKm) * 100.0);
+        }
+    }
+
+    public synchronized void setDtcList(List<String> list, String status) {
+        dtcCodes.clear();
+        if (list != null) dtcCodes.addAll(list);
+        dtcStatus = status;
+        dtcBusy = false;
+    }
+
+    public synchronized List<String> getDtcCopy() {
+        return new ArrayList<String>(dtcCodes);
+    }
+}
