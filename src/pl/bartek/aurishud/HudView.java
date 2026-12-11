@@ -85,8 +85,8 @@ public class HudView extends View {
 
         ObdData d = ObdService.DATA;
 
-        // Responsive scale factor: ~1.0 on 340x720 radio split-screen, ~3.0 on 1080x2400 phone
-        float sc = Math.max(0.85f, Math.min(w / 340f, h / 680f));
+        // Responsive scale factor: ~0.65 on 220x720 narrow split-screen, ~1.0 on 340x720, ~3.0 on 1080x2400 phone
+        float sc = Math.max(0.62f, Math.min(w / 340f, h / 680f));
         float pad = Math.max(3f * sc, w * 0.011f);
         float gap = Math.max(3f * sc, w * 0.010f);
 

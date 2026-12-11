@@ -311,9 +311,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         bindBodySwitch(swWirelessBuzz, "14", 0, "04", "Pikanie przy zamykaniu z pilota");
         bindBodySwitch(swWirelessAutoLock, "14", 1, "04", "Auto-ponowne zamknięcie z pilota");
 
-        // Multi-choice tiles for 750/40 (Lane change flashes & Interior light time)
+        // Multi-choice tiles (Lane change flashes on 7C0 21AF / fallback 750/40 2119, and Interior light time 2112)
         LinearLayout laneTile = makeActionTile(
-            "↔  Kierunkowskaz autostradowy (2119)",
+            "↔  Kierunkowskaz autostradowy (7C0 / 750)",
             "Odczytywanie...",
             "#142530", "#29B6F6", "#B3E5FC", dp,
             new View.OnClickListener() {
@@ -379,7 +379,64 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         ));
 
-        // ===== SECTION 3: DIAGNOSTYKA I POŁĄCZENIE =====
+        // ===== SECTION 4: RADIO SPLIT-SCREEN (K2401) =====
+        root.addView(makeSectionHeader("RADIO SPLIT-SCREEN (SZEROKOŚĆ I HYBRID ASSISTANT)", "#40C4FF", dp));
+
+        LinearLayout widthCard = makeDarkCard("#132030", "#29B6F6", dp);
+        widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
+        TextView wTitle = new TextView(this);
+        wTitle.setText("Szerokość panelu Auris HUD (kliknij, aby ustawić i zapisać):");
+        wTitle.setTextSize(12.5f);
+        wTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        wTitle.setTextColor(Color.WHITE);
+        wTitle.setPadding(0, 0, 0, Math.round(8 * dp));
+        widthCard.addView(wTitle);
+
+        LinearLayout wRow = new LinearLayout(this);
+        wRow.setOrientation(LinearLayout.HORIZONTAL);
+        final int[] widths = {220, 250, 270, 300, 340};
+        for (int idx = 0; idx < widths.length; idx++) {
+            final int px = widths[idx];
+            TextView chip = new TextView(this);
+            chip.setText(String.valueOf(px));
+            chip.setTextSize(13.5f);
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+            chip.setTextColor(Color.WHITE);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(Color.parseColor("#1D3550"));
+            gd.setCornerRadius(7 * dp);
+            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#40C4FF"));
+            chip.setBackground(gd);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (idx > 0) clp.leftMargin = Math.round(5 * dp);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    applyRadioSplitWidth(px);
+                }
+            });
+            wRow.addView(chip);
+        }
+        widthCard.addView(wRow);
+        root.addView(widthCard);
+
+        root.addView(makeActionTile(
+            "↩  Uruchom stary Auto + HA (Hybrid Assistant)",
+            "Przełącza lewy panel split-screena na starego Hybrid Assistanta",
+            "#1B2430", "#78909C", "#CFD8DC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    switchToOldHybridAssistant();
+                }
+            }
+        ));
+
+        // ===== SECTION 5: DIAGNOSTYKA I POŁĄCZENIE =====
         root.addView(makeSectionHeader("DIAGNOSTYKA I POŁĄCZENIE", "#4FC3F7", dp));
 
         root.addView(makeActionTile(
@@ -509,6 +566,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         texts.addView(t2);
 
         Switch sw = new Switch(this);
+        sw.setShowText(false);
+        sw.setTextColor(Color.WHITE);
         row.addView(texts);
         row.addView(sw);
         parent.addView(row);
@@ -584,9 +643,15 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         }
         if (tvLaneFlashVal != null) {
-            if (d.bodyLaneFlash == -2) tvLaneFlashVal.setText("Nieobsługiwane w tej wersji ECU (2119)");
-            else if (d.bodyLaneFlash < 0) tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 mrugnięć");
-            else tvLaneFlashVal.setText("Aktualnie: " + laneFlashLabel(d.bodyLaneFlash) + " (kliknij, aby zmienić)");
+            if (d.meterLaneFlashRaw >= 0) {
+                tvLaneFlashVal.setText("7C0 21AF: " + meterLaneLabel(d.meterLaneFlashRaw) + " (kliknij, aby zmienić)");
+            } else if (d.bodyLaneFlash >= 0) {
+                tvLaneFlashVal.setText("750/40 2119: " + laneFlashLabel(d.bodyLaneFlash) + " (kliknij, aby zmienić)");
+            } else if (d.meterLaneFlashRaw == -2 && d.bodyLaneFlash == -2) {
+                tvLaneFlashVal.setText("Nieobsługiwane (7C0 21AF / 750 2119)");
+            } else {
+                tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 mrugnięć");
+            }
         }
         if (tvLightTimeVal != null) {
             if (d.bodyLightTime == -2) tvLightTimeVal.setText("Nieobsługiwane w tej wersji ECU (2112)");
@@ -630,22 +695,47 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (ObdService.DATA.bodyLaneFlash == -2) {
-            Toast.makeText(this, "ECU 750/40 nie obsługuje PID 2119 w tej wersji", Toast.LENGTH_SHORT).show();
+        final boolean use7c0 = ObdService.DATA.meterLaneFlashRaw >= 0;
+        final boolean use750 = !use7c0 && ObdService.DATA.bodyLaneFlash >= 0;
+        if (!use7c0 && !use750 && ObdService.DATA.meterLaneFlashRaw == -2 && ObdService.DATA.bodyLaneFlash == -2) {
+            Toast.makeText(this, "Brak obsługi kierunkowskazu w 7C0 21AF i 750 2119", Toast.LENGTH_SHORT).show();
             return;
         }
         final String[] labels = {"Wyłączony (OFF)", "3 mrugnięcia", "5 mrugnięć", "7 mrugnięć"};
-        final String[] vals = {"00", "80", "90", "A0"}; // bits 0..3 of byte 2 (0x0, 0x8, 0x9, 0xA shifted <<4)
+        final int[] blinks = {0, 3, 5, 7};
+        final String[] vals750 = {"00", "80", "90", "A0"};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Kierunkowskaz autostradowy (750/40)")
+            .setTitle(use7c0 ? "Kierunkowskaz autostradowy (7C0 21AF)" : "Kierunkowskaz autostradowy (750/40)")
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int w) {
-                    sendComfortCmdSilent("BODY_SET:19:2:F0:" + vals[w] + ":Kierunkowskaz " + labels[w]);
+                    if (use7c0 || !use750) {
+                        sendComfortCmdSilent("METER_LANE:" + blinks[w]);
+                    } else {
+                        sendComfortCmdSilent("BODY_SET:19:2:F0:" + vals750[w] + ":Kierunkowskaz " + labels[w]);
+                    }
                 }
             })
             .setNegativeButton("Anuluj", null)
             .show();
+    }
+
+    private static String meterLaneLabel(int raw) {
+        if ((raw & 0x38) != 0 && (raw & 0xC0) == 0) {
+            int c = (raw >> 3) & 0x07;
+            if (c == 0) return "OFF";
+            if (c == 1) return "3 mrugnięcia";
+            if (c == 2) return "4 mrugnięcia";
+            if (c == 3) return "5 mrugnięć";
+            if (c == 4) return "6 mrugnięć";
+            if (c == 5) return "7 mrugnięć";
+            return String.format("0x%02X", raw);
+        }
+        int c = (raw >> 6) & 0x03;
+        if (c == 0) return "OFF";
+        if (c == 1) return "3 mrugnięcia";
+        if (c == 2) return "5 mrugnięć";
+        return "7 mrugnięć";
     }
 
     private void openLightTimePicker() {
@@ -930,6 +1020,34 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         i.setAction(ObdService.ACTION_CAN_SNIFF);
         startObdService(i);
         Toast.makeText(this, "Zrzut pasywny CAN (8s) → Pobrane/AurisHUD/can_summary_*.csv", Toast.LENGTH_LONG).show();
+    }
+
+    private void applyRadioSplitWidth(final int px) {
+        Toast.makeText(this, "Ustawiam szerokość panelu: " + px + " px...", Toast.LENGTH_SHORT).show();
+        String cmd = "sed -i 's/HUD_W=.*/HUD_W=" + px + "/' /data/local/tmp/autoha.sh 2>/dev/null; "
+            + "am stack resize-docked-stack 0 0 " + px + " 720 0 0 " + px + " 720";
+        LocalAdb.runShellAsync(cmd, new Runnable() {
+            @Override
+            public void run() {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this, "Zapisano szerokość: " + px + " px ✓", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void switchToOldHybridAssistant() {
+        // Release ELM327 first so Hybrid Assistant can immediately grab Bluetooth!
+        try {
+            Intent stopIntent = new Intent(this, ObdService.class);
+            stopIntent.setAction(ObdService.ACTION_STOP);
+            startService(stopIntent);
+        } catch (Exception ignored) {}
+        Toast.makeText(this, "Zwalniam ELM i uruchamiam Hybrid Assistant...", Toast.LENGTH_SHORT).show();
+        LocalAdb.runShellAsync("/system/bin/sh /data/local/tmp/autoha_ha.sh", null);
     }
 
     private void exitAndReleaseElm() {

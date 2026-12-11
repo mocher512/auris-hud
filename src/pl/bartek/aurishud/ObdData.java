@@ -140,6 +140,8 @@ public class ObdData {
     public volatile String customResult = "";
     public volatile int revSingleBeep = -1;  // 7C0 21AC: -1 unknown, 0 continuous (stock), 1 single beep
     public volatile int seatBeltBeep = -1;   // 7C0 21A7: -1 unknown, 0 off, 1 on (stock)
+    public volatile int meterLaneFlashRaw = -1; // 7C0 21AF raw byte (-1 unknown, -2 unsupported)
+    public volatile int meterFlashVol = -1;     // 7C0 21B0 bits 0..1 (0=Med, 1=Small, 2=Large)
     public volatile String comfortStatus = "";
 
     // Main Body ECU (750/40, verified from Toyota Techstream EU v18 JBUnity_P4.ddb)

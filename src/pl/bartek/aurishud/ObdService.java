@@ -846,8 +846,25 @@ public class ObdService extends Service {
                 if (pA7 != null && pA7.length >= 3 && pA7[0] == 0x61 && pA7[1] == 0xA7) {
                     DATA.seatBeltBeep = (pA7[2] == 0x00) ? 0 : 1;
                 }
+                // 7C0 21AF = Lane Change Flashing Times Setting (Meter_P4.ddb!)
+                String rAf = sendCmd("21AF", 1500);
+                int[] pAf = P3Parser.assembleIsoTp(rAf, "7C8");
+                if (pAf != null && pAf.length >= 3 && pAf[0] == 0x61 && pAf[1] == 0xAF) {
+                    DATA.meterLaneFlashRaw = pAf[2] & 0xFF;
+                } else {
+                    DATA.meterLaneFlashRaw = -2;
+                }
+                // 7C0 21B0 = Flasher Sound Volume Adjustment (Meter_P4.ddb!)
+                String rB0 = sendCmd("21B0", 1500);
+                int[] pB0 = P3Parser.assembleIsoTp(rB0, "7C8");
+                if (pB0 != null && pB0.length >= 3 && pB0[0] == 0x61 && pB0[1] == 0xB0) {
+                    DATA.meterFlashVol = (pB0[2] >> 6) & 0x03;
+                } else {
+                    DATA.meterFlashVol = -2;
+                }
                 if (DATA.revSingleBeep >= 0 || DATA.seatBeltBeep >= 0) {
-                    DATA.comfortStatus = "Odczytano stan z 7C0 ✓";
+                    DATA.comfortStatus = "Odczytano 7C0 ✓" + (DATA.meterLaneFlashRaw >= 0
+                        ? String.format(Locale.US, " (21AF=0x%02X)", DATA.meterLaneFlashRaw) : "");
                 } else {
                     DATA.comfortStatus = "Brak odpowiedzi z 7C0 (auto musi być w READY).";
                 }
@@ -857,6 +874,61 @@ public class ObdService extends Service {
             // Also read Main Body ECU 750/40 (Techstream JBUnity_P4.ddb verified PIDs)
             readAllBody750();
             out.append(DATA.comfortStatus);
+        } else if (cmd.startsWith("METER_LANE:")) {
+            // 7C0 21AF / 3BAF (Meter_P4.ddb): supports both bits 0..1 (0,1,2,3 <<6) and bits 2..4 (0,1,3,5 <<3)
+            int blinks = 3;
+            try { blinks = Integer.parseInt(cmd.substring("METER_LANE:".length())); } catch (Exception ignored) {}
+            DATA.comfortStatus = "Zapisywanie kierunkowskazu (" + blinks + "×) do 7C0...";
+            if (setEcu("7C0", "7C8")) {
+                String rr0 = sendCmd("21AF", 1500);
+                int[] p0 = P3Parser.assembleIsoTp(rr0, "7C8");
+                if (p0 != null && p0.length >= 3 && p0[0] == 0x61 && p0[1] == 0xAF) {
+                    int cur = p0[2] & 0xFF;
+                    boolean useBits24 = ((cur & 0x38) != 0) && ((cur & 0xC0) == 0);
+                    int next;
+                    if (useBits24) {
+                        int code = (blinks == 0) ? 0 : (blinks == 3 ? 1 : (blinks == 4 ? 2 : (blinks == 5 ? 3 : (blinks == 6 ? 4 : 5))));
+                        next = (cur & ~0x38) | ((code & 0x07) << 3);
+                    } else {
+                        int code = (blinks == 0) ? 0 : (blinks == 3 ? 1 : (blinks == 5 ? 2 : 3));
+                        next = (cur & ~0xC0) | ((code & 0x03) << 6);
+                    }
+                    String w = String.format(Locale.US, "3BAF%02X", next);
+                    sendCmd(w, 1500);
+                    String rr1 = sendCmd("21AF", 1500);
+                    int[] p1 = P3Parser.assembleIsoTp(rr1, "7C8");
+                    if (p1 != null && p1.length >= 3 && p1[0] == 0x61 && p1[1] == 0xAF) {
+                        DATA.meterLaneFlashRaw = p1[2] & 0xFF;
+                        out.append(String.format(Locale.US, "Kierunkowskaz 7C0: zapisano %d× (0x%02X) ✓", blinks, DATA.meterLaneFlashRaw));
+                    } else {
+                        out.append("Wysłano ").append(w).append(" do 7C0.");
+                    }
+                } else {
+                    out.append("ECU 7C0 nie obsługuje 21AF w tej wersji.");
+                }
+            } else {
+                out.append("Błąd komunikacji z 7C0.");
+            }
+            DATA.comfortStatus = out.toString();
+        } else if (cmd.startsWith("METER_FVOL:")) {
+            // 7C0 21B0 / 3BB0 bits 0..1: 0=Medium, 1=Small, 2=Large
+            int code = 0;
+            try { code = Integer.parseInt(cmd.substring("METER_FVOL:".length())); } catch (Exception ignored) {}
+            if (setEcu("7C0", "7C8")) {
+                int[] p0 = P3Parser.assembleIsoTp(sendCmd("21B0", 1500), "7C8");
+                if (p0 != null && p0.length >= 3 && p0[0] == 0x61 && p0[1] == 0xB0) {
+                    int next = (p0[2] & ~0xC0) | ((code & 0x03) << 6);
+                    sendCmd(String.format(Locale.US, "3BB0%02X", next), 1500);
+                    int[] p1 = P3Parser.assembleIsoTp(sendCmd("21B0", 1500), "7C8");
+                    if (p1 != null && p1.length >= 3 && p1[0] == 0x61 && p1[1] == 0xB0) {
+                        DATA.meterFlashVol = (p1[2] >> 6) & 0x03;
+                        out.append("Głośność kierunkowskazu (7C0): zapisano ✓");
+                    }
+                } else {
+                    out.append("ECU 7C0 nie obsługuje 21B0.");
+                }
+            }
+            DATA.comfortStatus = out.toString();
         } else if (cmd.startsWith("BODY_SET:")) {
             // Format: BODY_SET:<pidHex>:<byteIdx>:<maskHex>:<valHex>:<label>
             String[] parts = cmd.split(":", 6);
