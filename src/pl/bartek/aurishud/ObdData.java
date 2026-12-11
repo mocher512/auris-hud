@@ -65,12 +65,42 @@ public class ObdData {
     public volatile float mg1TrqNm = 0f;
     public volatile float mg2TrqNm = 0f;
 
-    // Braking (Regen vs Friction)
+    // Braking (Regen vs Friction) + Session Braking History
+    public static class BrakeEvent {
+        public final long timeMs;
+        public final int startSpeed;
+        public final int endSpeed;
+        public final int durationTenths;
+        public final int avgRegenPct;
+        public final boolean pureRegen;
+
+        public BrakeEvent(long timeMs, int startSpeed, int endSpeed, int durationTenths, int avgRegenPct, boolean pureRegen) {
+            this.timeMs = timeMs;
+            this.startSpeed = startSpeed;
+            this.endSpeed = endSpeed;
+            this.durationTenths = durationTenths;
+            this.avgRegenPct = avgRegenPct;
+            this.pureRegen = pureRegen;
+        }
+    }
+
     public volatile float brakeRegenTrqNm = 0f;
     public volatile float brakeMastCylTrqNm = 0f;
     public volatile boolean isBraking = false;
     public volatile boolean isPureRegen = false;
     public volatile int brakeRegenPct = 100;
+    public volatile int sessionBrakesTotal = 0;
+    public volatile int sessionBrakesPure = 0;
+    private final List<BrakeEvent> brakeHistory = new ArrayList<BrakeEvent>();
+    private boolean brkTrackActive = false;
+    private long brkStartMs = 0L;
+    private long brkLastMs = 0L;
+    private int brkStartSpeed = 0;
+    private int brkMinSpeed = 0;
+    private int brkRegPctSum = 0;
+    private int brkRegPctCnt = 0;
+    private boolean brkHadFrictionHighSpd = false;
+    private int brkSampleCnt = 0;
 
     // Fuel consumption, Efficiency (BSFC / L/kWh) & Trip
     public volatile float instantFuelLh = 0f;
@@ -78,9 +108,12 @@ public class ObdData {
     public volatile float instantFuelLkwh = 0f;  // L/kWh (sweet spot <= 0.31, good <= 0.35, med <= 0.42)
     public volatile float instantBsfcGkwh = 0f;  // g/kWh (200..280 g/kWh in HA)
     public volatile float avgFuelL100 = 0f;
+    public volatile float avgFuelLkwh = 0f;
     public volatile double tripDistKm = 0.0;
     public volatile double tripEvDistKm = 0.0;
     public volatile double tripFuelL = 0.0;
+    private double tripIceEnergyKwh = 0.0;
+    private double tripIceFuelL = 0.0;
     public volatile long tripTotalMs = 0;
     public volatile long tripEvMs = 0;
     public volatile int tripEvPct = 0;
@@ -177,9 +210,16 @@ public class ObdData {
             icePowerKw = Math.min(73f, mafGs * 0.88f);
         }
 
-        if (icePowerKw >= 1.5f && instantFuelLh > 0.05f) {
-            instantFuelLkwh = Math.min(2.5f, instantFuelLh / icePowerKw);
-            instantBsfcGkwh = instantFuelLkwh * 745.0f;
+        // Filter fuel-cut deceleration transients (maf < 1.5 g/s or fuel < 0.35 L/h) so L/kWh never shows false <0.18 spikes
+        if (icePowerKw >= 2.5f && mafGs >= 1.5f && instantFuelLh >= 0.35f) {
+            float lkwh = instantFuelLh / icePowerKw;
+            if (lkwh >= 0.20f && lkwh <= 2.5f) {
+                instantFuelLkwh = lkwh;
+                instantBsfcGkwh = lkwh * 745.0f;
+            } else {
+                instantFuelLkwh = 0f;
+                instantBsfcGkwh = 0f;
+            }
         } else {
             instantFuelLkwh = 0f;
             instantBsfcGkwh = 0f;
@@ -187,6 +227,7 @@ public class ObdData {
     }
 
     public synchronized void updateBraking() {
+        long now = System.currentTimeMillis();
         // Verified from real Auris TS logs: both brk_reg_trq and brk_mcyl_trq are NEGATIVE when braking (0 when released).
         // Sanity check: ignore out-of-range values (>50 Nm or <-1500 Nm) and stopped vehicle (speed == 0).
         if (speedKmh == 0 || brakeMastCylTrqNm < -1500f || brakeMastCylTrqNm > 50f
@@ -194,6 +235,7 @@ public class ObdData {
             isBraking = false;
             isPureRegen = false;
             brakeRegenPct = 100;
+            finishBrakeEventIfDue(now, true);
             return;
         }
         float regen = brakeRegenTrqNm < 0f ? -brakeRegenTrqNm : 0f;
@@ -204,6 +246,7 @@ public class ObdData {
             isBraking = false;
             isPureRegen = false;
             brakeRegenPct = 100;
+            finishBrakeEventIfDue(now, false);
             return;
         }
 
@@ -217,6 +260,65 @@ public class ObdData {
             isPureRegen = false;
             brakeRegenPct = Math.max(0, Math.min(100, Math.round((regen / total) * 100f)));
         }
+
+        // Track braking event for History dialog
+        if (!brkTrackActive) {
+            brkTrackActive = true;
+            brkStartMs = now;
+            brkStartSpeed = speedKmh;
+            brkMinSpeed = speedKmh;
+            brkRegPctSum = 0;
+            brkRegPctCnt = 0;
+            brkHadFrictionHighSpd = false;
+            brkSampleCnt = 0;
+        }
+        brkLastMs = now;
+        brkSampleCnt++;
+        if (speedKmh < brkMinSpeed) brkMinSpeed = speedKmh;
+        // Evaluate regen quality above 10 km/h (below ~10 km/h Toyota always blends hydraulic friction to stop)
+        if (speedKmh >= 10) {
+            brkRegPctSum += brakeRegenPct;
+            brkRegPctCnt++;
+            if (!isPureRegen) brkHadFrictionHighSpd = true;
+        }
+    }
+
+    private void finishBrakeEventIfDue(long now, boolean stopped) {
+        if (!brkTrackActive) return;
+        if (!stopped && (now - brkLastMs) < 1200L) return;
+        brkTrackActive = false;
+        if (brkSampleCnt < 2 && (brkStartSpeed - brkMinSpeed) < 3) return;
+        int endSpd = stopped ? 0 : brkMinSpeed;
+        int durTenths = (int) Math.max(1L, Math.round((brkLastMs - brkStartMs) / 100.0));
+        int avgReg = brkRegPctCnt > 0 ? Math.round((float) brkRegPctSum / brkRegPctCnt) : 100;
+        boolean pure = !brkHadFrictionHighSpd && avgReg >= 95;
+        sessionBrakesTotal++;
+        if (pure) sessionBrakesPure++;
+        brakeHistory.add(0, new BrakeEvent(brkStartMs, brkStartSpeed, endSpd, durTenths, avgReg, pure));
+        while (brakeHistory.size() > 15) {
+            brakeHistory.remove(brakeHistory.size() - 1);
+        }
+    }
+
+    public synchronized List<BrakeEvent> getBrakeHistoryCopy() {
+        return new ArrayList<BrakeEvent>(brakeHistory);
+    }
+
+    public synchronized void resetTrip() {
+        tripDistKm = 0.0;
+        tripEvDistKm = 0.0;
+        tripFuelL = 0.0;
+        tripIceEnergyKwh = 0.0;
+        tripIceFuelL = 0.0;
+        tripTotalMs = 0L;
+        tripEvMs = 0L;
+        tripEvPct = 0;
+        avgFuelL100 = 0f;
+        avgFuelLkwh = 0f;
+        sessionBrakesTotal = 0;
+        sessionBrakesPure = 0;
+        brakeHistory.clear();
+        brkTrackActive = false;
     }
 
     public synchronized void updateTrip(long dtMs) {
@@ -226,6 +328,13 @@ public class ObdData {
         double dFuel = instantFuelLh * dtHours;
         tripDistKm += dKm;
         tripFuelL += dFuel;
+        if (iceRpm >= 100 && icePowerKw >= 2.5f && instantFuelLh >= 0.35f) {
+            tripIceEnergyKwh += icePowerKw * dtHours;
+            tripIceFuelL += dFuel;
+            if (tripIceEnergyKwh > 0.01) {
+                avgFuelLkwh = (float) (tripIceFuelL / tripIceEnergyKwh);
+            }
+        }
         if (speedKmh > 0) {
             tripTotalMs += dtMs;
             if (iceRpm < 100) {

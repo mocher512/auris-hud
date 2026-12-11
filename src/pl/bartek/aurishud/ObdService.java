@@ -31,6 +31,7 @@ import java.util.UUID;
 
 public class ObdService extends Service {
     public static final String ACTION_START = "pl.bartek.aurishud.START";
+    public static final String ACTION_STOP = "pl.bartek.aurishud.STOP";
     public static final String ACTION_RECONNECT = "pl.bartek.aurishud.RECONNECT";
     public static final String ACTION_SCAN_DTC = "pl.bartek.aurishud.SCAN_DTC";
     public static final String ACTION_CLEAR_DTC = "pl.bartek.aurishud.CLEAR_DTC";
@@ -91,7 +92,21 @@ public class ObdService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             String act = intent.getAction();
-            if (ACTION_RECONNECT.equals(act)) {
+            if (ACTION_STOP.equals(act)) {
+                running = false;
+                DATA.connected = false;
+                DATA.reconnecting = false;
+                DATA.canResponding = false;
+                DATA.statusText = "Zamknięto · ELM zwolniony";
+                closeSocketQuietly();
+                closeLogQuietly();
+                if (workerThread != null) {
+                    try { workerThread.interrupt(); } catch (Exception ignored) {}
+                }
+                try { stopForeground(true); } catch (Exception ignored) {}
+                stopSelf();
+                return START_NOT_STICKY;
+            } else if (ACTION_RECONNECT.equals(act)) {
                 String mac = intent.getStringExtra(EXTRA_MAC);
                 String name = intent.getStringExtra(EXTRA_NAME);
                 if (mac != null && !mac.isEmpty()) {

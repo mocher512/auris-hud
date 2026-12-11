@@ -40,6 +40,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private AlertDialog batDialog;
     private AlertDialog customDialog;
     private AlertDialog optionsDialog;
+    private AlertDialog tempsDialog;
+    private AlertDialog tripDialog;
     private Switch swRevSingle;
     private Switch swSeatBelt;
     private TextView tvComfortStatus;
@@ -70,6 +72,12 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
             if (optionsDialog != null && optionsDialog.isShowing()) {
                 syncOptionsUi();
+            }
+            if (tempsDialog != null && tempsDialog.isShowing()) {
+                tempsDialog.setMessage(buildTempsText());
+            }
+            if (tripDialog != null && tripDialog.isShowing()) {
+                tripDialog.setMessage(buildTripText());
             }
             handler.postDelayed(this, 100); // 10 Hz smooth UI redraw
         }
@@ -327,6 +335,19 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         ));
 
+        root.addView(makeActionTile(
+            "⏻  Zamknij aplikację i zwolnij ELM",
+            "Zamyka połączenie Bluetooth i zatrzymuje usługę w tle",
+            "#3B1216", "#FF5252", "#FFCDD2", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    exitAndReleaseElm();
+                }
+            }
+        ));
+
         if (ObdService.DATA.connected && !ObdService.DATA.customBusy) {
             sendComfortCmdSilent("READ_COMFORT");
         }
@@ -492,7 +513,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         }
         StringBuilder sb = new StringBuilder();
         sb.append(d.batCheckStatus.isEmpty() ? "Odczyt..." : d.batCheckStatus).append("\n");
-        sb.append(String.format("SOC: %.1f%% · %.1f V · %+.1f A\n\n", d.socPct, d.hvVoltageV, d.hvCurrentA));
+        sb.append(String.format("SOC: %.1f%% · %.1f V · %+.1f A\n\n", d.socPct, d.hvVoltageV, -d.hvCurrentA));
         if (d.batMinIdx >= 0) {
             for (int i = 0; i < 14; i += 2) {
                 String r1 = d.batBlockMohm[i] > 0 ? (" " + d.batBlockMohm[i] + "mΩ") : "";
@@ -702,5 +723,164 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         i.setAction(ObdService.ACTION_CAN_SNIFF);
         startObdService(i);
         Toast.makeText(this, "Zrzut pasywny CAN (8s) → Pobrane/AurisHUD/can_summary_*.csv", Toast.LENGTH_LONG).show();
+    }
+
+    private void exitAndReleaseElm() {
+        try {
+            Intent stopIntent = new Intent(this, ObdService.class);
+            stopIntent.setAction(ObdService.ACTION_STOP);
+            startService(stopIntent);
+        } catch (Exception ignored) {
+            try { stopService(new Intent(this, ObdService.class)); } catch (Exception ignored2) {}
+        }
+        Toast.makeText(this, "ELM327 zwolniony · zamykanie Auris HUD", Toast.LENGTH_SHORT).show();
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    finishAndRemoveTask();
+                } else {
+                    finish();
+                }
+            }
+        }, 250);
+    }
+
+    @Override
+    public void onSpeedCardClick() {
+        tripDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Podsumowanie trasy")
+            .setMessage(buildTripText())
+            .setNeutralButton("Zeruj trasę", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    ObdService.DATA.resetTrip();
+                    Toast.makeText(MainActivity.this, "Statystyki trasy wyzerowane", Toast.LENGTH_SHORT).show();
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .create();
+        tripDialog.show();
+    }
+
+    private String buildTripText() {
+        ObdData d = ObdService.DATA;
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("Dystans całkowity: %.2f km\n", d.tripDistKm));
+        sb.append(String.format("Jazda EV: %.2f km (%d%%)\n", d.tripEvDistKm, d.tripEvPct));
+        sb.append(String.format("Zużyte paliwo: %.3f L\n", d.tripFuelL));
+        sb.append(String.format("Średnie spalanie: %.2f L/100 km\n", d.avgFuelL100));
+        if (d.avgFuelLkwh > 0.05f) {
+            float avgEta = Math.min(42f, (3600f / (d.avgFuelLkwh * 745f * 43f)) * 100f);
+            sb.append(String.format("Średnia sprawność ICE: %.0f%% (%.2f L/kWh)\n", avgEta, d.avgFuelLkwh));
+        }
+        if (d.sessionBrakesTotal > 0) {
+            int pct = Math.round(100f * d.sessionBrakesPure / d.sessionBrakesTotal);
+            sb.append(String.format("Hamowania czystą rekuperacją: %d / %d (%d%%)\n",
+                d.sessionBrakesPure, d.sessionBrakesTotal, pct));
+        }
+        sb.append("\nEtap nagrzewania: ").append(d.warmupStage);
+        if ("S3".equals(d.warmupStage)) {
+            sb.append(" (czeka na IDLE CHECK)");
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public void onBrakeCardClick() {
+        ObdData d = ObdService.DATA;
+        List<ObdData.BrakeEvent> list = d.getBrakeHistoryCopy();
+        final float dp = getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * dp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0D1520"));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, Math.round(10 * dp), pad, Math.round(10 * dp));
+        scroll.addView(root);
+
+        int purePct = d.sessionBrakesTotal > 0 ? Math.round(100f * d.sessionBrakesPure / d.sessionBrakesTotal) : 0;
+        String hdr = d.sessionBrakesTotal > 0
+            ? String.format("WYNIK SESJI: %d%% CZYSTEJ REKUPERACJI (%d/%d)", purePct, d.sessionBrakesPure, d.sessionBrakesTotal)
+            : "BRAK ZAREJESTROWANYCH HAMOWAŃ W TEJ TRASIE";
+        root.addView(makeSectionHeader(hdr, purePct >= 80 ? "#00E676" : "#FFD600", dp));
+
+        if (list.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Hamowania powyżej 10 km/h pojawią się tutaj automatycznie po zwolnieniu pedału hamulca.");
+            empty.setTextColor(Color.parseColor("#90A4AE"));
+            empty.setTextSize(13f);
+            empty.setPadding(Math.round(4 * dp), Math.round(6 * dp), Math.round(4 * dp), Math.round(6 * dp));
+            root.addView(empty);
+        } else {
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
+            for (int idx = 0; idx < list.size(); idx++) {
+                ObdData.BrakeEvent ev = list.get(idx);
+                String bgHex = ev.pureRegen ? "#0F291C" : "#331418";
+                String stHex = ev.pureRegen ? "#00E676" : "#FF5252";
+                String subHex = ev.pureRegen ? "#B9F6CA" : "#FFCDD2";
+                String title = String.format("%s  ·  %d → %d km/h  (%.1fs)",
+                    sdf.format(new java.util.Date(ev.timeMs)), ev.startSpeed, ev.endSpeed, ev.durationTenths / 10f);
+                String sub = ev.pureRegen
+                    ? String.format("✓ CZYSTA REKUPERACJA (%d%%)", ev.avgRegenPct)
+                    : String.format("⚠ UŻYTO TARCZ · REKUPERACJA %d%%", ev.avgRegenPct);
+                LinearLayout tile = makeDarkCard(bgHex, stHex, dp);
+                tile.setPadding(Math.round(12 * dp), Math.round(8 * dp), Math.round(12 * dp), Math.round(8 * dp));
+                TextView t1 = new TextView(this);
+                t1.setText(title);
+                t1.setTextSize(14f);
+                t1.setTypeface(Typeface.DEFAULT_BOLD);
+                t1.setTextColor(Color.WHITE);
+                tile.addView(t1);
+                TextView t2 = new TextView(this);
+                t2.setText(sub);
+                t2.setTextSize(12f);
+                t2.setTypeface(Typeface.DEFAULT_BOLD);
+                t2.setTextColor(Color.parseColor(subHex));
+                tile.addView(t2);
+                root.addView(tile);
+            }
+        }
+
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Historia hamowań (ostatnie 15)")
+            .setView(scroll)
+            .setNegativeButton("Zamknij", null)
+            .show();
+    }
+
+    @Override
+    public void onSocCardClick() {
+        openBatteryDialog();
+    }
+
+    @Override
+    public void onTempsCardClick() {
+        tempsDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Szczegółowe temperatury")
+            .setMessage(buildTempsText())
+            .setNegativeButton("Zamknij", null)
+            .create();
+        tempsDialog.show();
+    }
+
+    private String buildTempsText() {
+        ObdData d = ObdService.DATA;
+        StringBuilder sb = new StringBuilder();
+        sb.append("Silnik (płyn ICE): ").append(fmtTemp(d.iceTempC)).append("  [").append(d.warmupStage).append("]\n");
+        sb.append("Bateria HV (max): ").append(fmtTemp(d.hvTempMaxC)).append("\n");
+        sb.append("Bateria HV (min): ").append(fmtTemp(d.hvTempMinC)).append("\n");
+        sb.append("Powietrze wlotowe HV: ").append(fmtTemp(d.hvIntakeTempC)).append("\n");
+        sb.append("Inwerter: ").append(fmtTemp(d.invTempC)).append("\n");
+        sb.append("Silnik MG1: ").append(fmtTemp(d.mg1TempC)).append("\n");
+        sb.append("Silnik MG2: ").append(fmtTemp(d.mg2TempC)).append("\n");
+        sb.append("Zewnętrzna: ").append(fmtTemp(d.ambTempC)).append("\n");
+        sb.append("Wentylator HV: ").append(d.hvFanSpeed).append("/6");
+        return sb.toString();
+    }
+
+    private String fmtTemp(int c) {
+        return c <= -90 ? "--" : (c + "°C");
     }
 }
