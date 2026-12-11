@@ -309,6 +309,40 @@ public class P3Parser {
         return result;
     }
 
+    /**
+     * 7E2 -> 2181: 14 HV battery block voltages (Gen 3 HSD).
+     * Response: 61 81 [V1_hi V1_lo ... V14_hi V14_lo]
+     * Formula: ((hi << 8) | lo) * 79.99 / 65535.0
+     */
+    public static boolean parse7E2_2181_Blocks(int[] p, ObdData d) {
+        if (p == null || p.length < 30 || p[0] != 0x61 || p[1] != 0x81) return false;
+        float minV = 999f, maxV = 0f;
+        int minI = 0, maxI = 0;
+        for (int i = 0; i < 14; i++) {
+            int raw = (p[2 + i * 2] << 8) | p[3 + i * 2];
+            float v = (raw * 79.99f) / 65535.0f;
+            d.batBlockV[i] = v;
+            if (v < minV) { minV = v; minI = i; }
+            if (v > maxV) { maxV = v; maxI = i; }
+        }
+        d.batDeltaV = Math.max(0f, maxV - minV);
+        d.batMinIdx = minI;
+        d.batMaxIdx = maxI;
+        return true;
+    }
+
+    /**
+     * 7E2 -> 2195: 14 HV battery block internal resistances (mOhm, Gen 3 HSD).
+     * Response: 61 95 [R1 ... R14] (each byte = mOhm, i.e. 0.001 Ohm)
+     */
+    public static boolean parse7E2_2195_Resistance(int[] p, ObdData d) {
+        if (p == null || p.length < 16 || p[0] != 0x61 || p[1] != 0x95) return false;
+        for (int i = 0; i < 14; i++) {
+            d.batBlockMohm[i] = p[2 + i];
+        }
+        return true;
+    }
+
     private static String decodeDtcPair(int b1, int b2) {
         char[] prefixes = {'P', 'C', 'B', 'U'};
         char c0 = prefixes[(b1 >> 6) & 0x03];

@@ -37,9 +37,12 @@ public class ObdService extends Service {
     public static final String ACTION_SET_FAN = "pl.bartek.aurishud.SET_FAN";
     public static final String ACTION_TOGGLE_LOG = "pl.bartek.aurishud.TOGGLE_LOG";
     public static final String ACTION_CAN_SNIFF = "pl.bartek.aurishud.CAN_SNIFF";
+    public static final String ACTION_BAT_CHECK = "pl.bartek.aurishud.BAT_CHECK";
+    public static final String ACTION_CUSTOM_CMD = "pl.bartek.aurishud.CUSTOM_CMD";
     public static final String EXTRA_MAC = "mac";
     public static final String EXTRA_NAME = "name";
     public static final String EXTRA_FAN = "fan";
+    public static final String EXTRA_CUSTOM = "custom";
 
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private static final String PREFS = "aurishud_prefs";
@@ -52,6 +55,8 @@ public class ObdService extends Service {
     private volatile boolean pendingDtcScan = false;
     private volatile boolean pendingDtcClear = false;
     private volatile boolean pendingCanSniff = false;
+    private volatile boolean pendingBatCheck = false;
+    private volatile String pendingCustomCmd = "";
     private volatile String targetMac = "";
     private volatile String targetName = "";
 
@@ -133,6 +138,19 @@ public class ObdService extends Service {
                     DATA.canSniffUniqueIds = 0;
                     DATA.canSniffFrames = 0;
                     pendingCanSniff = true;
+                }
+            } else if (ACTION_BAT_CHECK.equals(act)) {
+                if (DATA.connected) {
+                    DATA.batCheckBusy = true;
+                    DATA.batCheckStatus = "Odczyt 14 bloków baterii HV (7E2)...";
+                    pendingBatCheck = true;
+                }
+            } else if (ACTION_CUSTOM_CMD.equals(act)) {
+                String cmd = intent.getStringExtra(EXTRA_CUSTOM);
+                if (DATA.connected && cmd != null && !cmd.isEmpty()) {
+                    DATA.customBusy = true;
+                    DATA.customResult = "Wysyłanie komendy (" + cmd + ")...";
+                    pendingCustomCmd = cmd;
                 }
             }
         }
@@ -357,6 +375,17 @@ public class ObdService extends Service {
             if (pendingCanSniff) {
                 pendingCanSniff = false;
                 runCanSniff(8000L);
+                continue;
+            }
+            if (pendingBatCheck) {
+                pendingBatCheck = false;
+                runBatteryCheck();
+                continue;
+            }
+            if (!pendingCustomCmd.isEmpty()) {
+                String cmd = pendingCustomCmd;
+                pendingCustomCmd = "";
+                runCustomCommand(cmd);
                 continue;
             }
 
@@ -750,6 +779,90 @@ public class ObdService extends Service {
             if (!ok) return false;
         }
         return true;
+    }
+
+    private void runBatteryCheck() {
+        boolean gotV = false;
+        boolean gotR = false;
+        // Try 7E2 -> 7EA first (Gen 3 Hybrid ECU), fallback to 7E3 -> 7EB
+        if (setEcu("7E2", "7EA")) {
+            String r81 = sendCmd("2181", 1800);
+            if (r81 != null) {
+                gotV = P3Parser.parse7E2_2181_Blocks(P3Parser.assembleIsoTp(r81, "7EA"), DATA);
+            }
+            String r95 = sendCmd("2195", 1600);
+            if (r95 != null) {
+                gotR = P3Parser.parse7E2_2195_Resistance(P3Parser.assembleIsoTp(r95, "7EA"), DATA);
+            }
+        }
+        if (!gotV && setEcu("7E3", "7EB")) {
+            String r81 = sendCmd("2181", 1800);
+            if (r81 != null) {
+                gotV = P3Parser.parse7E2_2181_Blocks(P3Parser.assembleIsoTp(r81, "7EB"), DATA);
+            }
+            String r95 = sendCmd("2195", 1600);
+            if (r95 != null) {
+                gotR = P3Parser.parse7E2_2195_Resistance(P3Parser.assembleIsoTp(r95, "7EB"), DATA);
+            }
+        }
+        if (gotV) {
+            String verdict = DATA.batDeltaV <= 0.20f ? "BARDZO DOBRA"
+                : (DATA.batDeltaV <= 0.35f ? "DOBRA / NORMA" : "UWAGA — DUŻY ROZJAZD!");
+            DATA.batCheckStatus = String.format(Locale.US, "Stan: %s · ΔV = %.2f V%s",
+                verdict, DATA.batDeltaV, gotR ? " · z rezystancją mΩ" : "");
+        } else {
+            DATA.batCheckStatus = "Brak odpowiedzi 2181 (upewnij się, że auto jest w READY).";
+        }
+        DATA.batCheckBusy = false;
+    }
+
+    private void runCustomCommand(String cmd) {
+        StringBuilder out = new StringBuilder();
+        if ("REV_SINGLE".equals(cmd) || "REV_CONT".equals(cmd)) {
+            if (setEcu("7C0", "7C8")) {
+                String w = "REV_SINGLE".equals(cmd) ? "3BAC40" : "3BAC00";
+                String rw = sendCmd(w, 1500);
+                String rr = sendCmd("21AC", 1500);
+                int[] p = P3Parser.assembleIsoTp(rr, "7C8");
+                if (p != null && p.length >= 3 && p[0] == 0x61 && p[1] == 0xAC) {
+                    out.append("Wsteczny (7C0): ")
+                       .append(p[2] == 0x40 ? "1 KRÓTKI PIK ✓" : (p[2] == 0x00 ? "CIĄGŁY PISK (fabryczny) ✓" : ("kod 0x" + Integer.toHexString(p[2]))));
+                } else {
+                    out.append("Wysłano ").append(w).append(" (odp: ").append(rw == null ? "timeout" : rw.replace("\r", " ").trim()).append(")");
+                }
+            } else {
+                out.append("Błąd ustawienia nagłówka 7C0.");
+            }
+        } else if ("BELT_OFF".equals(cmd) || "BELT_ON".equals(cmd)) {
+            if (setEcu("7C0", "7C8")) {
+                String w = "BELT_OFF".equals(cmd) ? "3BA700" : "3BA7C0";
+                String rw = sendCmd(w, 1500);
+                String rr = sendCmd("21A7", 1500);
+                int[] p = P3Parser.assembleIsoTp(rr, "7C8");
+                if (p != null && p.length >= 3 && p[0] == 0x61 && p[1] == 0xA7) {
+                    out.append("Piszczyk pasów (7C0): ")
+                       .append(p[2] == 0x00 ? "WYŁĄCZONY ✓" : (p[2] == 0xC0 ? "WŁĄCZONY (fabryczny) ✓" : ("maska 0x" + Integer.toHexString(p[2]))));
+                } else {
+                    out.append("Wysłano ").append(w).append(" (odp: ").append(rw == null ? "timeout" : rw.replace("\r", " ").trim()).append(")");
+                }
+            } else {
+                out.append("Błąd ustawienia nagłówka 7C0.");
+            }
+        } else if ("AC_PROBE".equals(cmd)) {
+            if (setEcu("7C4", "7CC")) {
+                String r21 = sendCmd("2121", 1500);
+                String r22 = sendCmd("2122", 1500);
+                String r23 = sendCmd("2123", 1500);
+                out.append("Sonda A/C (7C4 → 7CC):\n");
+                out.append("2121: ").append(r21 == null ? "brak" : r21.replace("\r", " ").trim()).append("\n");
+                out.append("2122: ").append(r22 == null ? "brak" : r22.replace("\r", " ").trim()).append("\n");
+                out.append("2123: ").append(r23 == null ? "brak" : r23.replace("\r", " ").trim());
+            } else {
+                out.append("Błąd ustawienia nagłówka 7C4.");
+            }
+        }
+        DATA.customResult = out.toString();
+        DATA.customBusy = false;
     }
 
     private void runDtcScan() {

@@ -18,6 +18,7 @@ import android.view.View;
 public class HudView extends View {
     public interface OnActionListener {
         void onBtButtonClick();
+        void onOptionsButtonClick();
         void onDtcButtonClick();
         void onFanButtonClick();
         void onLogButtonClick();
@@ -312,14 +313,13 @@ public class HudView extends View {
 
         float btnFont = Math.min(12f * sc, bottomBarH * 0.30f);
 
-        // BT button
-        int btCol = d.connected ? 0xFF1B5E20 : (d.reconnecting ? 0xFF5D4037 : 0xFF4A141C);
-        int btStroke = d.connected ? 0xFF00E676 : 0xFFFFD600;
-        drawCard(c, btnBt.left, btnBt.top, btnBt.right, btnBt.bottom, btCol, btStroke, sc);
-        pTextBold.setColor(Color.WHITE);
+        // OPCJE button (Comfort settings, 14-block HV Battery test, A/C probe, Bluetooth)
+        // Note: tapping the top status bar still opens ELM Bluetooth directly!
+        drawCard(c, btnBt.left, btnBt.top, btnBt.right, btnBt.bottom, 0xFF1C2733, 0xFF80CBC4, sc);
+        pTextBold.setColor(0xFFE0F2F1);
         pTextBold.setTextAlign(Paint.Align.CENTER);
         pTextBold.setTextSize(btnFont);
-        c.drawText("ELM BT", btnBt.centerX(), btnBt.centerY() + btnFont * 0.36f, pTextBold);
+        c.drawText("OPCJE", btnBt.centerX(), btnBt.centerY() + btnFont * 0.36f, pTextBold);
 
         // DTC button
         int dtcCount = d.getDtcCopy().size();
@@ -1146,8 +1146,11 @@ public class HudView extends View {
             logLongFired = false;
             if (wasLong) return true;
 
-            if (btnBt.contains(x, y) || topStatusRect.contains(x, y)) {
+            if (topStatusRect.contains(x, y)) {
                 listener.onBtButtonClick();
+                return true;
+            } else if (btnBt.contains(x, y)) {
+                listener.onOptionsButtonClick();
                 return true;
             } else if (btnDtc.contains(x, y)) {
                 listener.onDtcButtonClick();

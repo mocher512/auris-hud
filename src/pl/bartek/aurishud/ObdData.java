@@ -90,6 +90,19 @@ public class ObdData {
     public volatile String dtcStatus = "";
     public final List<String> dtcCodes = new ArrayList<String>();
 
+    // HV Battery 14-block health check (7E2 -> 2181 voltages + 2195 resistances)
+    public volatile boolean batCheckBusy = false;
+    public volatile String batCheckStatus = "";
+    public final float[] batBlockV = new float[14];
+    public final int[] batBlockMohm = new int[14];
+    public volatile float batDeltaV = 0f;
+    public volatile int batMinIdx = -1;
+    public volatile int batMaxIdx = -1;
+
+    // Comfort / Customization / A/C probe result
+    public volatile boolean customBusy = false;
+    public volatile String customResult = "";
+
     /**
      * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).
      */

@@ -26,6 +26,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private HudView hudView;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AlertDialog dtcDialog;
+    private AlertDialog batDialog;
+    private AlertDialog customDialog;
     private long lastOverheatBeepMs = 0L;
 
     private final Runnable refreshTask = new Runnable() {
@@ -43,6 +45,12 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
             if (dtcDialog != null && dtcDialog.isShowing()) {
                 updateDtcDialogMessage();
+            }
+            if (batDialog != null && batDialog.isShowing()) {
+                batDialog.setMessage(buildBatteryText());
+            }
+            if (customDialog != null && customDialog.isShowing()) {
+                customDialog.setMessage(ObdService.DATA.customResult);
             }
             handler.postDelayed(this, 100); // 10 Hz smooth UI redraw
         }
@@ -158,6 +166,102 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             })
             .setNegativeButton("Zamknij", null)
             .show();
+    }
+
+    @Override
+    public void onOptionsButtonClick() {
+        String[] items = {
+            "🔋 Test baterii HV (14 bloków, ΔV, mΩ)",
+            "🔊 Wsteczny (R): 1 krótki pik (7C0)",
+            "🔊 Wsteczny (R): Ciągły pisk — fabryczny",
+            "🔕 Pasy: wyłącz piszczyk (7C0)",
+            "🔔 Pasy: włącz piszczyk — fabryczny",
+            "❄ Test odczytu klimy A/C (7C4)",
+            "🔌 Adapter OBD-II (Bluetooth)"
+        };
+        new AlertDialog.Builder(this)
+            .setTitle("Opcje i komfort (Toyota Auris)")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    if (which == 0) {
+                        openBatteryDialog();
+                    } else if (which == 1) {
+                        sendCustomCmd("REV_SINGLE", "Bieg wsteczny (R) → 1 pik");
+                    } else if (which == 2) {
+                        sendCustomCmd("REV_CONT", "Bieg wsteczny (R) → ciągły pisk");
+                    } else if (which == 3) {
+                        sendCustomCmd("BELT_OFF", "Piszczyk pasów → WYŁ");
+                    } else if (which == 4) {
+                        sendCustomCmd("BELT_ON", "Piszczyk pasów → WŁ");
+                    } else if (which == 5) {
+                        sendCustomCmd("AC_PROBE", "Sonda klimatyzacji (7C4)");
+                    } else if (which == 6) {
+                        onBtButtonClick();
+                    }
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .show();
+    }
+
+    private void openBatteryDialog() {
+        if (ObdService.DATA.connected && !ObdService.DATA.batCheckBusy) {
+            startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
+        }
+        batDialog = new AlertDialog.Builder(this)
+            .setTitle("Kondycja baterii HV (14 bloków)")
+            .setMessage(buildBatteryText())
+            .setPositiveButton("Odśwież", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
+                    openBatteryDialog();
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .create();
+        batDialog.show();
+    }
+
+    private String buildBatteryText() {
+        ObdData d = ObdService.DATA;
+        if (!d.connected) {
+            return "Brak połączenia z adapterem OBD-II.\nPołącz się z autem w trybie READY.";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(d.batCheckStatus.isEmpty() ? "Odczyt..." : d.batCheckStatus).append("\n");
+        sb.append(String.format("SOC: %.1f%% · %.1f V · %+.1f A\n\n", d.socPct, d.hvVoltageV, d.hvCurrentA));
+        if (d.batMinIdx >= 0) {
+            for (int i = 0; i < 14; i += 2) {
+                String r1 = d.batBlockMohm[i] > 0 ? (" " + d.batBlockMohm[i] + "mΩ") : "";
+                String r2 = d.batBlockMohm[i + 1] > 0 ? (" " + d.batBlockMohm[i + 1] + "mΩ") : "";
+                String m1 = (i == d.batMinIdx) ? "▼" : ((i == d.batMaxIdx) ? "▲" : " ");
+                String m2 = (i + 1 == d.batMinIdx) ? "▼" : ((i + 1 == d.batMaxIdx) ? "▲" : " ");
+                sb.append(String.format("B%02d%s %.2fV%s   |   B%02d%s %.2fV%s\n",
+                    i + 1, m1, d.batBlockV[i], r1,
+                    i + 2, m2, d.batBlockV[i + 1], r2));
+            }
+            sb.append("\nNorma ΔV: ≤0.20 V (idealna), ≤0.35 V (ok).");
+        }
+        return sb.toString();
+    }
+
+    private void sendCustomCmd(String code, String title) {
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(this, "Brak połączenia z OBD-II (auto musi być w READY)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent i = new Intent(this, ObdService.class);
+        i.setAction(ObdService.ACTION_CUSTOM_CMD);
+        i.putExtra(ObdService.EXTRA_CUSTOM, code);
+        startObdService(i);
+        customDialog = new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage("Wysyłanie polecenia...")
+            .setNegativeButton("Zamknij", null)
+            .create();
+        customDialog.show();
     }
 
     @Override
