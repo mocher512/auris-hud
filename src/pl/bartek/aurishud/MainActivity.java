@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.net.Uri;
@@ -168,7 +169,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             } catch (Exception ignored) {}
         }
 
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Adapter OBD-II (Bluetooth)")
             .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
@@ -189,40 +190,31 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     @Override
     public void onOptionsButtonClick() {
         final float dp = getResources().getDisplayMetrics().density;
-        int pad = Math.round(16 * dp);
-        int gap = Math.round(10 * dp);
+        int pad = Math.round(14 * dp);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0D1520"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, Math.round(10 * dp), pad, Math.round(8 * dp));
+        root.setPadding(pad, Math.round(12 * dp), pad, Math.round(12 * dp));
         scroll.addView(root);
 
-        TextView hdrComfort = new TextView(this);
-        hdrComfort.setText("KOMFORT (ECU 7C0)");
-        hdrComfort.setTextSize(12f);
-        hdrComfort.setTypeface(Typeface.DEFAULT_BOLD);
-        hdrComfort.setTextColor(Color.parseColor("#64B5F6"));
-        hdrComfort.setPadding(0, 0, 0, Math.round(6 * dp));
-        root.addView(hdrComfort);
+        // ===== SECTION 1: KOMFORT (ECU 7C0) =====
+        root.addView(makeSectionHeader("KOMFORT (ECU 7C0)", "#4FC3F7", dp));
 
-        swRevSingle = new Switch(this);
-        swRevSingle.setText("Wsteczny (R): tylko 1 pik");
-        swRevSingle.setTextSize(15f);
-        swRevSingle.setPadding(0, Math.round(8 * dp), 0, Math.round(8 * dp));
-        root.addView(swRevSingle);
+        LinearLayout comfortCard = makeDarkCard("#152233", "#2A3F59", dp);
+        comfortCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
 
-        swSeatBelt = new Switch(this);
-        swSeatBelt.setText("Piszczenie pasów");
-        swSeatBelt.setTextSize(15f);
-        swSeatBelt.setPadding(0, Math.round(8 * dp), 0, Math.round(8 * dp));
-        root.addView(swSeatBelt);
+        swRevSingle = makeDarkSwitch("Wsteczny (R): tylko 1 pik", "WŁ = 1 krótki pik · WYŁ = ciągły pisk", dp, comfortCard);
+        comfortCard.addView(makeDivider(dp));
+        swSeatBelt = makeDarkSwitch("Piszczenie pasów", "WŁ = fabryczne · WYŁ = wyciszone", dp, comfortCard);
 
         tvComfortStatus = new TextView(this);
-        tvComfortStatus.setTextSize(12.5f);
-        tvComfortStatus.setTextColor(Color.parseColor("#90A4AE"));
-        tvComfortStatus.setPadding(0, Math.round(4 * dp), 0, gap);
-        root.addView(tvComfortStatus);
+        tvComfortStatus.setTextSize(12f);
+        tvComfortStatus.setTextColor(Color.parseColor("#80CBC4"));
+        tvComfortStatus.setPadding(0, Math.round(8 * dp), 0, Math.round(2 * dp));
+        comfortCard.addView(tvComfortStatus);
+        root.addView(comfortCard);
 
         swRevSingle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
@@ -254,97 +246,190 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         });
 
-        TextView hdrDrive = new TextView(this);
-        hdrDrive.setText("NAPĘD / ESP (ECU 7E2 · DR. PRIUS)");
-        hdrDrive.setTextSize(12f);
-        hdrDrive.setTypeface(Typeface.DEFAULT_BOLD);
-        hdrDrive.setTextColor(Color.parseColor("#FFAB40"));
-        hdrDrive.setPadding(0, Math.round(6 * dp), 0, Math.round(6 * dp));
-        root.addView(hdrDrive);
+        // ===== SECTION 2: NAPĘD I ESP (ECU 7E2) =====
+        root.addView(makeSectionHeader("NAPĘD I ESP (ECU 7E2 · DR. PRIUS)", "#FFAB40", dp));
 
-        root.addView(makeOptionBtn("⚠ Wyłącz ESP / kontrolę trakcji (TRC OFF)", dp, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (optionsDialog != null) optionsDialog.dismiss();
-                confirmAndSendCustom(
-                    "Wyłączyć ESP / kontrolę trakcji?",
-                    "Wysyła 30610040 do 7E2 (identycznie jak Dr. Prius).\nKontrola trakcji zostanie wyłączona do ponownego uruchomienia auta.",
-                    "TRACTION_OFF",
-                    "ESP / Kontrola trakcji (7E2)"
-                );
+        root.addView(makeActionTile(
+            "⚠  Wyłącz ESP / kontrolę trakcji",
+            "TRC OFF do ponownego uruchomienia auta",
+            "#2A1F14", "#FF9100", "#FFCC80", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    confirmAndSendCustom(
+                        "Wyłączyć ESP / kontrolę trakcji?",
+                        "Wysyła 30610040 do 7E2 (identycznie jak Dr. Prius).\nKontrola trakcji zostanie wyłączona do ponownego uruchomienia auta.",
+                        "TRACTION_OFF",
+                        "ESP / Kontrola trakcji (7E2)"
+                    );
+                }
             }
-        }));
+        ));
 
-        root.addView(makeOptionBtn("🔧 Tryb serwisowy (Maintenance Mode)", dp, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (optionsDialog != null) optionsDialog.dismiss();
-                confirmAndSendCustom(
-                    "Włączyć tryb serwisowy?",
-                    "Wysyła 30610080 do 7E2 (jak Dr. Prius). Wymusza ciągłą pracę silnika ICE.\nUWAGA: auto musi być w IG-ON (NIE w READY)!",
-                    "MAINT_MODE",
-                    "Tryb serwisowy (7E2)"
-                );
+        root.addView(makeActionTile(
+            "🔧  Tryb serwisowy (Maintenance Mode)",
+            "Stała praca silnika ICE · włącz w IG-ON (nie READY)",
+            "#241C14", "#FB8C00", "#FFE0B2", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    confirmAndSendCustom(
+                        "Włączyć tryb serwisowy?",
+                        "Wysyła 30610080 do 7E2 (jak Dr. Prius). Wymusza ciągłą pracę silnika ICE.\nUWAGA: auto musi być w IG-ON (NIE w READY)!",
+                        "MAINT_MODE",
+                        "Tryb serwisowy (7E2)"
+                    );
+                }
             }
-        }));
+        ));
 
-        TextView hdrTools = new TextView(this);
-        hdrTools.setText("DIAGNOSTYKA I SONDY");
-        hdrTools.setTextSize(12f);
-        hdrTools.setTypeface(Typeface.DEFAULT_BOLD);
-        hdrTools.setTextColor(Color.parseColor("#64B5F6"));
-        hdrTools.setPadding(0, Math.round(8 * dp), 0, Math.round(6 * dp));
-        root.addView(hdrTools);
+        // ===== SECTION 3: DIAGNOSTYKA I POŁĄCZENIE =====
+        root.addView(makeSectionHeader("DIAGNOSTYKA I POŁĄCZENIE", "#4FC3F7", dp));
 
-        root.addView(makeOptionBtn("🔋 Test baterii HV (14 bloków, ΔV, mΩ)", dp, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (optionsDialog != null) optionsDialog.dismiss();
-                openBatteryDialog();
+        root.addView(makeActionTile(
+            "🔋  Test baterii HV (14 bloków)",
+            "Napięcia wszystkich bloków, rozjazd ΔV i rezystancja mΩ",
+            "#11281E", "#00E676", "#B9F6CA", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    openBatteryDialog();
+                }
             }
-        }));
+        ));
 
-        root.addView(makeOptionBtn("🔍 Sonda odczytu 750 + klima 7C4 (CSV)", dp, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (optionsDialog != null) optionsDialog.dismiss();
-                sendCustomCmd("BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
+        root.addView(makeActionTile(
+            "🔍  Sonda odczytu ECU 750 + klima 7C4",
+            "Bezpieczny skan tylko do odczytu → Pobrane/AurisHUD",
+            "#142334", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    sendCustomCmd("BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
+                }
             }
-        }));
+        ));
 
-        root.addView(makeOptionBtn("🔌 Adapter OBD-II (Bluetooth)", dp, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (optionsDialog != null) optionsDialog.dismiss();
-                onBtButtonClick();
+        root.addView(makeActionTile(
+            "🔌  Adapter OBD-II (Bluetooth)",
+            "Wybierz sparowany adapter lub ponów połączenie",
+            "#162232", "#455A64", "#CFD8DC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    onBtButtonClick();
+                }
             }
-        }));
+        ));
 
         if (ObdService.DATA.connected && !ObdService.DATA.customBusy) {
             sendComfortCmdSilent("READ_COMFORT");
         }
         syncOptionsUi();
 
-        optionsDialog = new AlertDialog.Builder(this)
-            .setTitle("Opcje i komfort (Toyota Auris)")
+        optionsDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Opcje — Auris HUD")
             .setView(scroll)
             .setNegativeButton("Zamknij", null)
             .create();
         optionsDialog.show();
     }
 
-    private Button makeOptionBtn(String text, float dp, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        b.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
+    private TextView makeSectionHeader(String title, String hexColor, float dp) {
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(11.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(Color.parseColor(hexColor));
+        tv.setPadding(Math.round(4 * dp), Math.round(10 * dp), 0, Math.round(6 * dp));
+        return tv;
+    }
+
+    private LinearLayout makeDarkCard(String bgHex, String strokeHex, float dp) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor(bgHex));
+        gd.setCornerRadius(10 * dp);
+        gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor(strokeHex));
+        box.setBackground(gd);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(8 * dp);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private View makeDivider(float dp) {
+        View v = new View(this);
+        v.setBackgroundColor(Color.parseColor("#24354A"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * dp)));
+        lp.topMargin = Math.round(6 * dp);
         lp.bottomMargin = Math.round(6 * dp);
-        b.setLayoutParams(lp);
-        b.setOnClickListener(listener);
-        return b;
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private Switch makeDarkSwitch(String title, String subtitle, float dp, LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Math.round(4 * dp), 0, Math.round(4 * dp));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.rightMargin = Math.round(8 * dp);
+        texts.setLayoutParams(tlp);
+
+        TextView t1 = new TextView(this);
+        t1.setText(title);
+        t1.setTextSize(15f);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextColor(Color.WHITE);
+        texts.addView(t1);
+
+        TextView t2 = new TextView(this);
+        t2.setText(subtitle);
+        t2.setTextSize(11.5f);
+        t2.setTextColor(Color.parseColor("#90A4AE"));
+        texts.addView(t2);
+
+        Switch sw = new Switch(this);
+        row.addView(texts);
+        row.addView(sw);
+        parent.addView(row);
+        return sw;
+    }
+
+    private LinearLayout makeActionTile(String title, String subtitle, String bgHex, String strokeHex, String subHex, float dp, View.OnClickListener listener) {
+        LinearLayout tile = makeDarkCard(bgHex, strokeHex, dp);
+        tile.setPadding(Math.round(14 * dp), Math.round(12 * dp), Math.round(14 * dp), Math.round(12 * dp));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+
+        TextView t1 = new TextView(this);
+        t1.setText(title);
+        t1.setTextSize(15f);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextColor(Color.WHITE);
+        tile.addView(t1);
+
+        TextView t2 = new TextView(this);
+        t2.setText(subtitle);
+        t2.setTextSize(12f);
+        t2.setTextColor(Color.parseColor(subHex));
+        t2.setPadding(0, Math.round(2 * dp), 0, 0);
+        tile.addView(t2);
+
+        tile.setOnClickListener(listener);
+        return tile;
     }
 
     private void syncOptionsUi() {
@@ -385,7 +470,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         if (ObdService.DATA.connected && !ObdService.DATA.batCheckBusy) {
             startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
         }
-        batDialog = new AlertDialog.Builder(this)
+        batDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Kondycja baterii HV (14 bloków)")
             .setMessage(buildBatteryText())
             .setPositiveButton("Odśwież", new DialogInterface.OnClickListener() {
@@ -428,7 +513,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("Wykonaj", new DialogInterface.OnClickListener() {
@@ -450,7 +535,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         i.setAction(ObdService.ACTION_CUSTOM_CMD);
         i.putExtra(ObdService.EXTRA_CUSTOM, code);
         startObdService(i);
-        customDialog = new AlertDialog.Builder(this)
+        customDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(title)
             .setMessage("Wysyłanie polecenia...")
             .setNegativeButton("Zamknij", null)
@@ -465,7 +550,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
         }
 
-        dtcDialog = new AlertDialog.Builder(this)
+        dtcDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Diagnostyka OBD-II (DTC)")
             .setMessage(buildDtcText())
             .setPositiveButton("Skanuj ponownie", new DialogInterface.OnClickListener() {
@@ -487,7 +572,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     }
 
     private void confirmClearDtc() {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Wyczyścić błędy OBD-II?")
             .setMessage("Wyśle polecenie OBD Mode 04 do sterowników silnika (7E0) i układu hybrydowego (7E2).")
             .setPositiveButton("Tak, wyczyść", new DialogInterface.OnClickListener() {
@@ -551,7 +636,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             "📡 Zrzut pasywny ramek CAN (8 s)",
             "📤 Udostępnij / wyślij logi (Pobrane/AurisHUD)"
         };
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Logi CSV → Pobrane/AurisHUD")
             .setItems(items, new DialogInterface.OnClickListener() {
                 @Override
