@@ -818,13 +818,37 @@ public class ObdService extends Service {
 
     private void runCustomCommand(String cmd) {
         StringBuilder out = new StringBuilder();
-        if ("REV_SINGLE".equals(cmd) || "REV_CONT".equals(cmd)) {
+        if ("READ_COMFORT".equals(cmd)) {
+            DATA.comfortStatus = "Odczytywanie stanu z ECU 7C0...";
+            if (setEcu("7C0", "7C8")) {
+                String rAc = sendCmd("21AC", 1500);
+                int[] pAc = P3Parser.assembleIsoTp(rAc, "7C8");
+                if (pAc != null && pAc.length >= 3 && pAc[0] == 0x61 && pAc[1] == 0xAC) {
+                    DATA.revSingleBeep = (pAc[2] == 0x40) ? 1 : 0;
+                }
+                String rA7 = sendCmd("21A7", 1500);
+                int[] pA7 = P3Parser.assembleIsoTp(rA7, "7C8");
+                if (pA7 != null && pA7.length >= 3 && pA7[0] == 0x61 && pA7[1] == 0xA7) {
+                    DATA.seatBeltBeep = (pA7[2] == 0x00) ? 0 : 1;
+                }
+                if (DATA.revSingleBeep >= 0 || DATA.seatBeltBeep >= 0) {
+                    DATA.comfortStatus = "Odczytano stan z 7C0 ✓";
+                } else {
+                    DATA.comfortStatus = "Brak odpowiedzi z 7C0 (auto musi być w READY).";
+                }
+            } else {
+                DATA.comfortStatus = "Błąd komunikacji z 7C0.";
+            }
+            out.append(DATA.comfortStatus);
+        } else if ("REV_SINGLE".equals(cmd) || "REV_CONT".equals(cmd)) {
+            DATA.comfortStatus = "Zapisywanie ustawienia wstecznego...";
             if (setEcu("7C0", "7C8")) {
                 String w = "REV_SINGLE".equals(cmd) ? "3BAC40" : "3BAC00";
                 String rw = sendCmd(w, 1500);
                 String rr = sendCmd("21AC", 1500);
                 int[] p = P3Parser.assembleIsoTp(rr, "7C8");
                 if (p != null && p.length >= 3 && p[0] == 0x61 && p[1] == 0xAC) {
+                    DATA.revSingleBeep = (p[2] == 0x40) ? 1 : 0;
                     out.append("Wsteczny (7C0): ")
                        .append(p[2] == 0x40 ? "1 KRÓTKI PIK ✓" : (p[2] == 0x00 ? "CIĄGŁY PISK (fabryczny) ✓" : ("kod 0x" + Integer.toHexString(p[2]))));
                 } else {
@@ -833,13 +857,16 @@ public class ObdService extends Service {
             } else {
                 out.append("Błąd ustawienia nagłówka 7C0.");
             }
+            DATA.comfortStatus = out.toString();
         } else if ("BELT_OFF".equals(cmd) || "BELT_ON".equals(cmd)) {
+            DATA.comfortStatus = "Zapisywanie ustawienia pasów...";
             if (setEcu("7C0", "7C8")) {
                 String w = "BELT_OFF".equals(cmd) ? "3BA700" : "3BA7C0";
                 String rw = sendCmd(w, 1500);
                 String rr = sendCmd("21A7", 1500);
                 int[] p = P3Parser.assembleIsoTp(rr, "7C8");
                 if (p != null && p.length >= 3 && p[0] == 0x61 && p[1] == 0xA7) {
+                    DATA.seatBeltBeep = (p[2] == 0x00) ? 0 : 1;
                     out.append("Piszczyk pasów (7C0): ")
                        .append(p[2] == 0x00 ? "WYŁĄCZONY ✓" : (p[2] == 0xC0 ? "WŁĄCZONY (fabryczny) ✓" : ("maska 0x" + Integer.toHexString(p[2]))));
                 } else {
@@ -848,6 +875,7 @@ public class ObdService extends Service {
             } else {
                 out.append("Błąd ustawienia nagłówka 7C0.");
             }
+            DATA.comfortStatus = out.toString();
         } else if ("AC_PROBE".equals(cmd)) {
             if (setEcu("7C4", "7CC")) {
                 String r21 = sendCmd("2121", 1500);

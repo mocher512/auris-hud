@@ -8,6 +8,8 @@ import android.bluetooth.BluetoothDevice;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.net.Uri;
@@ -15,7 +17,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -28,6 +38,11 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private AlertDialog dtcDialog;
     private AlertDialog batDialog;
     private AlertDialog customDialog;
+    private AlertDialog optionsDialog;
+    private Switch swRevSingle;
+    private Switch swSeatBelt;
+    private TextView tvComfortStatus;
+    private boolean suppressSwitchEvents = false;
     private long lastOverheatBeepMs = 0L;
 
     private final Runnable refreshTask = new Runnable() {
@@ -51,6 +66,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
             if (customDialog != null && customDialog.isShowing()) {
                 customDialog.setMessage(ObdService.DATA.customResult);
+            }
+            if (optionsDialog != null && optionsDialog.isShowing()) {
+                syncOptionsUi();
             }
             handler.postDelayed(this, 100); // 10 Hz smooth UI redraw
         }
@@ -170,39 +188,163 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onOptionsButtonClick() {
-        String[] items = {
-            "🔋 Test baterii HV (14 bloków, ΔV, mΩ)",
-            "🔊 Wsteczny (R): 1 krótki pik (7C0)",
-            "🔊 Wsteczny (R): Ciągły pisk — fabryczny",
-            "🔕 Pasy: wyłącz piszczyk (7C0)",
-            "🔔 Pasy: włącz piszczyk — fabryczny",
-            "❄ Test odczytu klimy A/C (7C4)",
-            "🔌 Adapter OBD-II (Bluetooth)"
-        };
-        new AlertDialog.Builder(this)
-            .setTitle("Opcje i komfort (Toyota Auris)")
-            .setItems(items, new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    if (which == 0) {
-                        openBatteryDialog();
-                    } else if (which == 1) {
-                        sendCustomCmd("REV_SINGLE", "Bieg wsteczny (R) → 1 pik");
-                    } else if (which == 2) {
-                        sendCustomCmd("REV_CONT", "Bieg wsteczny (R) → ciągły pisk");
-                    } else if (which == 3) {
-                        sendCustomCmd("BELT_OFF", "Piszczyk pasów → WYŁ");
-                    } else if (which == 4) {
-                        sendCustomCmd("BELT_ON", "Piszczyk pasów → WŁ");
-                    } else if (which == 5) {
-                        sendCustomCmd("AC_PROBE", "Sonda klimatyzacji (7C4)");
-                    } else if (which == 6) {
-                        onBtButtonClick();
-                    }
+        final float dp = getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * dp);
+        int gap = Math.round(10 * dp);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, Math.round(10 * dp), pad, Math.round(8 * dp));
+        scroll.addView(root);
+
+        TextView hdrComfort = new TextView(this);
+        hdrComfort.setText("KOMFORT (ECU 7C0)");
+        hdrComfort.setTextSize(12f);
+        hdrComfort.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrComfort.setTextColor(Color.parseColor("#64B5F6"));
+        hdrComfort.setPadding(0, 0, 0, Math.round(6 * dp));
+        root.addView(hdrComfort);
+
+        swRevSingle = new Switch(this);
+        swRevSingle.setText("Wsteczny (R): tylko 1 pik");
+        swRevSingle.setTextSize(15f);
+        swRevSingle.setPadding(0, Math.round(8 * dp), 0, Math.round(8 * dp));
+        root.addView(swRevSingle);
+
+        swSeatBelt = new Switch(this);
+        swSeatBelt.setText("Piszczenie pasów");
+        swSeatBelt.setTextSize(15f);
+        swSeatBelt.setPadding(0, Math.round(8 * dp), 0, Math.round(8 * dp));
+        root.addView(swSeatBelt);
+
+        tvComfortStatus = new TextView(this);
+        tvComfortStatus.setTextSize(12.5f);
+        tvComfortStatus.setTextColor(Color.parseColor("#90A4AE"));
+        tvComfortStatus.setPadding(0, Math.round(4 * dp), 0, gap);
+        root.addView(tvComfortStatus);
+
+        swRevSingle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
+                if (suppressSwitchEvents) return;
+                if (!ObdService.DATA.connected) {
+                    suppressSwitchEvents = true;
+                    btn.setChecked(!isChecked);
+                    suppressSwitchEvents = false;
+                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
+                    return;
                 }
-            })
+                sendComfortCmdSilent(isChecked ? "REV_SINGLE" : "REV_CONT");
+            }
+        });
+
+        swSeatBelt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
+                if (suppressSwitchEvents) return;
+                if (!ObdService.DATA.connected) {
+                    suppressSwitchEvents = true;
+                    btn.setChecked(!isChecked);
+                    suppressSwitchEvents = false;
+                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                sendComfortCmdSilent(isChecked ? "BELT_ON" : "BELT_OFF");
+            }
+        });
+
+        TextView hdrTools = new TextView(this);
+        hdrTools.setText("DIAGNOSTYKA I NARZĘDZIA");
+        hdrTools.setTextSize(12f);
+        hdrTools.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrTools.setTextColor(Color.parseColor("#64B5F6"));
+        hdrTools.setPadding(0, Math.round(6 * dp), 0, Math.round(6 * dp));
+        root.addView(hdrTools);
+
+        root.addView(makeOptionBtn("🔋 Test baterii HV (14 bloków, ΔV, mΩ)", dp, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (optionsDialog != null) optionsDialog.dismiss();
+                openBatteryDialog();
+            }
+        }));
+
+        root.addView(makeOptionBtn("❄ Test odczytu klimy A/C (7C4)", dp, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (optionsDialog != null) optionsDialog.dismiss();
+                sendCustomCmd("AC_PROBE", "Sonda klimatyzacji (7C4)");
+            }
+        }));
+
+        root.addView(makeOptionBtn("🔌 Adapter OBD-II (Bluetooth)", dp, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (optionsDialog != null) optionsDialog.dismiss();
+                onBtButtonClick();
+            }
+        }));
+
+        if (ObdService.DATA.connected && !ObdService.DATA.customBusy) {
+            sendComfortCmdSilent("READ_COMFORT");
+        }
+        syncOptionsUi();
+
+        optionsDialog = new AlertDialog.Builder(this)
+            .setTitle("Opcje i komfort (Toyota Auris)")
+            .setView(scroll)
             .setNegativeButton("Zamknij", null)
-            .show();
+            .create();
+        optionsDialog.show();
+    }
+
+    private Button makeOptionBtn(String text, float dp, View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(6 * dp);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private void syncOptionsUi() {
+        ObdData d = ObdService.DATA;
+        suppressSwitchEvents = true;
+        if (swRevSingle != null) {
+            if (d.revSingleBeep >= 0) {
+                swRevSingle.setChecked(d.revSingleBeep == 1);
+            }
+            swRevSingle.setEnabled(!d.customBusy);
+        }
+        if (swSeatBelt != null) {
+            if (d.seatBeltBeep >= 0) {
+                swSeatBelt.setChecked(d.seatBeltBeep == 1);
+            }
+            swSeatBelt.setEnabled(!d.customBusy);
+        }
+        suppressSwitchEvents = false;
+        if (tvComfortStatus != null) {
+            if (!d.connected) {
+                tvComfortStatus.setText("Połącz się z OBD-II (auto w READY), aby odczytać i zmieniać przełączniki.");
+            } else if (!d.comfortStatus.isEmpty()) {
+                tvComfortStatus.setText(d.comfortStatus);
+            } else {
+                tvComfortStatus.setText("Gotowe (ECU 7C0).");
+            }
+        }
+    }
+
+    private void sendComfortCmdSilent(String code) {
+        Intent i = new Intent(this, ObdService.class);
+        i.setAction(ObdService.ACTION_CUSTOM_CMD);
+        i.putExtra(ObdService.EXTRA_CUSTOM, code);
+        startObdService(i);
     }
 
     private void openBatteryDialog() {

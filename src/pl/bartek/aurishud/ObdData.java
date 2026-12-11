@@ -102,6 +102,9 @@ public class ObdData {
     // Comfort / Customization / A/C probe result
     public volatile boolean customBusy = false;
     public volatile String customResult = "";
+    public volatile int revSingleBeep = -1;  // -1 unknown, 0 continuous (stock), 1 single beep
+    public volatile int seatBeltBeep = -1;   // -1 unknown, 0 off, 1 on (stock)
+    public volatile String comfortStatus = "";
 
     /**
      * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).

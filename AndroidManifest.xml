@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="pl.bartek.aurishud"
-    android:versionCode="14"
-    android:versionName="2.0.1">
+    android:versionCode="15"
+    android:versionName="2.1">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -18,7 +18,8 @@
 
     <application
         android:label="Auris HUD"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:resizeableActivity="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
