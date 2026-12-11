@@ -187,13 +187,20 @@ public class ObdData {
     }
 
     public synchronized void updateBraking() {
-        // Verified from real Auris TS log: both brk_reg_trq (-161..0) and brk_mcyl_trq (-416..0) are NEGATIVE!
-        // brk_mcyl_trq is TOTAL requested brake torque; brk_reg_trq is the REGENERATIVE portion.
-        float regen = Math.abs(brakeRegenTrqNm);
-        float demand = Math.abs(brakeMastCylTrqNm);
+        // Verified from real Auris TS logs: both brk_reg_trq and brk_mcyl_trq are NEGATIVE when braking (0 when released).
+        // Sanity check: ignore out-of-range values (>50 Nm or <-1500 Nm) and stopped vehicle (speed == 0).
+        if (speedKmh == 0 || brakeMastCylTrqNm < -1500f || brakeMastCylTrqNm > 50f
+                || brakeRegenTrqNm < -1500f || brakeRegenTrqNm > 50f) {
+            isBraking = false;
+            isPureRegen = false;
+            brakeRegenPct = 100;
+            return;
+        }
+        float regen = brakeRegenTrqNm < 0f ? -brakeRegenTrqNm : 0f;
+        float demand = brakeMastCylTrqNm < 0f ? -brakeMastCylTrqNm : 0f;
 
-        // Ignore tiny noise (< 10 Nm) or foot resting on brake while stopped (speed == 0)
-        if ((regen < 8f && demand < 10f) || speedKmh == 0) {
+        // Require actual brake pedal demand (>= 10 Nm) so ICE charging never falsely triggers braking regen!
+        if (demand < 10f) {
             isBraking = false;
             isPureRegen = false;
             brakeRegenPct = 100;

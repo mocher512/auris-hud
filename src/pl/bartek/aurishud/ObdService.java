@@ -391,10 +391,10 @@ public class ObdService extends Service {
 
             int validInCycle = 0;
 
-            // 1. FAST: 7E0 -> 01040C0D0E1049 3 (Load, RPM, Speed, Ign, MAF/Fuel, Accelerator Pedal)
+            // 1. FAST: 7E0 -> 01040C0D0E1011 3 (Load, RPM, Speed, Ign, MAF/Fuel, Throttle)
             long q0 = System.currentTimeMillis();
             if (setEcu("7E0", "7E8")) {
-                String resp = sendCmd("01040C0D0E1049 3", 1200);
+                String resp = sendCmd("01040C0D0E1011 3", 1200);
                 t7e0 = System.currentTimeMillis() - q0;
                 if (resp == null) {
                     if (++consecutiveErrors >= 4) return; // trigger auto-reconnect!

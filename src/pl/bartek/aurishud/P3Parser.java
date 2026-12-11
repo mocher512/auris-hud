@@ -118,6 +118,11 @@ public class P3Parser {
                     d.instantFuelL100 = (d.speedKmh >= 3) ? Math.min(99.9f, (lh / d.speedKmh) * 100f) : 0f;
                 }
                 i += 2;
+            } else if (pid == 0x11 && i < p.length) {
+                // Throttle position (0x11) fallback: Toyota idle ~15%, WOT ~85%
+                float rawPct = p[i] / 2.55f;
+                d.accelPedalPct = Math.max(0f, Math.min(100f, (rawPct - 15.0f) * 1.45f));
+                i += 1;
             } else if (pid == 0x49 && i < p.length) {
                 // Accelerator Pedal Position D: Toyota Gen 3 idle ~15.5% raw, WOT ~80% raw -> scale to 0..100%
                 float rawPct = p[i] / 2.55f;
@@ -169,25 +174,17 @@ public class P3Parser {
     }
 
     /**
-     * 7E2 -> 2146 5 (Brake Regen Torque & Master Cylinder Friction Torque)
-     * Response: 61 46 [b1..b22...]
-     * Auris MY13+ / Auris TS (_bp3_02): b[19..20]=regen, b[21..22]=mastcyl
-     * Auris MY10 (_bp3_01): b[17..18]=regen, b[19..20]=mastcyl
+     * 7E2 -> 2146 5 (Brake Regen Torque & Master Cylinder Brake Demand Torque)
+     * Verified from real Auris TS log (auris_20261211_164806.csv):
+     * p[0]=61, p[1]=46 -> p[17..18]=regen torque, p[19..20]=master cylinder torque!
+     * (p[20] was 0x00 when not braking and 0x2C..0xFF when braking, confirming 1-byte shift!)
      */
     public static void parse7E2_2146(int[] p, ObdData d) {
-        if (p == null || p.length < 22 || p[0] != 0x61 || p[1] != 0x46) return;
-        // Offset +1 because p[0]=61, p[1]=46, p[2]=b[1]
-        if (p.length >= 24) {
-            int regenRaw = (p[20] << 8) | p[21];
-            int fricRaw = (p[22] << 8) | p[23];
-            d.brakeRegenTrqNm = (regenRaw / 8.0f) - 4096.0f;
-            d.brakeMastCylTrqNm = (fricRaw / 8.0f) - 4096.0f;
-        } else {
-            int regenRaw = (p[18] << 8) | p[19];
-            int fricRaw = (p[20] << 8) | p[21];
-            d.brakeRegenTrqNm = (regenRaw / 8.0f) - 4096.0f;
-            d.brakeMastCylTrqNm = (fricRaw / 8.0f) - 4096.0f;
-        }
+        if (p == null || p.length < 21 || p[0] != 0x61 || p[1] != 0x46) return;
+        int regenRaw = (p[17] << 8) | p[18];
+        int mcylRaw = (p[19] << 8) | p[20];
+        d.brakeRegenTrqNm = (regenRaw / 8.0f) - 4096.0f;
+        d.brakeMastCylTrqNm = (mcylRaw / 8.0f) - 4096.0f;
         d.updateBraking();
     }
 
@@ -227,16 +224,17 @@ public class P3Parser {
     }
 
     /**
-     * 7E2 -> 2198 2 (HV Current, DCL Electric Power Limit, CCL Regen Power Limit)
-     * b[1..2]: HV_I = (raw/100) - 327.68
-     * b[3]: DCL (kW) = (b[3]/2) - 64
-     * b[4]: CCL (kW) = (b[4]/2) - 64 (negative!)
+     * 7E2 -> 2198 2 (HV Current, CCL Charge/Regen Limit, DCL Discharge/EV Limit)
+     * Verified from real Auris TS log (auris_20261211_164806.csv):
+     * p[2..3]: HV_I = (raw/100) - 327.68
+     * p[4]: CCL (kW, negative, e.g. -15.5..-25.0 kW) = (p[4]/2) - 64
+     * p[5]: DCL (kW, positive, e.g. +14.0..+27.0 kW) = (p[5]/2) - 64
      */
     public static void parse7E2_2198(int[] p, ObdData d) {
         if (p == null || p.length < 6 || p[0] != 0x61 || p[1] != 0x98) return;
         d.hvCurrentA = (((p[2] << 8) | p[3]) / 100.0f) - 327.68f;
-        d.dclKw = (p[4] / 2.0f) - 64.0f;
-        d.cclKw = (p[5] / 2.0f) - 64.0f;
+        d.cclKw = (p[4] / 2.0f) - 64.0f;
+        d.dclKw = (p[5] / 2.0f) - 64.0f;
         if (d.hvVoltageV > 50f) {
             d.hvPowerKw = (d.hvVoltageV * d.hvCurrentA) / 1000.0f;
         }
