@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 public class ObdService extends Service {
     public static final String ACTION_START = "pl.bartek.aurishud.START";
@@ -62,6 +64,9 @@ public class ObdService extends Service {
     private volatile String targetName = "";
 
     private Thread workerThread;
+    private Thread readerThread;
+    private final LinkedBlockingQueue<Integer> rxQueue = new LinkedBlockingQueue<Integer>(8192);
+    private volatile boolean readerEof = false;
     private BluetoothSocket activeSocket;
     private InputStream inStream;
     private OutputStream outStream;
@@ -323,6 +328,8 @@ public class ObdService extends Service {
                 activeSocket = sock;
                 inStream = sock.getInputStream();
                 outStream = sock.getOutputStream();
+                startReaderThread(inStream);
+                sleepMs(150);
                 return true;
             } catch (Exception e) {
                 try { if (sock != null) sock.close(); } catch (Exception ignored) {}
@@ -336,13 +343,16 @@ public class ObdService extends Service {
         currentFilter = "";
         DATA.isStn = false;
 
+        // Wake up any sleeping/stale ELM or flush stray prompt before ATWS
+        sendCmd("", 300);
+
         // Fast 0.3s Auris TS / Gen 3 HSD initialization (works on vLinker FD+ AND Vgate 2S Pro!)
-        String r = sendCmd("ATWS", 2000);
+        String r = sendCmd("ATWS", 2200);
         if (r == null) {
             r = sendCmd("ATZ", 2500);
             if (r == null) return false;
         }
-        if (sendCmd("ATE0", 1000) == null) return false;
+        if (sendCmd("ATE0", 1200) == null) return false;
         sendCmd("ATL0", 800);
         sendCmd("ATS0", 800);
         sendCmd("ATH1", 800);
@@ -677,9 +687,7 @@ public class ObdService extends Service {
             rawWriter.write("t_ms,can_id,hex\n");
 
             if (outStream == null || inStream == null) return;
-            while (inStream.available() > 0) {
-                inStream.read();
-            }
+            rxQueue.clear();
             String cmd = DATA.isStn ? "STMA\r" : "ATMA\r";
             outStream.write(cmd.getBytes("US-ASCII"));
             outStream.flush();
@@ -687,19 +695,18 @@ public class ObdService extends Service {
             startMs = System.currentTimeMillis();
             long endMs = startMs + durationMs;
             StringBuilder line = new StringBuilder(64);
-            byte[] buf = new byte[512];
             int totalFrames = 0;
 
-            while (System.currentTimeMillis() < endMs && running && !forceReconnect) {
+            while (System.currentTimeMillis() < endMs && running && !forceReconnect && !readerEof) {
                 long now = System.currentTimeMillis();
                 DATA.canSniffSecLeft = Math.max(1, (int) ((endMs - now + 999L) / 1000L));
 
-                int avail = inStream.available();
-                if (avail > 0) {
-                    int r = inStream.read(buf, 0, Math.min(avail, buf.length));
-                    if (r < 0) break;
-                    for (int i = 0; i < r; i++) {
-                        char ch = (char) (buf[i] & 0xFF);
+                Integer bi = rxQueue.poll(10, TimeUnit.MILLISECONDS);
+                if (bi != null) {
+                    int bVal = bi.intValue();
+                    if (bVal < 0) break;
+                    while (true) {
+                        char ch = (char) (bVal & 0xFF);
                         if (ch == '\r' || ch == '\n') {
                             if (line.length() >= 5) {
                                 String s = line.toString().trim().toUpperCase(Locale.US);
@@ -739,9 +746,10 @@ public class ObdService extends Service {
                         } else if (ch >= 32 && ch < 127) {
                             if (line.length() < 48) line.append(ch);
                         }
+                        Integer nextBi = rxQueue.poll();
+                        if (nextBi == null || nextBi.intValue() < 0) break;
+                        bVal = nextBi.intValue();
                     }
-                } else {
-                    Thread.sleep(2);
                 }
             }
 
@@ -750,12 +758,8 @@ public class ObdService extends Service {
             outStream.flush();
             long stopDeadline = System.currentTimeMillis() + 800;
             while (System.currentTimeMillis() < stopDeadline) {
-                if (inStream.available() > 0) {
-                    int b = inStream.read();
-                    if (b == '>') break;
-                } else {
-                    Thread.sleep(5);
-                }
+                Integer b = rxQueue.poll(15, TimeUnit.MILLISECONDS);
+                if (b != null && b.intValue() == '>') break;
             }
         } catch (Exception ignored) {
         } finally {
@@ -1393,33 +1397,75 @@ public class ObdService extends Service {
         return true;
     }
 
+    private void startReaderThread(final InputStream is) {
+        rxQueue.clear();
+        readerEof = false;
+        Thread prev = readerThread;
+        if (prev != null) {
+            try { prev.interrupt(); } catch (Exception ignored) {}
+        }
+        readerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                byte[] buf = new byte[256];
+                try {
+                    while (running && !forceReconnect && is == inStream) {
+                        int r = is.read(buf);
+                        if (r < 0) break;
+                        for (int i = 0; i < r; i++) {
+                            if (!rxQueue.offer(buf[i] & 0xFF)) {
+                                rxQueue.poll();
+                                rxQueue.offer(buf[i] & 0xFF);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    readerEof = true;
+                    rxQueue.offer(-1);
+                }
+            }
+        }, "AurisHUD-RX");
+        readerThread.setDaemon(true);
+        readerThread.start();
+    }
+
     private String sendCmd(String cmd, int timeoutMs) {
-        if (outStream == null || inStream == null) return null;
+        if (outStream == null || inStream == null || readerEof) return null;
         try {
             // Drain any stale bytes before sending
-            while (inStream.available() > 0) {
-                inStream.read();
-            }
+            rxQueue.clear();
             outStream.write((cmd + "\r").getBytes("US-ASCII"));
             outStream.flush();
 
             StringBuilder sb = new StringBuilder();
             long deadline = System.currentTimeMillis() + timeoutMs;
-            byte[] buf = new byte[256];
             while (System.currentTimeMillis() < deadline && running && !forceReconnect) {
-                int avail = inStream.available();
-                if (avail > 0) {
-                    int r = inStream.read(buf, 0, Math.min(avail, buf.length));
-                    if (r < 0) return null;
-                    for (int i = 0; i < r; i++) {
-                        char c = (char) (buf[i] & 0xFF);
-                        sb.append(c);
-                        if (c == '>') {
-                            return sb.toString();
-                        }
+                long rem = deadline - System.currentTimeMillis();
+                if (rem <= 0) break;
+                Integer bi = rxQueue.poll(Math.min(rem, 15L), TimeUnit.MILLISECONDS);
+                if (bi == null) {
+                    if (readerEof) return null;
+                    continue;
+                }
+                int bVal = bi.intValue();
+                if (bVal < 0) return null;
+                char c = (char) (bVal & 0xFF);
+                sb.append(c);
+                if (c == '>') {
+                    return sb.toString();
+                }
+                // Drain any immediately queued bytes without extra poll overhead
+                while (true) {
+                    Integer nb = rxQueue.poll();
+                    if (nb == null) break;
+                    int nv = nb.intValue();
+                    if (nv < 0) return null;
+                    char nc = (char) (nv & 0xFF);
+                    sb.append(nc);
+                    if (nc == '>') {
+                        return sb.toString();
                     }
-                } else {
-                    Thread.sleep(1);
                 }
             }
             return null; // timeout
@@ -1431,9 +1477,15 @@ public class ObdService extends Service {
     }
 
     private void closeSocketQuietly() {
+        readerEof = true;
         try { if (inStream != null) inStream.close(); } catch (Exception ignored) {}
         try { if (outStream != null) outStream.close(); } catch (Exception ignored) {}
         try { if (activeSocket != null) activeSocket.close(); } catch (Exception ignored) {}
+        if (readerThread != null) {
+            try { readerThread.interrupt(); } catch (Exception ignored) {}
+            readerThread = null;
+        }
+        rxQueue.clear();
         inStream = null;
         outStream = null;
         activeSocket = null;
