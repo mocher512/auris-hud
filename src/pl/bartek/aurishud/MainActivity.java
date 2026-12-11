@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -246,14 +247,62 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onLogButtonClick() {
-        Intent i = new Intent(this, ObdService.class);
-        i.setAction(ObdService.ACTION_TOGGLE_LOG);
-        startObdService(i);
-        boolean willEnable = !ObdService.DATA.loggingEnabled;
-        String msg = willEnable
-            ? "Logowanie CSV: WŁĄCZONE (przytrzymaj dla zrzutu ramek CAN)"
-            : ("Logowanie CSV: ZATRZYMANE (" + ObdService.DATA.logRows + " wierszy)");
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        final boolean enabled = ObdService.DATA.loggingEnabled;
+        String[] items = {
+            enabled ? ("⏹ Zatrzymaj logowanie CSV (" + ObdService.DATA.logRows + " wierszy)") : "● Włącz logowanie CSV",
+            "📡 Zrzut pasywny ramek CAN (8 s)",
+            "📤 Udostępnij / wyślij logi (Pobrane/AurisHUD)"
+        };
+        new AlertDialog.Builder(this)
+            .setTitle("Logi CSV → Pobrane/AurisHUD")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    if (which == 0) {
+                        Intent i = new Intent(MainActivity.this, ObdService.class);
+                        i.setAction(ObdService.ACTION_TOGGLE_LOG);
+                        startObdService(i);
+                        String msg = !enabled
+                            ? "Logowanie CSV: WŁĄCZONE → Pobrane/AurisHUD"
+                            : ("Logowanie CSV: ZATRZYMANE (" + ObdService.DATA.logRows + " wierszy)");
+                        Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+                    } else if (which == 1) {
+                        onLogLongClick();
+                    } else if (which == 2) {
+                        shareRecentLogs();
+                    }
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .show();
+    }
+
+    private void shareRecentLogs() {
+        int migrated = LogStorage.exportLegacyLogsToDownloads(this);
+        ArrayList<Uri> uris = LogStorage.listDownloadLogUris(this, 5);
+        if (uris.isEmpty()) {
+            Toast.makeText(this, "Brak plików CSV w Pobrane/AurisHUD", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (migrated > 0) {
+            Toast.makeText(this, "Skopiowano starsze logi (" + migrated + ") do Pobrane/AurisHUD", Toast.LENGTH_SHORT).show();
+        }
+        Intent share;
+        if (uris.size() == 1) {
+            share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/csv");
+            share.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        } else {
+            share = new Intent(Intent.ACTION_SEND_MULTIPLE);
+            share.setType("text/csv");
+            share.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        }
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(share, "Wyślij logi Auris HUD (" + uris.size() + " pliki)"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Pliki są gotowe w Pobrane/AurisHUD", Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -269,6 +318,6 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         Intent i = new Intent(this, ObdService.class);
         i.setAction(ObdService.ACTION_CAN_SNIFF);
         startObdService(i);
-        Toast.makeText(this, "Zrzut pasywny CAN (8s) → logs/can_summary_*.csv", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Zrzut pasywny CAN (8s) → Pobrane/AurisHUD/can_summary_*.csv", Toast.LENGTH_LONG).show();
     }
 }

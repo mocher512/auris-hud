@@ -78,6 +78,7 @@ public class ObdService extends Service {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         targetMac = sp.getString("mac", "");
         targetName = sp.getString("name", "");
+        LogStorage.exportLegacyLogsToDownloads(this);
         startWorker();
     }
 
@@ -550,13 +551,10 @@ public class ObdService extends Service {
     private synchronized void appendLogRow(long ts, long cycleMs, long t7e0, long t2174, long t2198, long t2146, long t2161) {
         try {
             if (logWriter == null) {
-                File dir = getExternalFilesDir("logs");
-                if (dir == null) dir = new File(getFilesDir(), "logs");
-                if (!dir.exists()) dir.mkdirs();
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(ts));
-                File f = new File(dir, "auris_" + stamp + ".csv");
-                logWriter = new BufferedWriter(new FileWriter(f, true));
-                DATA.logFileName = f.getName();
+                String fileName = "auris_" + stamp + ".csv";
+                logWriter = LogStorage.openCsvWriter(this, fileName);
+                DATA.logFileName = fileName;
                 DATA.logRows = 0;
                 logWriter.write("ts_ms,cycle_ms,hz,pids_s,t_7e0,t_2174,t_2198,t_2146,t_2161,"
                     + "speed,ice_rpm,ice_load,accel_pct,ign_deg,maf,ice_kw,mg1_trq,lkwh,bsfc_gkwh,stage,"
@@ -609,9 +607,6 @@ public class ObdService extends Service {
 
         TreeMap<String, CanIdStat> stats = new TreeMap<String, CanIdStat>();
         BufferedWriter rawWriter = null;
-        File dir = getExternalFilesDir("logs");
-        if (dir == null) dir = new File(getFilesDir(), "logs");
-        if (!dir.exists()) dir.mkdirs();
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
 
         long startMs = System.currentTimeMillis();
@@ -624,8 +619,7 @@ public class ObdService extends Service {
             currentHeader = "";
             currentFilter = "";
 
-            File rawFile = new File(dir, "can_raw_" + stamp + ".csv");
-            rawWriter = new BufferedWriter(new FileWriter(rawFile, false));
+            rawWriter = LogStorage.openCsvWriter(this, "can_raw_" + stamp + ".csv");
             rawWriter.write("t_ms,can_id,hex\n");
 
             if (outStream == null || inStream == null) return;
@@ -715,12 +709,11 @@ public class ObdService extends Service {
                 try { rawWriter.flush(); } catch (Exception ignored) {}
                 try { rawWriter.close(); } catch (Exception ignored) {}
             }
-            // Write summary CSV sorted by CAN ID
+            // Write summary CSV sorted by CAN ID directly into public Download/AurisHUD/
             double elapsedSec = Math.max(0.5, (System.currentTimeMillis() - startMs) / 1000.0);
             BufferedWriter sumWriter = null;
             try {
-                File sumFile = new File(dir, "can_summary_" + stamp + ".csv");
-                sumWriter = new BufferedWriter(new FileWriter(sumFile, false));
+                sumWriter = LogStorage.openCsvWriter(this, "can_summary_" + stamp + ".csv");
                 sumWriter.write("can_id,frames,hz,bytes,changed,first_hex,last_hex\n");
                 for (Map.Entry<String, CanIdStat> e : stats.entrySet()) {
                     CanIdStat st = e.getValue();
