@@ -9,3 +9,7 @@ build/
 
 # Local agent notes (contains local IPs/MACs/serials)
 AGENT_NOTES.md
+
+# Large local diagnostic installers
+GTS_SetupEU_*
+*.exe

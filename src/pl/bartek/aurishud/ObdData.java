@@ -89,6 +89,7 @@ public class ObdData {
     public volatile boolean isBraking = false;
     public volatile boolean isPureRegen = false;
     public volatile int brakeRegenPct = 100;
+    public volatile int brakeRegenLoadPct = 0; // 0..100% of available regen capacity utilized during pure regen!
     public volatile int sessionBrakesTotal = 0;
     public volatile int sessionBrakesPure = 0;
     private final List<BrakeEvent> brakeHistory = new ArrayList<BrakeEvent>();
@@ -103,6 +104,8 @@ public class ObdData {
     private int brkSampleCnt = 0;
 
     // Fuel consumption, Efficiency (BSFC / L/kWh) & Trip
+    public volatile float stftPct = 0f;          // Short Term Fuel Trim (0106)
+    public volatile float ltftPct = 0f;          // Long Term Fuel Trim (0107)
     public volatile float instantFuelLh = 0f;
     public volatile float instantFuelL100 = 0f;
     public volatile float instantFuelLkwh = 0f;  // L/kWh (sweet spot <= 0.31, good <= 0.35, med <= 0.42)
@@ -135,9 +138,26 @@ public class ObdData {
     // Comfort / Customization / A/C probe result
     public volatile boolean customBusy = false;
     public volatile String customResult = "";
-    public volatile int revSingleBeep = -1;  // -1 unknown, 0 continuous (stock), 1 single beep
-    public volatile int seatBeltBeep = -1;   // -1 unknown, 0 off, 1 on (stock)
+    public volatile int revSingleBeep = -1;  // 7C0 21AC: -1 unknown, 0 continuous (stock), 1 single beep
+    public volatile int seatBeltBeep = -1;   // 7C0 21A7: -1 unknown, 0 off, 1 on (stock)
     public volatile String comfortStatus = "";
+
+    // Main Body ECU (750/40, verified from Toyota Techstream EU v18 JBUnity_P4.ddb)
+    // -1 = unknown / not read yet, -2 = not supported by this ECU, 0 = OFF, 1 = ON (or enum value)
+    public volatile int bodyPwUpRemote = -1;     // 2113 bit 2 (0x20): P/W Up W/ Transmit (domykanie szyb z pilota)
+    public volatile int bodyPwDownRemote = -1;   // 2113 bit 3 (0x10): P/W Down W/ Transmit (otwieranie szyb z pilota)
+    public volatile int bodyPwUpKey = -1;        // 2113 bit 0 (0x80): Door Key P/W Up
+    public volatile int bodyPwDownKey = -1;      // 2113 bit 1 (0x40): Door Key P/W Down
+    public volatile int bodyAutoLockSpd = -1;    // 2111 byte 1 bit 0 (0x80): Auto Lock (od prędkości)
+    public volatile int bodyAutoLockShift = -1;  // 2111 byte 1 bit 1 (0x40): Auto Lock/Shift (po wyjściu z P)
+    public volatile int bodyAutoUnlockShift = -1;// 2111 byte 1 bit 2 (0x20): Auto Unlock/Shift (po wrzuceniu P)
+    public volatile int bodyHazardAns = -1;      // 2114 byte 0 bit 4 (0x08): Hazard Answer Back (awaryjne z pilota)
+    public volatile int bodyWirelessBuzz = -1;   // 2114 byte 0 bit 5 (0x04): Wireless Buzzer Resp
+    public volatile int bodyWirelessAutoLock = -1;// 2114 byte 1 bit 5 (0x04): Wireless Auto Lock
+    public volatile int bodyLaneFlash = -1;      // 2119 byte 2 bits 0..3 (0xF0): 0=OFF, 8=3x, 9=5x, 10=7x
+    public volatile int bodyLightTime = -1;      // 2112 byte 0 bits 0..1 (0xC0): 1=7.5s, 0=15s, 2=30s
+    public volatile int bodyAutoFoldMirror = -1; // 215F byte 2 bits 0..1 (0xC0): 1=ACC, 2=Door Lock, 3=OFF
+    public volatile String bodyStatus = "";
 
     /**
      * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).
@@ -235,6 +255,7 @@ public class ObdData {
             isBraking = false;
             isPureRegen = false;
             brakeRegenPct = 100;
+            brakeRegenLoadPct = 0;
             finishBrakeEventIfDue(now, true);
             return;
         }
@@ -246,11 +267,20 @@ public class ObdData {
             isBraking = false;
             isPureRegen = false;
             brakeRegenPct = 100;
+            brakeRegenLoadPct = 0;
             finishBrakeEventIfDue(now, false);
             return;
         }
 
         isBraking = true;
+        // Progressive regen capacity utilization (0..100%): combine live HV regen power vs CCL limit
+        // AND MG2 regen torque vs ~220 Nm max regen torque (works smoothly at both high and low speeds!)
+        float cclAbs = Math.max(8f, Math.abs(cclKw));
+        float pwrRegenKw = hvPowerKw < 0f ? -hvPowerKw : 0f;
+        float loadByPwr = pwrRegenKw / cclAbs;
+        float loadByTrq = regen / 220f;
+        brakeRegenLoadPct = Math.max(5, Math.min(100, Math.round(Math.max(loadByPwr, loadByTrq) * 100f)));
+
         float total = Math.max(regen, demand);
         float friction = Math.max(0f, demand - regen);
         if (friction <= 12f || regen >= demand * 0.92f) {
@@ -258,6 +288,7 @@ public class ObdData {
             brakeRegenPct = 100;
         } else {
             isPureRegen = false;
+            brakeRegenLoadPct = 100;
             brakeRegenPct = Math.max(0, Math.min(100, Math.round((regen / total) * 100f)));
         }
 

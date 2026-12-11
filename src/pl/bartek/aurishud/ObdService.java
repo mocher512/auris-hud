@@ -834,7 +834,7 @@ public class ObdService extends Service {
     private void runCustomCommand(String cmd) {
         StringBuilder out = new StringBuilder();
         if ("READ_COMFORT".equals(cmd)) {
-            DATA.comfortStatus = "Odczytywanie stanu z ECU 7C0...";
+            DATA.comfortStatus = "Odczytywanie stanu z ECU 7C0 i 750/40...";
             if (setEcu("7C0", "7C8")) {
                 String rAc = sendCmd("21AC", 1500);
                 int[] pAc = P3Parser.assembleIsoTp(rAc, "7C8");
@@ -854,7 +854,27 @@ public class ObdService extends Service {
             } else {
                 DATA.comfortStatus = "Błąd komunikacji z 7C0.";
             }
+            // Also read Main Body ECU 750/40 (Techstream JBUnity_P4.ddb verified PIDs)
+            readAllBody750();
             out.append(DATA.comfortStatus);
+        } else if (cmd.startsWith("BODY_SET:")) {
+            // Format: BODY_SET:<pidHex>:<byteIdx>:<maskHex>:<valHex>:<label>
+            String[] parts = cmd.split(":", 6);
+            if (parts.length >= 6) {
+                try {
+                    int pid = Integer.parseInt(parts[1], 16);
+                    int byteIdx = Integer.parseInt(parts[2]);
+                    int mask = Integer.parseInt(parts[3], 16);
+                    int val = Integer.parseInt(parts[4], 16);
+                    String label = parts[5];
+                    String res = writeBody750Bit(pid, byteIdx, mask, val, label);
+                    DATA.bodyStatus = res;
+                    out.append(res);
+                } catch (Exception e) {
+                    DATA.bodyStatus = "Błąd parametrów zapisu 750/40.";
+                    out.append(DATA.bodyStatus);
+                }
+            }
         } else if ("REV_SINGLE".equals(cmd) || "REV_CONT".equals(cmd)) {
             DATA.comfortStatus = "Zapisywanie ustawienia wstecznego...";
             if (setEcu("7C0", "7C8")) {
@@ -992,6 +1012,173 @@ public class ObdService extends Service {
         }
         DATA.customResult = out.toString();
         DATA.customBusy = false;
+    }
+
+    /**
+     * Reads Toyota Main Body ECU (750 sub-address 40) Customize PIDs verified from Techstream EU v18 JBUnity_P4.ddb.
+     * Always restores ATCAF1 in finally!
+     */
+    private void readAllBody750() {
+        DATA.bodyStatus = "Odczytywanie ECU nadwozia 750/40...";
+        int okCnt = 0;
+        try {
+            sendCmd("ATCAF0", 600);
+            sendCmd("ATSH750", 600);
+            sendCmd("ATCRA758", 600);
+            okCnt += parseBody750Pid(0x13, read750Raw(0x13)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x11, read750Raw(0x11)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x14, read750Raw(0x14)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x19, read750Raw(0x19)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x12, read750Raw(0x12)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x5F, read750Raw(0x5F)) ? 1 : 0;
+            DATA.bodyStatus = okCnt > 0
+                ? ("Odczytano 750/40 (" + okCnt + " grup aktywnych) ✓")
+                : "Brak odpowiedzi z 750/40 (auto musi być w READY).";
+        } catch (Exception e) {
+            DATA.bodyStatus = "Błąd odczytu 750/40: " + e.getMessage();
+        } finally {
+            sendCmd("ATCAF1", 800);
+            currentHeader = "";
+            currentFilter = "";
+        }
+    }
+
+    /**
+     * Safe Read-Modify-Write on Main Body ECU 750/40:
+     * 1. Reads current PID bytes via 21XX
+     * 2. Verifies ECU supports PID and byteIdx is in range
+     * 3. Modifies ONLY target bitmask, preserves every other bit untouched
+     * 4. Writes 3BXX with exact byte length and re-reads 21XX to confirm!
+     */
+    private String writeBody750Bit(int pid, int byteIdx, int mask, int shiftedVal, String label) {
+        try {
+            sendCmd("ATCAF0", 600);
+            sendCmd("ATSH750", 600);
+            sendCmd("ATCRA758", 600);
+
+            int[] cur = read750Raw(pid);
+            if (cur == null || byteIdx < 0 || byteIdx >= cur.length || cur.length > 5) {
+                return label + ": nieobsługiwane przez to ECU (750/40 PID 21" + String.format(Locale.US, "%02X", pid) + ")";
+            }
+            cur[byteIdx] = (cur[byteIdx] & ~mask) | (shiftedVal & mask);
+
+            StringBuilder frame = new StringBuilder();
+            frame.append(String.format(Locale.US, "40%02X3B%02X", cur.length + 2, pid));
+            for (int i = 0; i < cur.length; i++) {
+                frame.append(String.format(Locale.US, "%02X", cur[i] & 0xFF));
+            }
+            while (frame.length() < 16) frame.append("00");
+
+            String rw = sendCmd(frame.toString(), 1500);
+            try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+            int[] after = read750Raw(pid);
+            if (after != null && byteIdx < after.length) {
+                parseBody750Pid(pid, after);
+                boolean matched = ((after[byteIdx] & mask) == (shiftedVal & mask));
+                return matched
+                    ? (label + ": zapisano ✓")
+                    : (label + ": ECU odrzuciło zmianę (odp: " + (rw == null ? "timeout" : rw.replace("\r", " ").trim()) + ")");
+            }
+            return label + ": wysłano " + frame.toString() + " (brak potwierdzenia odczytu)";
+        } catch (Exception e) {
+            return label + ": błąd (" + e.getMessage() + ")";
+        } finally {
+            sendCmd("ATCAF1", 800);
+            currentHeader = "";
+            currentFilter = "";
+        }
+    }
+
+    private int[] read750Raw(int pid) {
+        String req = String.format(Locale.US, "400221%02X00000000", pid);
+        String raw = sendCmd(req, 1100);
+        if (raw == null) return null;
+        String[] lines = raw.replace("\r", "\n").replace(">", "").split("\n");
+        for (String line : lines) {
+            String s = line.trim().replace(" ", "").toUpperCase(Locale.US);
+            // Expect: 758 40 <pci> 61 <pid> <data...>
+            if (!s.startsWith("75840") || s.length() < 12) continue;
+            int pci = hexByte2(s, 5);
+            if (pci < 0 || (pci & 0xF0) != 0) continue; // single frame only
+            int len = pci & 0x0F;
+            if (len < 3) continue;
+            int sid = hexByte2(s, 7);
+            int rpid = hexByte2(s, 9);
+            if (sid == 0x61 && rpid == pid) {
+                int dataLen = len - 2;
+                int[] data = new int[dataLen];
+                for (int i = 0; i < dataLen; i++) {
+                    int b = hexByte2(s, 11 + i * 2);
+                    if (b < 0) return null;
+                    data[i] = b;
+                }
+                return data;
+            }
+        }
+        return null;
+    }
+
+    private static int hexByte2(String s, int idx) {
+        if (idx + 2 > s.length()) return -1;
+        int hi = Character.digit(s.charAt(idx), 16);
+        int lo = Character.digit(s.charAt(idx + 1), 16);
+        if (hi < 0 || lo < 0) return -1;
+        return (hi << 4) | lo;
+    }
+
+    private boolean parseBody750Pid(int pid, int[] d) {
+        if (pid == 0x13) {
+            if (d == null || d.length < 1) {
+                DATA.bodyPwUpRemote = -2; DATA.bodyPwDownRemote = -2;
+                DATA.bodyPwUpKey = -2; DATA.bodyPwDownKey = -2;
+                return false;
+            }
+            DATA.bodyPwUpKey = (d[0] & 0x80) != 0 ? 1 : 0;
+            DATA.bodyPwDownKey = (d[0] & 0x40) != 0 ? 1 : 0;
+            DATA.bodyPwUpRemote = (d[0] & 0x20) != 0 ? 1 : 0;
+            DATA.bodyPwDownRemote = (d[0] & 0x10) != 0 ? 1 : 0;
+            return true;
+        } else if (pid == 0x11) {
+            if (d == null || d.length < 2) {
+                DATA.bodyAutoLockSpd = -2; DATA.bodyAutoLockShift = -2; DATA.bodyAutoUnlockShift = -2;
+                return false;
+            }
+            DATA.bodyAutoLockSpd = (d[1] & 0x80) != 0 ? 1 : 0;
+            DATA.bodyAutoLockShift = (d[1] & 0x40) != 0 ? 1 : 0;
+            DATA.bodyAutoUnlockShift = (d[1] & 0x20) != 0 ? 1 : 0;
+            return true;
+        } else if (pid == 0x14) {
+            if (d == null || d.length < 2) {
+                DATA.bodyHazardAns = -2; DATA.bodyWirelessBuzz = -2; DATA.bodyWirelessAutoLock = -2;
+                return false;
+            }
+            DATA.bodyHazardAns = (d[0] & 0x08) != 0 ? 1 : 0;
+            DATA.bodyWirelessBuzz = (d[0] & 0x04) != 0 ? 1 : 0;
+            DATA.bodyWirelessAutoLock = (d[1] & 0x04) != 0 ? 1 : 0;
+            return true;
+        } else if (pid == 0x19) {
+            if (d == null || d.length < 3) {
+                DATA.bodyLaneFlash = -2;
+                return false;
+            }
+            DATA.bodyLaneFlash = (d[2] >> 4) & 0x0F;
+            return true;
+        } else if (pid == 0x12) {
+            if (d == null || d.length < 1) {
+                DATA.bodyLightTime = -2;
+                return false;
+            }
+            DATA.bodyLightTime = (d[0] >> 6) & 0x03;
+            return true;
+        } else if (pid == 0x5F) {
+            if (d == null || d.length < 3) {
+                DATA.bodyAutoFoldMirror = -2;
+                return false;
+            }
+            DATA.bodyAutoFoldMirror = (d[2] >> 6) & 0x03;
+            return true;
+        }
+        return false;
     }
 
     private void runDtcScan() {

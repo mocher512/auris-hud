@@ -50,6 +50,7 @@ public class HudView extends View {
     private final RectF btnLog = new RectF();
     private final RectF rectTmp = new RectF();
     private final Path arrowPath = new Path();
+    private RectF pressedRect = null;
     private boolean logPressActive = false;
     private boolean logLongFired = false;
     private final Runnable logLongRunnable = new Runnable() {
@@ -121,15 +122,15 @@ public class HudView extends View {
         // -------- LEFT COLUMN --------
         float y = bodyTop;
 
-        // 3a. Speed + BIG Warm-up/IDLE CHECK Badge + HUGE Instant Fuel + BIG Avg Fuel (31% of bodyH)
-        float speedH = bodyH * 0.31f;
+        // 3a. Speed + BIG Warm-up/IDLE CHECK Badge + HUGE Instant Fuel + BIG Avg Fuel (30% of bodyH)
+        float speedH = bodyH * 0.30f;
         cardSpeedRect.set(pad, y, pad + leftW, y + speedH);
         drawSpeedFuelCard(c, cardSpeedRect, d, sc);
 
         y += speedH + gap;
 
-        // 3b. Brake Coach Card (Regenerative vs Friction!) (14% of bodyH)
-        float brakeH = bodyH * 0.14f;
+        // 3b. Progressive Brake Coach Card (0->100% green regen load, red from right on friction!) (16% of bodyH)
+        float brakeH = bodyH * 0.16f;
         cardBrakeRect.set(pad, y, pad + leftW, y + brakeH);
         drawBrakeCard(c, cardBrakeRect, d, sc);
 
@@ -142,7 +143,7 @@ public class HudView extends View {
 
         y += socH + gap;
 
-        // 3d. 2x2 HUGE Color-Coded Temperature Tiles (remaining ~34% of bodyH!)
+        // 3d. 2x2 HUGE Color-Coded Temperature Tiles: BAT HV | SILNIK | INWERT. | MG2 (remaining ~33% of bodyH!)
         float tempH = Math.max(56f * sc, bodyBot - y);
         cardTempsRect.set(pad, y, pad + leftW, y + tempH);
         drawTempTiles2x2(c, cardTempsRect.left, cardTempsRect.top, cardTempsRect.right, cardTempsRect.bottom, d, sc);
@@ -214,6 +215,15 @@ public class HudView extends View {
             ? ("CAN " + d.canSniffSecLeft + "s")
             : (!d.loggingEnabled ? "LOG OFF" : (d.logRows > 0 ? ("● " + d.logRows) : "● LOG"));
         c.drawText(logTxt, btnLog.centerX(), btnLog.centerY() + btnFont * 0.34f, pTextBold);
+
+        // Visual touch feedback overlay on currently pressed card or button
+        if (pressedRect != null) {
+            pFill.setColor(0x28FFFFFF);
+            c.drawRoundRect(pressedRect, 7f * sc, 7f * sc, pFill);
+            pStroke.setColor(0xCCFFFFFF);
+            pStroke.setStrokeWidth(2f * sc);
+            c.drawRoundRect(pressedRect, 7f * sc, 7f * sc, pStroke);
+        }
     }
 
     /**
@@ -343,60 +353,112 @@ public class HudView extends View {
     }
 
     /**
-     * 3b. Brake Coach Card (clickable -> Braking History!)
+     * 3b. Progressive Brake Coach Card (clickable -> Braking History!):
+     * - Pure regen: green card, green bar fills LEFT -> RIGHT proportional to regen capacity utilized (0..100%)
+     * - Friction engaged: RED card, RED bar grows FROM THE RIGHT eating into green as regen % drops!
      */
     private void drawBrakeCard(Canvas c, RectF r, ObdData d, float sc) {
         float h = r.height();
         float w = r.width();
         int brakeBorder = !d.isBraking ? 0xFF263547 : (d.isPureRegen ? 0xFF00E676 : 0xFFFF5252);
-        int brakeBg = !d.isBraking ? 0xFF131B26 : (d.isPureRegen ? 0xFF0D2E1D : 0xFF331418);
+        int brakeBg = !d.isBraking ? 0xFF131B26 : (d.isPureRegen ? 0xFF0D2E1D : 0xFF361217);
         drawCard(c, r.left, r.top, r.right, r.bottom, brakeBg, brakeBorder, sc);
 
-        // Subtle clickable chevron
-        pTextBold.setColor(d.isBraking ? 0x99FFFFFF : 0xFF455A64);
-        pTextBold.setTextAlign(Paint.Align.RIGHT);
-        pTextBold.setTextSize(9.5f * sc);
-        c.drawText("›", r.right - 4.5f * sc, r.top + 10.5f * sc, pTextBold);
+        float padX = 5.5f * sc;
+        float hdrY = r.top + h * 0.24f;
+        float midY = r.top + h * 0.63f;
 
-        pTextBold.setTextAlign(Paint.Align.CENTER);
-        pTextBold.setTextSize(Math.min(w * 0.11f, h * 0.21f));
         if (!d.isBraking) {
             pTextBold.setColor(0xFF78909C);
-            c.drawText("HAMOWANIE", r.centerX(), r.top + h * 0.27f, pTextBold);
+            pTextBold.setTextAlign(Paint.Align.LEFT);
+            pTextBold.setTextSize(Math.min(9.5f * sc, h * 0.18f));
+            c.drawText("HAMOWANIE", r.left + padX, hdrY, pTextBold);
+
             pTextBold.setColor(0xFF546E7A);
+            pTextBold.setTextAlign(Paint.Align.RIGHT);
+            c.drawText("›", r.right - padX, hdrY, pTextBold);
+
             String idleBrk = d.sessionBrakesTotal > 0
                 ? (Math.round(100f * d.sessionBrakesPure / d.sessionBrakesTotal) + "% REK (" + d.sessionBrakesTotal + ")")
                 : "Brak";
-            float sz = fitTextSize(pTextBold, idleBrk, w - 10f * sc, Math.min(14f * sc, h * 0.27f));
-            pTextBold.setTextSize(sz);
-            c.drawText(idleBrk, r.centerX(), r.top + h * 0.62f, pTextBold);
+            pTextBold.setColor(0xFF78909C);
+            pTextBold.setTextAlign(Paint.Align.CENTER);
+            pTextBold.setTextSize(fitTextSize(pTextBold, idleBrk, w - padX * 2f, Math.min(15f * sc, h * 0.28f)));
+            c.drawText(idleBrk, r.centerX(), midY, pTextBold);
         } else if (d.isPureRegen) {
+            // Pure regen: show header + regen load %, big 100% + live +kW/+CCL
             pTextBold.setColor(0xFF00E676);
-            c.drawText("CZYSTA REKUP.", r.centerX(), r.top + h * 0.27f, pTextBold);
-            pTextBold.setTextSize(Math.min(w * 0.22f, h * 0.36f));
-            c.drawText("100%", r.centerX(), r.top + h * 0.65f, pTextBold);
+            pTextBold.setTextAlign(Paint.Align.LEFT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, "CZYSTA REKUP.", w * 0.60f, Math.min(9.5f * sc, h * 0.18f)));
+            c.drawText("CZYSTA REKUP.", r.left + padX, hdrY, pTextBold);
+
+            String loadTxt = "MOC " + d.brakeRegenLoadPct + "%";
+            pTextBold.setColor(0xFF69F0AE);
+            pTextBold.setTextAlign(Paint.Align.RIGHT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, loadTxt, w * 0.36f, Math.min(9.5f * sc, h * 0.18f)));
+            c.drawText(loadTxt, r.right - padX, hdrY, pTextBold);
+
+            pTextBold.setColor(0xFF00E676);
+            pTextBold.setTextAlign(Paint.Align.LEFT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, "100%", w * 0.50f, Math.min(24f * sc, h * 0.38f)));
+            c.drawText("100%", r.left + padX, midY, pTextBold);
+
+            float regKw = d.hvPowerKw < 0f ? -d.hvPowerKw : 0f;
+            String kwTxt = String.format("+%.0f/+%.0fkW", regKw, Math.abs(d.cclKw));
+            pTextBold.setColor(0xFFB9F6CA);
+            pTextBold.setTextAlign(Paint.Align.RIGHT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, kwTxt, w * 0.45f, Math.min(10.5f * sc, h * 0.19f)));
+            c.drawText(kwTxt, r.right - padX, midY - 1f * sc, pTextBold);
         } else {
+            // Friction engaged: RED card, REG XX% drops, TARCZE YY% rises!
+            int fricPct = Math.max(0, 100 - d.brakeRegenPct);
             pTextBold.setColor(0xFFFF5252);
-            c.drawText("HAM. CIERNY!", r.centerX(), r.top + h * 0.27f, pTextBold);
-            pTextBold.setTextSize(Math.min(w * 0.19f, h * 0.33f));
-            c.drawText("REG " + d.brakeRegenPct + "%", r.centerX(), r.top + h * 0.65f, pTextBold);
+            pTextBold.setTextAlign(Paint.Align.LEFT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, "HAM. CIERNY!", w * 0.56f, Math.min(9.5f * sc, h * 0.18f)));
+            c.drawText("HAM. CIERNY!", r.left + padX, hdrY, pTextBold);
+
+            String fricTxt = "TARCZE " + fricPct + "%";
+            pTextBold.setColor(0xFFFFCDD2);
+            pTextBold.setTextAlign(Paint.Align.RIGHT);
+            pTextBold.setTextSize(fitTextSize(pTextBold, fricTxt, w * 0.40f, Math.min(9.5f * sc, h * 0.18f)));
+            c.drawText(fricTxt, r.right - padX, hdrY, pTextBold);
+
+            String regTxt = "REG " + d.brakeRegenPct + "%";
+            pTextBold.setColor(0xFFFF5252);
+            pTextBold.setTextAlign(Paint.Align.CENTER);
+            pTextBold.setTextSize(fitTextSize(pTextBold, regTxt, w - padX * 2f, Math.min(23f * sc, h * 0.36f)));
+            c.drawText(regTxt, r.centerX(), midY, pTextBold);
         }
 
-        // Regen vs Friction horizontal bar
-        float bx1 = r.left + 6f * sc, bx2 = r.right - 6f * sc;
-        float by1 = r.top + h * 0.76f, by2 = r.bottom - 4f * sc;
-        pFill.setColor(0xFF1F2A38);
+        // Progressive Regen / Friction horizontal bar
+        float bx1 = r.left + padX, bx2 = r.right - padX;
+        float bw = bx2 - bx1;
+        float by1 = r.top + h * 0.72f, by2 = r.bottom - 4f * sc;
+        float rad = Math.min(4f * sc, (by2 - by1) * 0.45f);
+        pFill.setColor(0xFF1B2533);
         rectTmp.set(bx1, by1, bx2, by2);
-        c.drawRoundRect(rectTmp, 3.5f * sc, 3.5f * sc, pFill);
+        c.drawRoundRect(rectTmp, rad, rad, pFill);
+
         if (d.isBraking) {
-            float split = bx1 + (bx2 - bx1) * (d.brakeRegenPct / 100f);
-            pFill.setColor(0xFF00E676);
-            rectTmp.set(bx1, by1, split, by2);
-            c.drawRoundRect(rectTmp, 3.5f * sc, 3.5f * sc, pFill);
-            if (!d.isPureRegen && split < bx2) {
-                pFill.setColor(0xFFFF5252);
-                rectTmp.set(split, by1, bx2, by2);
-                c.drawRoundRect(rectTmp, 3.5f * sc, 3.5f * sc, pFill);
+            if (d.isPureRegen) {
+                // Green bar fills LEFT -> RIGHT according to regen capacity utilized (0..100%)
+                float gW = Math.max(rad * 2f, bw * (d.brakeRegenLoadPct / 100f));
+                pFill.setColor(0xFF00E676);
+                rectTmp.set(bx1, by1, Math.min(bx2, bx1 + gW), by2);
+                c.drawRoundRect(rectTmp, rad, rad, pFill);
+            } else {
+                // Friction engaged: GREEN on the left (brakeRegenPct%), RED grows FROM THE RIGHT (100 - brakeRegenPct%)!
+                float split = bx1 + bw * (d.brakeRegenPct / 100f);
+                if (d.brakeRegenPct >= 4) {
+                    pFill.setColor(0xFF00E676);
+                    rectTmp.set(bx1, by1, Math.max(bx1 + rad * 2f, split), by2);
+                    c.drawRoundRect(rectTmp, rad, rad, pFill);
+                }
+                if (d.brakeRegenPct <= 96) {
+                    pFill.setColor(0xFFFF1744);
+                    rectTmp.set(Math.min(bx2 - rad * 2f, split), by1, bx2, by2);
+                    c.drawRoundRect(rectTmp, rad, rad, pFill);
+                }
             }
         }
     }
@@ -644,23 +706,25 @@ public class HudView extends View {
         }
         drawCard(c, x1, y1, x2, y2, cardBg, cardBorder, sc);
 
-        // Top header row
-        float hdrSize = Math.min(11f * sc, h * 0.22f);
+        // Top header row (auto-fit 64% left / 34% right so long IDLE CHECK text never collides on 340px!)
+        float availHdrW = (x2 - x1) - padX * 2f;
+        float baseHdr = Math.min(10.8f * sc, h * 0.22f);
         pTextBold.setColor(accentCol);
         pTextBold.setTextAlign(Paint.Align.LEFT);
-        pTextBold.setTextSize(hdrSize);
+        pTextBold.setTextSize(fitTextSize(pTextBold, leftHint, availHdrW * 0.64f, baseHdr));
         c.drawText(leftHint, x1 + padX, y1 + h * 0.27f, pTextBold);
 
         pTextBold.setColor(accentCol);
         pTextBold.setTextAlign(Paint.Align.RIGHT);
+        pTextBold.setTextSize(fitTextSize(pTextBold, rightMetric, availHdrW * 0.34f, baseHdr));
         c.drawText(rightMetric, x2 - padX, y1 + h * 0.27f, pTextBold);
 
         // Full-height Centered Coach Track
         float bx1 = x1 + padX;
         float bx2 = x2 - padX;
         float bw = bx2 - bx1;
-        float by1 = y1 + h * 0.36f;
-        float by2 = y2 - 4f * sc;
+        float by1 = y1 + h * 0.37f;
+        float by2 = y2 - 4.5f * sc;
         float barH = by2 - by1;
         float gap = 2.5f * sc;
 
@@ -671,11 +735,12 @@ public class HudView extends View {
             pStroke.setColor(0xFFFFD600);
             pStroke.setStrokeWidth(1.6f * sc);
             c.drawRoundRect(rectTmp, 5f * sc, 5f * sc, pStroke);
-            float sz = Math.min(11f * sc, barH * 0.44f);
+            String idleMsg = "TEST BIEGU JAŁOWEGO · PUŚĆ GAZ NA POSTOJU";
+            float sz = fitTextSize(pTextBold, idleMsg, bw - 8f * sc, Math.min(11f * sc, barH * 0.44f));
             pTextBold.setColor(Color.WHITE);
             pTextBold.setTextAlign(Paint.Align.CENTER);
             pTextBold.setTextSize(sz);
-            c.drawText("TEST BIEGU JAŁOWEGO · PUŚĆ GAZ NA POSTOJU", (bx1 + bx2) * 0.5f, (by1 + by2) * 0.5f + sz * 0.35f, pTextBold);
+            c.drawText(idleMsg, (bx1 + bx2) * 0.5f, (by1 + by2) * 0.5f + sz * 0.35f, pTextBold);
             return;
         }
 
@@ -719,13 +784,31 @@ public class HudView extends View {
         pTextBold.setColor(inRight ? Color.WHITE : 0xFF78909C);
         c.drawText("◀ - UJMIJ GAZU", (zR + gap + bx2) * 0.5f, lblY, pTextBold);
 
-        float curX = bx1 + bw * Math.max(0.02f, Math.min(0.98f, normPos));
-        pFill.setColor(0xBB000000);
-        rectTmp.set(curX - 4.8f * sc, by1 - 2f * sc, curX + 4.8f * sc, by2 + 2f * sc);
-        c.drawRoundRect(rectTmp, 3f * sc, 3f * sc, pFill);
+        // Top & bottom triangular pointers (NEVER cover SWEET SPOT / GLIDE text!)
+        float curX = bx1 + bw * Math.max(0.03f, Math.min(0.97f, normPos));
+        float triW = 6f * sc;
+        float triH = 6.5f * sc;
+        // Top downward triangle ▼
+        arrowPath.reset();
+        arrowPath.moveTo(curX - triW, by1 - 2.5f * sc);
+        arrowPath.lineTo(curX + triW, by1 - 2.5f * sc);
+        arrowPath.lineTo(curX, by1 + triH - 2.5f * sc);
+        arrowPath.close();
         pFill.setColor(Color.WHITE);
-        rectTmp.set(curX - 3f * sc, by1 - 1f * sc, curX + 3f * sc, by2 + 1f * sc);
-        c.drawRoundRect(rectTmp, 2.2f * sc, 2.2f * sc, pFill);
+        c.drawPath(arrowPath, pFill);
+        pStroke.setColor(0xCC000000);
+        pStroke.setStrokeWidth(1.2f * sc);
+        c.drawPath(arrowPath, pStroke);
+
+        // Bottom upward triangle ▲
+        arrowPath.reset();
+        arrowPath.moveTo(curX - triW, by2 + 2.5f * sc);
+        arrowPath.lineTo(curX + triW, by2 + 2.5f * sc);
+        arrowPath.lineTo(curX, by2 - triH + 2.5f * sc);
+        arrowPath.close();
+        pFill.setColor(Color.WHITE);
+        c.drawPath(arrowPath, pFill);
+        c.drawPath(arrowPath, pStroke);
     }
 
     /**
@@ -1060,17 +1143,19 @@ public class HudView extends View {
         pTextBold.setTextSize(9.5f * sc);
         c.drawText(String.format("-%.0f", d.dclKw), tx2 - 2.5f * sc, Math.min(trackBot - 3f * sc, dclY + 11f * sc), pTextBold);
 
-        // EV-only ICE Kick-In Threshold line BELOW zero!
+        // EV-only ICE Kick-In Threshold line BELOW zero (avoid overlapping DCL label when close!)
         if (pureEv && evThresholdKw > 1f) {
             float thFrac = Math.min(dclFrac, evThresholdKw / maxScale);
             float thY = midY + (trackH * 0.5f) * thFrac;
             pStroke.setColor(0xFFFF6D00);
             pStroke.setStrokeWidth(2.2f * sc);
             c.drawLine(tx1 - 1f * sc, thY, tx2 + 1f * sc, thY, pStroke);
-            pTextBold.setColor(0xFFFFAB40);
-            pTextBold.setTextAlign(Paint.Align.RIGHT);
-            pTextBold.setTextSize(9f * sc);
-            c.drawText(String.format("ICE -%.0f", evThresholdKw), tx2 - 2.5f * sc, thY - 3f * sc, pTextBold);
+            if (Math.abs(dclY - thY) > 13f * sc) {
+                pTextBold.setColor(0xFFFFAB40);
+                pTextBold.setTextAlign(Paint.Align.RIGHT);
+                pTextBold.setTextSize(9f * sc);
+                c.drawText(String.format("ICE -%.0f", evThresholdKw), tx2 - 2.5f * sc, thY - 3f * sc, pTextBold);
+            }
         }
 
         // ===== BIGGER FOOTER: EV headroom to ICE OR DCL/CCL limits =====
@@ -1164,22 +1249,17 @@ public class HudView extends View {
         String iceVal = d.iceTempC <= -90 ? "--" : String.valueOf(d.iceTempC);
         drawMiniTile(c, x1 + tw + gap, y1, x2, y1 + th, "SILNIK", iceVal, d.iceTempC > -90, iceSub, iceFg, iceBg, iceStroke, sc);
 
-        // 3. Bottom-Left: INWERTER + MG2
+        // 3. Bottom-Left: INWERTER
         int invFg = d.invTempC <= -90 ? 0xFF546E7A : (d.invTempC >= 70 ? 0xFFFF5252 : (d.invTempC >= 55 ? 0xFFFFD600 : 0xFFE0F2F1));
         String invVal = d.invTempC <= -90 ? "--" : String.valueOf(d.invTempC);
-        String invSub = d.mg2TempC > -90 ? ("MG2 " + d.mg2TempC + "°") : "norma";
+        String invSub = d.invTempC >= 70 ? "GORĄCY!" : (d.invTempC >= 55 ? "ciepły" : "norma");
         drawMiniTile(c, x1, y1 + th + gap, x1 + tw, y2, "INWERT.", invVal, d.invTempC > -90, invSub, invFg, 0xFF131B26, 0xFF263547, sc);
 
-        // 4. Bottom-Right: WENTYLATOR
-        boolean testMode = (d.hvFanManual == -2);
-        int fanFg = (d.hvFanManual >= 0 || d.hvFanTestPulseActive) ? 0xFF40C4FF : (testMode ? 0xFF80D8FF : 0xFFE0F2F1);
-        int fanBg = (d.hvFanManual >= 0 || d.hvFanTestPulseActive) ? 0xFF0E2338 : 0xFF131B26;
-        int fanSt = (d.hvFanManual >= 0 || testMode) ? 0xFF40C4FF : 0xFF263547;
-        String fanVal = d.hvFanSpeed + "/6";
-        String fanSub = testMode
-            ? (d.hvFanTestPulseActive ? ("TEST " + d.hvFanTestSecLeft + "s") : "test 10m")
-            : (d.hvFanManual >= 0 ? "ręczny" : "auto");
-        drawMiniTile(c, x1 + tw + gap, y1 + th + gap, x2, y2, "WENTYL.", fanVal, false, fanSub, fanFg, fanBg, fanSt, sc);
+        // 4. Bottom-Right: SILNIK ELEKTRYCZNY MG2 (replaces duplicate FAN tile — FAN is already on bottom button!)
+        int mg2Fg = d.mg2TempC <= -90 ? 0xFF546E7A : (d.mg2TempC >= 110 ? 0xFFFF5252 : (d.mg2TempC >= 85 ? 0xFFFFD600 : 0xFFE0F2F1));
+        String mg2Val = d.mg2TempC <= -90 ? "--" : String.valueOf(d.mg2TempC);
+        String mg2Sub = d.mg1TempC > -90 ? ("MG1 " + d.mg1TempC + "°") : "napęd";
+        drawMiniTile(c, x1 + tw + gap, y1 + th + gap, x2, y2, "MG2", mg2Val, d.mg2TempC > -90, mg2Sub, mg2Fg, 0xFF131B26, 0xFF263547, sc);
     }
 
     private void drawMiniTile(Canvas c, float x1, float y1, float x2, float y2,
@@ -1220,7 +1300,7 @@ public class HudView extends View {
 
         pTextBold.setColor(0xFFCBD5E1);
         pTextBold.setTextAlign(Paint.Align.CENTER);
-        pTextBold.setTextSize(Math.min(7.5f * sc, h * 0.15f));
+        pTextBold.setTextSize(fitTextSize(pTextBold, sub, w - 4f * sc, Math.min(7.5f * sc, h * 0.15f)));
         c.drawText(sub, cx, y2 - h * 0.045f, pTextBold);
     }
 
@@ -1352,6 +1432,8 @@ public class HudView extends View {
         float x = e.getX(), y = e.getY();
         if (act == MotionEvent.ACTION_DOWN) {
             logLongFired = false;
+            pressedRect = findHitRect(x, y);
+            if (pressedRect != null) invalidate();
             if (btnLog.contains(x, y)) {
                 logPressActive = true;
                 removeCallbacks(logLongRunnable);
@@ -1362,6 +1444,10 @@ public class HudView extends View {
             return true;
         }
         if (act == MotionEvent.ACTION_MOVE) {
+            if (pressedRect != null && !pressedRect.contains(x, y)) {
+                pressedRect = null;
+                invalidate();
+            }
             if (logPressActive && !btnLog.contains(x, y)) {
                 logPressActive = false;
                 removeCallbacks(logLongRunnable);
@@ -1369,11 +1455,15 @@ public class HudView extends View {
             return true;
         }
         if (act == MotionEvent.ACTION_CANCEL) {
+            pressedRect = null;
+            invalidate();
             logPressActive = false;
             removeCallbacks(logLongRunnable);
             return true;
         }
         if (act == MotionEvent.ACTION_UP && listener != null) {
+            pressedRect = null;
+            invalidate();
             removeCallbacks(logLongRunnable);
             boolean wasLong = logLongFired;
             logPressActive = false;
@@ -1410,5 +1500,18 @@ public class HudView extends View {
             }
         }
         return true;
+    }
+
+    private RectF findHitRect(float x, float y) {
+        if (btnBt.contains(x, y)) return btnBt;
+        if (btnDtc.contains(x, y)) return btnDtc;
+        if (btnFan.contains(x, y)) return btnFan;
+        if (btnLog.contains(x, y)) return btnLog;
+        if (cardSpeedRect.contains(x, y)) return cardSpeedRect;
+        if (cardBrakeRect.contains(x, y)) return cardBrakeRect;
+        if (cardSocRect.contains(x, y)) return cardSocRect;
+        if (cardTempsRect.contains(x, y)) return cardTempsRect;
+        if (topStatusRect.contains(x, y)) return topStatusRect;
+        return null;
     }
 }

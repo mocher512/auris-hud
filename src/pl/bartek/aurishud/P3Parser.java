@@ -112,8 +112,11 @@ public class P3Parser {
                     d.instantFuelLh = 0f;
                     d.instantFuelL100 = 0f;
                 } else {
-                    // Gasoline AFR 14.7, density 0.745 kg/L -> L/h = maf * 3600 / (14.7 * 745) = maf * 0.3287
-                    float lh = maf * 0.3287f;
+                    // E10 petrol in EU: stoich AFR ~14.1, density ~0.745 kg/L -> 3600 / (14.1 * 745) = 0.3427
+                    // Apply live STFT + LTFT fuel trims + cold-start open-loop enrichment (S1a/S1b)
+                    float trimFactor = 1.0f + Math.max(-0.20f, Math.min(0.25f, (d.stftPct + d.ltftPct) / 100.0f));
+                    float coldFactor = "S1a".equals(d.warmupStage) ? 1.12f : ("S1b".equals(d.warmupStage) ? 1.05f : 1.0f);
+                    float lh = maf * 0.3427f * trimFactor * coldFactor;
                     d.instantFuelLh = lh;
                     d.instantFuelL100 = (d.speedKmh >= 3) ? Math.min(99.9f, (lh / d.speedKmh) * 100f) : 0f;
                 }
@@ -149,8 +152,10 @@ public class P3Parser {
                 d.iceTempC = p[i] - 40;
                 i += 1;
             } else if (pid == 0x06 && i < p.length) {
+                d.stftPct = (p[i] - 128) * (100.0f / 128.0f);
                 i += 1;
             } else if (pid == 0x07 && i < p.length) {
+                d.ltftPct = (p[i] - 128) * (100.0f / 128.0f);
                 i += 1;
             } else {
                 break;

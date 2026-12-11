@@ -45,6 +45,19 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private Switch swRevSingle;
     private Switch swSeatBelt;
     private TextView tvComfortStatus;
+    private Switch swPwUpRemote;
+    private Switch swPwDownRemote;
+    private Switch swPwUpKey;
+    private Switch swPwDownKey;
+    private Switch swAutoLockSpd;
+    private Switch swAutoLockShift;
+    private Switch swAutoUnlockShift;
+    private Switch swHazardAns;
+    private Switch swWirelessBuzz;
+    private Switch swWirelessAutoLock;
+    private TextView tvLaneFlashVal;
+    private TextView tvLightTimeVal;
+    private TextView tvBodyStatus;
     private boolean suppressSwitchEvents = false;
     private long lastOverheatBeepMs = 0L;
 
@@ -254,7 +267,80 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         });
 
-        // ===== SECTION 2: NAPĘD I ESP (ECU 7E2) =====
+        // ===== SECTION 2: NADWOZIE I SZYBY (ECU 750/40 · TECHSTREAM EU v18) =====
+        root.addView(makeSectionHeader("NADWOZIE I SZYBY (ECU 750/40 · TECHSTREAM)", "#00E676", dp));
+
+        LinearLayout bodyCard = makeDarkCard("#12232B", "#264653", dp);
+        bodyCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+
+        swPwUpRemote = makeDarkSwitch("Domykanie szyb z pilota", "Przytrzymaj ZAMKNIJ (2113 bit 2)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swPwDownRemote = makeDarkSwitch("Otwieranie szyb z pilota", "Przytrzymaj OTWÓRZ (2113 bit 3)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swPwUpKey = makeDarkSwitch("Domykanie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 0)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swPwDownKey = makeDarkSwitch("Otwieranie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 1)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swAutoLockSpd = makeDarkSwitch("Auto-ryglowanie od prędkości", "Ryglowanie po ruszeniu (2111 B1 bit 0)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swAutoLockShift = makeDarkSwitch("Auto-ryglowanie przy wyjściu z P", "Ryglowanie po wrzuceniu D/R (2111 B1 bit 1)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swAutoUnlockShift = makeDarkSwitch("Auto-odryglowanie przy P", "Odryglowanie po wrzuceniu P (2111 B1 bit 2)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swHazardAns = makeDarkSwitch("Awaryjne przy zamykaniu z pilota", "Mrugnięcie kierunkami (2114 B0 bit 4)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swWirelessBuzz = makeDarkSwitch("Pikanie przy zamykaniu z pilota", "Sygnał dźwiękowy zamka (2114 B0 bit 5)", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        swWirelessAutoLock = makeDarkSwitch("Auto-ponowne zamknięcie z pilota", "Zamyka po 30-60s bez otwarcia drzwi (2114)", dp, bodyCard);
+
+        tvBodyStatus = new TextView(this);
+        tvBodyStatus.setTextSize(12f);
+        tvBodyStatus.setTextColor(Color.parseColor("#80CBC4"));
+        tvBodyStatus.setPadding(0, Math.round(8 * dp), 0, Math.round(2 * dp));
+        bodyCard.addView(tvBodyStatus);
+        root.addView(bodyCard);
+
+        bindBodySwitch(swPwUpRemote, "13", 0, "20", "Domykanie szyb z pilota");
+        bindBodySwitch(swPwDownRemote, "13", 0, "10", "Otwieranie szyb z pilota");
+        bindBodySwitch(swPwUpKey, "13", 0, "80", "Domykanie szyb z kluczyka");
+        bindBodySwitch(swPwDownKey, "13", 0, "40", "Otwieranie szyb z kluczyka");
+        bindBodySwitch(swAutoLockSpd, "11", 1, "80", "Auto-ryglowanie od prędkości");
+        bindBodySwitch(swAutoLockShift, "11", 1, "40", "Auto-ryglowanie przy wyjściu z P");
+        bindBodySwitch(swAutoUnlockShift, "11", 1, "20", "Auto-odryglowanie przy P");
+        bindBodySwitch(swHazardAns, "14", 0, "08", "Awaryjne przy zamykaniu z pilota");
+        bindBodySwitch(swWirelessBuzz, "14", 0, "04", "Pikanie przy zamykaniu z pilota");
+        bindBodySwitch(swWirelessAutoLock, "14", 1, "04", "Auto-ponowne zamknięcie z pilota");
+
+        // Multi-choice tiles for 750/40 (Lane change flashes & Interior light time)
+        LinearLayout laneTile = makeActionTile(
+            "↔  Kierunkowskaz autostradowy (2119)",
+            "Odczytywanie...",
+            "#142530", "#29B6F6", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openLaneFlashPicker();
+                }
+            }
+        );
+        tvLaneFlashVal = (TextView) laneTile.getChildAt(1);
+        root.addView(laneTile);
+
+        LinearLayout lightTile = makeActionTile(
+            "💡  Czas wygaszania lampki wnętrza (2112)",
+            "Odczytywanie...",
+            "#142530", "#29B6F6", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openLightTimePicker();
+                }
+            }
+        );
+        tvLightTimeVal = (TextView) lightTile.getChildAt(1);
+        root.addView(lightTile);
+
+        // ===== SECTION 3: NAPĘD I ESP (ECU 7E2) =====
         root.addView(makeSectionHeader("NAPĘD I ESP (ECU 7E2 · DR. PRIUS)", "#FFAB40", dp));
 
         root.addView(makeActionTile(
@@ -468,6 +554,16 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
             swSeatBelt.setEnabled(!d.customBusy);
         }
+        syncBodySwitch(swPwUpRemote, d.bodyPwUpRemote, d.customBusy);
+        syncBodySwitch(swPwDownRemote, d.bodyPwDownRemote, d.customBusy);
+        syncBodySwitch(swPwUpKey, d.bodyPwUpKey, d.customBusy);
+        syncBodySwitch(swPwDownKey, d.bodyPwDownKey, d.customBusy);
+        syncBodySwitch(swAutoLockSpd, d.bodyAutoLockSpd, d.customBusy);
+        syncBodySwitch(swAutoLockShift, d.bodyAutoLockShift, d.customBusy);
+        syncBodySwitch(swAutoUnlockShift, d.bodyAutoUnlockShift, d.customBusy);
+        syncBodySwitch(swHazardAns, d.bodyHazardAns, d.customBusy);
+        syncBodySwitch(swWirelessBuzz, d.bodyWirelessBuzz, d.customBusy);
+        syncBodySwitch(swWirelessAutoLock, d.bodyWirelessAutoLock, d.customBusy);
         suppressSwitchEvents = false;
         if (tvComfortStatus != null) {
             if (!d.connected) {
@@ -478,6 +574,117 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 tvComfortStatus.setText("Gotowe (ECU 7C0).");
             }
         }
+        if (tvBodyStatus != null) {
+            if (!d.connected) {
+                tvBodyStatus.setText("Połącz się z OBD-II (auto w READY).");
+            } else if (!d.bodyStatus.isEmpty()) {
+                tvBodyStatus.setText(d.bodyStatus);
+            } else {
+                tvBodyStatus.setText("Gotowe (ECU 750/40).");
+            }
+        }
+        if (tvLaneFlashVal != null) {
+            if (d.bodyLaneFlash == -2) tvLaneFlashVal.setText("Nieobsługiwane w tej wersji ECU (2119)");
+            else if (d.bodyLaneFlash < 0) tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 mrugnięć");
+            else tvLaneFlashVal.setText("Aktualnie: " + laneFlashLabel(d.bodyLaneFlash) + " (kliknij, aby zmienić)");
+        }
+        if (tvLightTimeVal != null) {
+            if (d.bodyLightTime == -2) tvLightTimeVal.setText("Nieobsługiwane w tej wersji ECU (2112)");
+            else if (d.bodyLightTime < 0) tvLightTimeVal.setText("Kliknij, aby wybrać: 7.5 s / 15 s / 30 s");
+            else tvLightTimeVal.setText("Aktualnie: " + lightTimeLabel(d.bodyLightTime) + " (kliknij, aby zmienić)");
+        }
+    }
+
+    private void syncBodySwitch(Switch sw, int state, boolean busy) {
+        if (sw == null) return;
+        if (state == -2) {
+            sw.setEnabled(false);
+            sw.setAlpha(0.38f);
+        } else {
+            sw.setAlpha(1.0f);
+            if (state >= 0) sw.setChecked(state == 1);
+            sw.setEnabled(!busy && ObdService.DATA.connected);
+        }
+    }
+
+    private void bindBodySwitch(final Switch sw, final String pidHex, final int byteIdx, final String maskHex, final String label) {
+        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
+                if (suppressSwitchEvents) return;
+                if (!ObdService.DATA.connected) {
+                    suppressSwitchEvents = true;
+                    btn.setChecked(!isChecked);
+                    suppressSwitchEvents = false;
+                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String valHex = isChecked ? maskHex : "00";
+                sendComfortCmdSilent("BODY_SET:" + pidHex + ":" + byteIdx + ":" + maskHex + ":" + valHex + ":" + label);
+            }
+        });
+    }
+
+    private void openLaneFlashPicker() {
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ObdService.DATA.bodyLaneFlash == -2) {
+            Toast.makeText(this, "ECU 750/40 nie obsługuje PID 2119 w tej wersji", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] labels = {"Wyłączony (OFF)", "3 mrugnięcia", "5 mrugnięć", "7 mrugnięć"};
+        final String[] vals = {"00", "80", "90", "A0"}; // bits 0..3 of byte 2 (0x0, 0x8, 0x9, 0xA shifted <<4)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Kierunkowskaz autostradowy (750/40)")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    sendComfortCmdSilent("BODY_SET:19:2:F0:" + vals[w] + ":Kierunkowskaz " + labels[w]);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .show();
+    }
+
+    private void openLightTimePicker() {
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ObdService.DATA.bodyLightTime == -2) {
+            Toast.makeText(this, "ECU 750/40 nie obsługuje PID 2112 w tej wersji", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] labels = {"7.5 sekundy", "15 sekund", "30 sekund"};
+        final String[] vals = {"40", "00", "80"}; // bits 0..1 of byte 0 (1=7.5s, 0=15s, 2=30s shifted <<6)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Czas wygaszania lampki wnętrza (750/40)")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    sendComfortCmdSilent("BODY_SET:12:0:C0:" + vals[w] + ":Lampka " + labels[w]);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .show();
+    }
+
+    private static String laneFlashLabel(int v) {
+        if (v == 0) return "OFF";
+        if (v == 8) return "3 mrugnięcia";
+        if (v == 9) return "5 mrugnięć";
+        if (v == 10) return "7 mrugnięć";
+        if (v == 11) return "9 mrugnięć";
+        return "kod " + v;
+    }
+
+    private static String lightTimeLabel(int v) {
+        if (v == 1) return "7.5 s";
+        if (v == 0 || v == 3) return "15 s";
+        if (v == 2) return "30 s";
+        return "kod " + v;
     }
 
     private void sendComfortCmdSilent(String code) {
