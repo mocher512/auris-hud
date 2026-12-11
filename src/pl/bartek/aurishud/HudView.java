@@ -427,12 +427,21 @@ public class HudView extends View {
         boolean iceOn = d.iceRpm >= 100;
         boolean engineBraking = iceOn && d.icePowerKw <= 0.6f && d.speedKmh >= 15
             && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
+        boolean idleCharging = iceOn && d.speedKmh < 3 && d.hvPowerKw < -0.3f && d.instantFuelLh > 0.1f;
 
         if (!d.canResponding && !iceOn && d.speedKmh == 0) {
             leftHint = "ECO COACH · GOTOWY";
             rightMetric = "--";
             accentCol = 0xFF78909C;
             normPos = 0.5f;
+        } else if (idleCharging) {
+            // ===== STATIONARY ICE CHARGING HV BATTERY: fuel -> HV battery efficiency! =====
+            // Petrol energy density ~8.89 kWh/L -> chargeEff = |hvPowerKw| / (instantFuelLh * 8.89) * 100%
+            float chgEff = computeIdleChargeEffPct(d);
+            normPos = Math.max(0.10f, Math.min(0.62f, 0.10f + (chgEff / 30f) * 0.48f));
+            leftHint = "POSTÓJ · ŁADOWANIE HV";
+            rightMetric = String.format("SPRAWN. ŁAD. %.0f%%", chgEff);
+            accentCol = chgEff >= 24f ? 0xFF00E676 : (chgEff >= 17f ? 0xFF9CCC65 : (chgEff >= 11f ? 0xFFFFD600 : 0xFFFFAB40));
         } else if (engineBraking) {
             // ===== ENGINE BRAKING / >70 km/h PROTECTIVE FUEL-CUT SPIN =====
             normPos = 0.5f;
@@ -856,21 +865,25 @@ public class HudView extends View {
         pTextBold.setTextSize(15f * sc);
         c.drawText(String.format("%+.1f kW", pwr), cx, midY - 3f * sc, pTextBold);
 
-        String subPrefix;
+        String subText;
         int subCol;
-        if (iceCharging) {
-            subPrefix = "ŁAD ";
+        if (iceCharging && d.speedKmh < 3 && d.instantFuelLh > 0.1f) {
+            float chgEff = computeIdleChargeEffPct(d);
+            subText = String.format("ŁAD %.0f%%", chgEff);
+            subCol = chgEff >= 24f ? 0xFF00E676 : (chgEff >= 17f ? 0xFF9CCC65 : 0xFFFFD600);
+        } else if (iceCharging) {
+            subText = "ŁAD " + evHp + " KM";
             subCol = 0xFF80CBC4;
         } else if (pwr < -0.5f) {
-            subPrefix = "REK ";
+            subText = "REK " + evHp + " KM";
             subCol = 0xFFB3E5FC;
         } else {
-            subPrefix = "EV ";
+            subText = "EV " + evHp + " KM";
             subCol = 0xFFA7FFEB;
         }
         pTextBold.setColor(subCol);
         pTextBold.setTextSize(11.5f * sc);
-        c.drawText(subPrefix + evHp + " KM", cx, midY + 12.5f * sc, pTextBold);
+        c.drawText(subText, cx, midY + 12.5f * sc, pTextBold);
 
         // Footer: CCL limit
         pTextBold.setColor(0xFF40C4FF);
@@ -1089,6 +1102,17 @@ public class HudView extends View {
         } else {
             return Math.max(55, Math.round(80f - (amps - 24f) * 0.50f));
         }
+    }
+
+    /**
+     * Stationary fuel-to-HV-battery charging efficiency (%):
+     * Petrol LHV ~ 8.89 kWh/L -> fuelInputKw = instantFuelLh * 8.89
+     * chargeEffPct = |hvPowerKw| / fuelInputKw * 100% (typically 18..28% on Toyota Gen 3 HSD).
+     */
+    private static float computeIdleChargeEffPct(ObdData d) {
+        if (d.instantFuelLh <= 0.1f || d.hvPowerKw >= -0.2f) return 0f;
+        float fuelKw = d.instantFuelLh * 8.89f;
+        return Math.max(0f, Math.min(45f, (Math.abs(d.hvPowerKw) / fuelKw) * 100f));
     }
 
     private static int stageBgColor(String s) {
