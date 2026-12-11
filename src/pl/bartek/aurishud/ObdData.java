@@ -159,7 +159,9 @@ public class ObdData {
     public volatile int bodyLaneFlash = -1;      // 2119 byte 2 bits 0..3 (0xF0): 0=OFF, 8=3x, 9=5x, 10=7x
     public volatile int bodyLightTime = -1;      // 2112 byte 0 bits 0..1 (0xC0): 1=7.5s, 0=15s, 2=30s
     public volatile int bodyAutoFoldMirror = -1; // 215F byte 2 bits 0..1 (0xC0): 1=ACC, 2=Door Lock, 3=OFF
+    public volatile int bodyLane86Raw = -1;      // 750/40 2186 (Bodysub_P3.ddb: Lane CHG Flash CNT)
     public volatile String bodyStatus = "";
+    public volatile String driveStatus = "";     // Inline status for ESP/VSC OFF & Maintenance Mode
 
     /**
      * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).

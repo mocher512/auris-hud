@@ -42,23 +42,24 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private AlertDialog optionsDialog;
     private AlertDialog tempsDialog;
     private AlertDialog tripDialog;
-    private Switch swRevSingle;
-    private Switch swSeatBelt;
+    private TextView btnRevSingle;
+    private TextView btnSeatBelt;
     private TextView tvComfortStatus;
-    private Switch swPwUpRemote;
-    private Switch swPwDownRemote;
-    private Switch swPwUpKey;
-    private Switch swPwDownKey;
-    private Switch swAutoLockSpd;
-    private Switch swAutoLockShift;
-    private Switch swAutoUnlockShift;
-    private Switch swHazardAns;
-    private Switch swWirelessBuzz;
-    private Switch swWirelessAutoLock;
+    private TextView btnPwUpRemote;
+    private TextView btnPwDownRemote;
+    private TextView btnPwUpKey;
+    private TextView btnPwDownKey;
+    private TextView btnAutoLockSpd;
+    private TextView btnAutoLockShift;
+    private TextView btnAutoUnlockShift;
+    private TextView btnHazardAns;
+    private TextView btnWirelessBuzz;
+    private TextView btnWirelessAutoLock;
+    private TextView btnCsvLog;
     private TextView tvLaneFlashVal;
     private TextView tvLightTimeVal;
     private TextView tvBodyStatus;
-    private boolean suppressSwitchEvents = false;
+    private TextView tvDriveStatus;
     private long lastOverheatBeepMs = 0L;
 
     private final Runnable refreshTask = new Runnable() {
@@ -220,98 +221,187 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         root.setPadding(pad, Math.round(12 * dp), pad, Math.round(12 * dp));
         scroll.addView(root);
 
-        // ===== SECTION 1: KOMFORT (ECU 7C0) =====
-        root.addView(makeSectionHeader("KOMFORT (ECU 7C0)", "#4FC3F7", dp));
-
-        LinearLayout comfortCard = makeDarkCard("#152233", "#2A3F59", dp);
-        comfortCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
-
-        swRevSingle = makeDarkSwitch("Wsteczny (R): tylko 1 pik", "WŁ = 1 krótki pik · WYŁ = ciągły pisk", dp, comfortCard);
-        comfortCard.addView(makeDivider(dp));
-        swSeatBelt = makeDarkSwitch("Piszczenie pasów", "WŁ = fabryczne · WYŁ = wyciszone", dp, comfortCard);
-
-        tvComfortStatus = new TextView(this);
-        tvComfortStatus.setTextSize(12f);
-        tvComfortStatus.setTextColor(Color.parseColor("#80CBC4"));
-        tvComfortStatus.setPadding(0, Math.round(8 * dp), 0, Math.round(2 * dp));
-        comfortCard.addView(tvComfortStatus);
-        root.addView(comfortCard);
-
-        swRevSingle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
-                if (suppressSwitchEvents) return;
-                if (!ObdService.DATA.connected) {
-                    suppressSwitchEvents = true;
-                    btn.setChecked(!isChecked);
-                    suppressSwitchEvents = false;
-                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
-                    return;
+        // ===== 1. ZAMKNIJ APLIKACJĘ (SAM GÓRA) =====
+        root.addView(makeActionTile(
+            "⏻  Zamknij aplikację i zwolnij ELM",
+            "Zamyka Bluetooth i zatrzymuje usługę w tle",
+            "#3B1216", "#FF5252", "#FFCDD2", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    exitAndReleaseElm();
                 }
-                sendComfortCmdSilent(isChecked ? "REV_SINGLE" : "REV_CONT");
             }
-        });
+        ));
 
-        swSeatBelt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
-                if (suppressSwitchEvents) return;
-                if (!ObdService.DATA.connected) {
-                    suppressSwitchEvents = true;
-                    btn.setChecked(!isChecked);
-                    suppressSwitchEvents = false;
-                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
-                    return;
+        // ===== 2. ADAPTER OBD-II BLUETOOTH =====
+        String btSub = ObdService.DATA.connected
+            ? ("Połączono: " + ObdService.DATA.statusText + " · kliknij, aby zmienić")
+            : "Wybierz sparowany adapter lub ponów połączenie";
+        root.addView(makeActionTile(
+            "🔌  Adapter OBD-II (Bluetooth)",
+            btSub,
+            "#162232", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    onBtButtonClick();
                 }
-                sendComfortCmdSilent(isChecked ? "BELT_ON" : "BELT_OFF");
             }
-        });
+        ));
 
-        // ===== SECTION 2: NADWOZIE I SZYBY (ECU 750/40 · TECHSTREAM EU v18) =====
-        root.addView(makeSectionHeader("NADWOZIE I SZYBY (ECU 750/40 · TECHSTREAM)", "#00E676", dp));
+        // ===== 3. NAPĘD: ESP / VSC OFF & MAINTENANCE (ECU 7E2) =====
+        root.addView(makeSectionHeader("NAPĘD I ESP (ECU 7E2 · WYMAGA IG-ON, NIE READY)", "#FFAB40", dp));
 
-        LinearLayout bodyCard = makeDarkCard("#12232B", "#264653", dp);
-        bodyCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        root.addView(makeActionTile(
+            "⚠  Wyłącz ESP / kontrolę trakcji",
+            "Wysyła 30610040 → 7E2 (włącz w IG-ON, potem naciśnij Hamulec+POWER)",
+            "#2A1F14", "#FF9100", "#FFCC80", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    confirmAndSendInline(
+                        "Wyłączyć ESP / kontrolę trakcji?",
+                        "Wysyła 30610040 do 7E2.\nUWAGA: auto MUSI być w IG-ON (2× POWER bez hamulca), NIE w READY!\nPo potwierdzeniu 70 61 naciśnij Hamulec + POWER.",
+                        "TRACTION_OFF"
+                    );
+                }
+            }
+        ));
 
-        swPwUpRemote = makeDarkSwitch("Domykanie szyb z pilota", "Przytrzymaj ZAMKNIJ (2113 bit 2)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swPwDownRemote = makeDarkSwitch("Otwieranie szyb z pilota", "Przytrzymaj OTWÓRZ (2113 bit 3)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swPwUpKey = makeDarkSwitch("Domykanie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 0)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swPwDownKey = makeDarkSwitch("Otwieranie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 1)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swAutoLockSpd = makeDarkSwitch("Auto-ryglowanie od prędkości", "Ryglowanie po ruszeniu (2111 B1 bit 0)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swAutoLockShift = makeDarkSwitch("Auto-ryglowanie przy wyjściu z P", "Ryglowanie po wrzuceniu D/R (2111 B1 bit 1)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swAutoUnlockShift = makeDarkSwitch("Auto-odryglowanie przy P", "Odryglowanie po wrzuceniu P (2111 B1 bit 2)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swHazardAns = makeDarkSwitch("Awaryjne przy zamykaniu z pilota", "Mrugnięcie kierunkami (2114 B0 bit 4)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swWirelessBuzz = makeDarkSwitch("Pikanie przy zamykaniu z pilota", "Sygnał dźwiękowy zamka (2114 B0 bit 5)", dp, bodyCard);
-        bodyCard.addView(makeDivider(dp));
-        swWirelessAutoLock = makeDarkSwitch("Auto-ponowne zamknięcie z pilota", "Zamyka po 30-60s bez otwarcia drzwi (2114)", dp, bodyCard);
+        root.addView(makeActionTile(
+            "🔧  Tryb serwisowy (Maintenance Mode)",
+            "Wysyła 30610080 → 7E2 (stała praca ICE · włącz w IG-ON, NIE READY)",
+            "#241C14", "#FB8C00", "#FFE0B2", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    confirmAndSendInline(
+                        "Włączyć tryb serwisowy?",
+                        "Wysyła 30610080 do 7E2 (wymusza ciągłą pracę silnika ICE).\nUWAGA: auto MUSI być w IG-ON (2× POWER bez hamulca), NIE w READY!\nPo potwierdzeniu 70 61 naciśnij Hamulec + POWER.",
+                        "MAINT_MODE"
+                    );
+                }
+            }
+        ));
 
-        tvBodyStatus = new TextView(this);
-        tvBodyStatus.setTextSize(12f);
-        tvBodyStatus.setTextColor(Color.parseColor("#80CBC4"));
-        tvBodyStatus.setPadding(0, Math.round(8 * dp), 0, Math.round(2 * dp));
-        bodyCard.addView(tvBodyStatus);
-        root.addView(bodyCard);
+        tvDriveStatus = makeInlineStatusView(dp);
+        root.addView(tvDriveStatus);
 
-        bindBodySwitch(swPwUpRemote, "13", 0, "20", "Domykanie szyb z pilota");
-        bindBodySwitch(swPwDownRemote, "13", 0, "10", "Otwieranie szyb z pilota");
-        bindBodySwitch(swPwUpKey, "13", 0, "80", "Domykanie szyb z kluczyka");
-        bindBodySwitch(swPwDownKey, "13", 0, "40", "Otwieranie szyb z kluczyka");
-        bindBodySwitch(swAutoLockSpd, "11", 1, "80", "Auto-ryglowanie od prędkości");
-        bindBodySwitch(swAutoLockShift, "11", 1, "40", "Auto-ryglowanie przy wyjściu z P");
-        bindBodySwitch(swAutoUnlockShift, "11", 1, "20", "Auto-odryglowanie przy P");
-        bindBodySwitch(swHazardAns, "14", 0, "08", "Awaryjne przy zamykaniu z pilota");
-        bindBodySwitch(swWirelessBuzz, "14", 0, "04", "Pikanie przy zamykaniu z pilota");
-        bindBodySwitch(swWirelessAutoLock, "14", 1, "04", "Auto-ponowne zamknięcie z pilota");
+        // ===== 4. RADIO SPLIT-SCREEN (SZEROKOŚĆ I HYBRID ASSISTANT) =====
+        root.addView(makeSectionHeader("RADIO SPLIT-SCREEN (SZEROKOŚĆ I STARY HA)", "#40C4FF", dp));
 
-        // Multi-choice tiles (Lane change flashes on 7C0 21AF / fallback 750/40 2119, and Interior light time 2112)
+        LinearLayout widthCard = makeDarkCard("#132030", "#29B6F6", dp);
+        widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
+        TextView wTitle = new TextView(this);
+        wTitle.setText("Szerokość panelu Auris HUD (px · kliknij, aby zapisać):");
+        wTitle.setTextSize(12.5f);
+        wTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        wTitle.setTextColor(Color.WHITE);
+        wTitle.setPadding(0, 0, 0, Math.round(8 * dp));
+        widthCard.addView(wTitle);
+
+        int[][] widthRows = {
+            {250, 270, 275, 280, 285},
+            {290, 295, 300, 340}
+        };
+        for (int r = 0; r < widthRows.length; r++) {
+            LinearLayout wRow = new LinearLayout(this);
+            wRow.setOrientation(LinearLayout.HORIZONTAL);
+            if (r > 0) {
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.topMargin = Math.round(6 * dp);
+                wRow.setLayoutParams(rlp);
+            }
+            for (int idx = 0; idx < widthRows[r].length; idx++) {
+                final int px = widthRows[r][idx];
+                TextView chip = new TextView(this);
+                chip.setText(String.valueOf(px));
+                chip.setTextSize(13f);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setTextColor(Color.WHITE);
+                chip.setGravity(Gravity.CENTER);
+                chip.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
+                GradientDrawable gd = new GradientDrawable();
+                gd.setColor(Color.parseColor("#1D3550"));
+                gd.setCornerRadius(7 * dp);
+                gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#40C4FF"));
+                chip.setBackground(gd);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (idx > 0) clp.leftMargin = Math.round(5 * dp);
+                chip.setLayoutParams(clp);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        applyRadioSplitWidth(px);
+                    }
+                });
+                wRow.addView(chip);
+            }
+            widthCard.addView(wRow);
+        }
+        root.addView(widthCard);
+
+        root.addView(makeActionTile(
+            "↩  Uruchom stary Auto + HA (Hybrid Assistant)",
+            "Zwalnia ELM i uruchamia starego Hybrid Assistanta w split-screenie",
+            "#1B2430", "#78909C", "#CFD8DC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    switchToOldHybridAssistant();
+                }
+            }
+        ));
+
+        // ===== 5. DIAGNOSTYKA I LOGGER CSV =====
+        root.addView(makeSectionHeader("DIAGNOSTYKA I LOGGER CSV", "#00E676", dp));
+
+        LinearLayout diagCard = makeDarkCard("#12232B", "#264653", dp);
+        diagCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        btnCsvLog = makePillToggle("Zapis logu CSV", "Zapamiętuje stan po restarcie aplikacji", dp, diagCard,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onLogButtonClick();
+                    syncOptionsUi();
+                }
+            });
+        root.addView(diagCard);
+
+        root.addView(makeActionTile(
+            "🔋  Test baterii HV (14 bloków)",
+            "Napięcia wszystkich bloków, rozjazd ΔV i rezystancja mΩ",
+            "#11281E", "#00E676", "#B9F6CA", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    openBatteryDialog();
+                }
+            }
+        ));
+
+        root.addView(makeActionTile(
+            "🔍  Sonda odczytu ECU 750 + klima 7C4",
+            "Bezpieczny skan tylko do odczytu → Pobrane/AurisHUD",
+            "#142334", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    sendCustomCmd("BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
+                }
+            }
+        ));
+
+        // ===== 6. USTAWIENIA RZADKIE (TECHSTREAM · 7C0 i 750/40) — NA SAMYM DOLE =====
+        root.addView(makeSectionHeader("RZADKIE: KOMFORT I KIERUNKOWSKAZY (ECU 7C0)", "#4FC3F7", dp));
+
         LinearLayout laneTile = makeActionTile(
             "↔  Kierunkowskaz autostradowy (7C0 / 750)",
             "Odczytywanie...",
@@ -340,156 +430,71 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         tvLightTimeVal = (TextView) lightTile.getChildAt(1);
         root.addView(lightTile);
 
-        // ===== SECTION 3: NAPĘD I ESP (ECU 7E2) =====
-        root.addView(makeSectionHeader("NAPĘD I ESP (ECU 7E2 · DR. PRIUS)", "#FFAB40", dp));
+        LinearLayout comfortCard = makeDarkCard("#152233", "#2A3F59", dp);
+        comfortCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
 
-        root.addView(makeActionTile(
-            "⚠  Wyłącz ESP / kontrolę trakcji",
-            "TRC OFF do ponownego uruchomienia auta",
-            "#2A1F14", "#FF9100", "#FFCC80", dp,
+        tvComfortStatus = makeInlineStatusView(dp);
+        comfortCard.addView(tvComfortStatus);
+        comfortCard.addView(makeDivider(dp));
+
+        btnRevSingle = makePillToggle("Wsteczny (R): tylko 1 pik", "WŁ = 1 krótki pik · WYŁ = ciągły pisk", dp, comfortCard,
             new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    confirmAndSendCustom(
-                        "Wyłączyć ESP / kontrolę trakcji?",
-                        "Wysyła 30610040 do 7E2 (identycznie jak Dr. Prius).\nKontrola trakcji zostanie wyłączona do ponownego uruchomienia auta.",
-                        "TRACTION_OFF",
-                        "ESP / Kontrola trakcji (7E2)"
-                    );
-                }
-            }
-        ));
-
-        root.addView(makeActionTile(
-            "🔧  Tryb serwisowy (Maintenance Mode)",
-            "Stała praca silnika ICE · włącz w IG-ON (nie READY)",
-            "#241C14", "#FB8C00", "#FFE0B2", dp,
-            new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    confirmAndSendCustom(
-                        "Włączyć tryb serwisowy?",
-                        "Wysyła 30610080 do 7E2 (jak Dr. Prius). Wymusza ciągłą pracę silnika ICE.\nUWAGA: auto musi być w IG-ON (NIE w READY)!",
-                        "MAINT_MODE",
-                        "Tryb serwisowy (7E2)"
-                    );
-                }
-            }
-        ));
-
-        // ===== SECTION 4: RADIO SPLIT-SCREEN (K2401) =====
-        root.addView(makeSectionHeader("RADIO SPLIT-SCREEN (SZEROKOŚĆ I HYBRID ASSISTANT)", "#40C4FF", dp));
-
-        LinearLayout widthCard = makeDarkCard("#132030", "#29B6F6", dp);
-        widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
-        TextView wTitle = new TextView(this);
-        wTitle.setText("Szerokość panelu Auris HUD (kliknij, aby ustawić i zapisać):");
-        wTitle.setTextSize(12.5f);
-        wTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        wTitle.setTextColor(Color.WHITE);
-        wTitle.setPadding(0, 0, 0, Math.round(8 * dp));
-        widthCard.addView(wTitle);
-
-        LinearLayout wRow = new LinearLayout(this);
-        wRow.setOrientation(LinearLayout.HORIZONTAL);
-        final int[] widths = {220, 250, 270, 300, 340};
-        for (int idx = 0; idx < widths.length; idx++) {
-            final int px = widths[idx];
-            TextView chip = new TextView(this);
-            chip.setText(String.valueOf(px));
-            chip.setTextSize(13.5f);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setTextColor(Color.WHITE);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(Color.parseColor("#1D3550"));
-            gd.setCornerRadius(7 * dp);
-            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#40C4FF"));
-            chip.setBackground(gd);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (idx > 0) clp.leftMargin = Math.round(5 * dp);
-            chip.setLayoutParams(clp);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    applyRadioSplitWidth(px);
+                    if (!ObdService.DATA.connected) {
+                        Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    boolean nextOn = (ObdService.DATA.revSingleBeep != 1);
+                    sendComfortCmdSilent(nextOn ? "REV_SINGLE" : "REV_CONT");
                 }
             });
-            wRow.addView(chip);
-        }
-        widthCard.addView(wRow);
-        root.addView(widthCard);
-
-        root.addView(makeActionTile(
-            "↩  Uruchom stary Auto + HA (Hybrid Assistant)",
-            "Przełącza lewy panel split-screena na starego Hybrid Assistanta",
-            "#1B2430", "#78909C", "#CFD8DC", dp,
+        comfortCard.addView(makeDivider(dp));
+        btnSeatBelt = makePillToggle("Piszczenie pasów", "WŁ = fabryczne · WYŁ = wyciszone", dp, comfortCard,
             new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    switchToOldHybridAssistant();
+                    if (!ObdService.DATA.connected) {
+                        Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    boolean nextOn = (ObdService.DATA.seatBeltBeep != 1);
+                    sendComfortCmdSilent(nextOn ? "BELT_ON" : "BELT_OFF");
                 }
-            }
-        ));
+            });
+        root.addView(comfortCard);
 
-        // ===== SECTION 5: DIAGNOSTYKA I POŁĄCZENIE =====
-        root.addView(makeSectionHeader("DIAGNOSTYKA I POŁĄCZENIE", "#4FC3F7", dp));
+        // ===== 7. NADWOZIE I SZYBY (ECU 750/40 · TECHSTREAM) =====
+        root.addView(makeSectionHeader("RZADKIE: SZYBY Z PILOTA I NADWOZIE (ECU 750/40)", "#00E676", dp));
 
-        root.addView(makeActionTile(
-            "🔋  Test baterii HV (14 bloków)",
-            "Napięcia wszystkich bloków, rozjazd ΔV i rezystancja mΩ",
-            "#11281E", "#00E676", "#B9F6CA", dp,
-            new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    openBatteryDialog();
-                }
-            }
-        ));
+        LinearLayout bodyCard = makeDarkCard("#12232B", "#264653", dp);
+        bodyCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
 
-        root.addView(makeActionTile(
-            "🔍  Sonda odczytu ECU 750 + klima 7C4",
-            "Bezpieczny skan tylko do odczytu → Pobrane/AurisHUD",
-            "#142334", "#40C4FF", "#B3E5FC", dp,
-            new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    sendCustomCmd("BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
-                }
-            }
-        ));
+        // Inline status at the TOP of the card so the result is visible immediately!
+        tvBodyStatus = makeInlineStatusView(dp);
+        bodyCard.addView(tvBodyStatus);
+        bodyCard.addView(makeDivider(dp));
 
-        root.addView(makeActionTile(
-            "🔌  Adapter OBD-II (Bluetooth)",
-            "Wybierz sparowany adapter lub ponów połączenie",
-            "#162232", "#455A64", "#CFD8DC", dp,
-            new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    onBtButtonClick();
-                }
-            }
-        ));
-
-        root.addView(makeActionTile(
-            "⏻  Zamknij aplikację i zwolnij ELM",
-            "Zamyka połączenie Bluetooth i zatrzymuje usługę w tle",
-            "#3B1216", "#FF5252", "#FFCDD2", dp,
-            new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (optionsDialog != null) optionsDialog.dismiss();
-                    exitAndReleaseElm();
-                }
-            }
-        ));
+        btnPwUpRemote = makeBodyPillToggle("Domykanie szyb z pilota", "Przytrzymaj ZAMKNIJ (2113 bit 2)", "13", 0, "20", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnPwDownRemote = makeBodyPillToggle("Otwieranie szyb z pilota", "Przytrzymaj OTWÓRZ (2113 bit 3)", "13", 0, "10", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnPwUpKey = makeBodyPillToggle("Domykanie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 0)", "13", 0, "80", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnPwDownKey = makeBodyPillToggle("Otwieranie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 1)", "13", 0, "40", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnHazardAns = makeBodyPillToggle("Awaryjne przy zamykaniu z pilota", "Mrugnięcie kierunkami (2114 B0 bit 4)", "14", 0, "08", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnWirelessBuzz = makeBodyPillToggle("Pikanie przy zamykaniu z pilota", "Sygnał dźwiękowy zamka (2114 B0 bit 5)", "14", 0, "04", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnWirelessAutoLock = makeBodyPillToggle("Auto-ponowne zamknięcie z pilota", "Zamyka po 30-60s bez otwarcia drzwi (2114)", "14", 1, "04", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnAutoLockSpd = makeBodyPillToggle("Auto-ryglowanie od prędkości", "Ryglowanie po ruszeniu (2111 B1 bit 0)", "11", 1, "80", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnAutoLockShift = makeBodyPillToggle("Auto-ryglowanie przy wyjściu z P", "Ryglowanie po wrzuceniu D/R (2111 B1 bit 1)", "11", 1, "40", dp, bodyCard);
+        bodyCard.addView(makeDivider(dp));
+        btnAutoUnlockShift = makeBodyPillToggle("Auto-odryglowanie przy P", "Odryglowanie po wrzuceniu P (2111 B1 bit 2)", "11", 1, "20", dp, bodyCard);
+        root.addView(bodyCard);
 
         if (ObdService.DATA.connected && !ObdService.DATA.customBusy) {
             sendComfortCmdSilent("READ_COMFORT");
@@ -540,11 +545,21 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         return v;
     }
 
-    private Switch makeDarkSwitch(String title, String subtitle, float dp, LinearLayout parent) {
+    private TextView makeInlineStatusView(float dp) {
+        TextView tv = new TextView(this);
+        tv.setTextSize(12f);
+        tv.setTextColor(Color.parseColor("#80CBC4"));
+        tv.setPadding(Math.round(4 * dp), Math.round(4 * dp), Math.round(4 * dp), Math.round(6 * dp));
+        return tv;
+    }
+
+    private TextView makePillToggle(String title, String subtitle, float dp, LinearLayout parent, View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Math.round(4 * dp), 0, Math.round(4 * dp));
+        row.setClickable(true);
+        row.setOnClickListener(listener);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -554,24 +569,89 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
         TextView t1 = new TextView(this);
         t1.setText(title);
-        t1.setTextSize(15f);
+        t1.setTextSize(14.5f);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
         t1.setTextColor(Color.WHITE);
         texts.addView(t1);
 
         TextView t2 = new TextView(this);
         t2.setText(subtitle);
-        t2.setTextSize(11.5f);
+        t2.setTextSize(11.2f);
         t2.setTextColor(Color.parseColor("#90A4AE"));
         texts.addView(t2);
 
-        Switch sw = new Switch(this);
-        sw.setShowText(false);
-        sw.setTextColor(Color.WHITE);
+        TextView pill = new TextView(this);
+        pill.setText("...");
+        pill.setTextSize(12.5f);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinWidth(Math.round(58 * dp));
+        pill.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        pill.setOnClickListener(listener);
+
         row.addView(texts);
-        row.addView(sw);
+        row.addView(pill);
         parent.addView(row);
-        return sw;
+        return pill;
+    }
+
+    private TextView makeBodyPillToggle(final String title, String subtitle, final String pidHex, final int byteIdx, final String maskHex, float dp, LinearLayout parent) {
+        return makePillToggle(title, subtitle, dp, parent, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!ObdService.DATA.connected) {
+                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int curState = getBodyStateByKey(pidHex, byteIdx, maskHex);
+                if (curState == -2) {
+                    ObdService.DATA.bodyStatus = "✗ " + title + ": nieobsługiwane przez to ECU (750/40)";
+                    syncOptionsUi();
+                    return;
+                }
+                boolean nextOn = (curState != 1);
+                String valHex = nextOn ? maskHex : "00";
+                ObdService.DATA.bodyStatus = "Zapisywanie: " + title + " → " + (nextOn ? "WŁ" : "WYŁ") + "...";
+                syncOptionsUi();
+                sendComfortCmdSilent("BODY_SET:" + pidHex + ":" + byteIdx + ":" + maskHex + ":" + valHex + ":" + title);
+            }
+        });
+    }
+
+    private int getBodyStateByKey(String pidHex, int byteIdx, String maskHex) {
+        ObdData d = ObdService.DATA;
+        if ("13".equals(pidHex) && "20".equals(maskHex)) return d.bodyPwUpRemote;
+        if ("13".equals(pidHex) && "10".equals(maskHex)) return d.bodyPwDownRemote;
+        if ("13".equals(pidHex) && "80".equals(maskHex)) return d.bodyPwUpKey;
+        if ("13".equals(pidHex) && "40".equals(maskHex)) return d.bodyPwDownKey;
+        if ("11".equals(pidHex) && "80".equals(maskHex)) return d.bodyAutoLockSpd;
+        if ("11".equals(pidHex) && "40".equals(maskHex)) return d.bodyAutoLockShift;
+        if ("11".equals(pidHex) && "20".equals(maskHex)) return d.bodyAutoUnlockShift;
+        if ("14".equals(pidHex) && byteIdx == 0 && "08".equals(maskHex)) return d.bodyHazardAns;
+        if ("14".equals(pidHex) && byteIdx == 0 && "04".equals(maskHex)) return d.bodyWirelessBuzz;
+        if ("14".equals(pidHex) && byteIdx == 1 && "04".equals(maskHex)) return d.bodyWirelessAutoLock;
+        return -1;
+    }
+
+    private void confirmAndSendInline(String title, String message, final String code) {
+        if (!ObdService.DATA.connected) {
+            ObdService.DATA.driveStatus = "✗ Brak połączenia z OBD-II (włącz zapłon IG-ON).";
+            syncOptionsUi();
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Wykonaj", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    ObdService.DATA.driveStatus = "Wysyłanie polecenia do 7E2...";
+                    syncOptionsUi();
+                    sendComfortCmdSilent(code);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .show();
     }
 
     private LinearLayout makeActionTile(String title, String subtitle, String bgHex, String strokeHex, String subHex, float dp, View.OnClickListener listener) {
@@ -600,46 +680,55 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     private void syncOptionsUi() {
         ObdData d = ObdService.DATA;
-        suppressSwitchEvents = true;
-        if (swRevSingle != null) {
-            if (d.revSingleBeep >= 0) {
-                swRevSingle.setChecked(d.revSingleBeep == 1);
+        stylePill(btnCsvLog, d.loggingEnabled ? 1 : 0, false);
+        stylePill(btnRevSingle, d.revSingleBeep, d.customBusy || !d.connected);
+        stylePill(btnSeatBelt, d.seatBeltBeep, d.customBusy || !d.connected);
+        stylePill(btnPwUpRemote, d.bodyPwUpRemote, d.customBusy || !d.connected);
+        stylePill(btnPwDownRemote, d.bodyPwDownRemote, d.customBusy || !d.connected);
+        stylePill(btnPwUpKey, d.bodyPwUpKey, d.customBusy || !d.connected);
+        stylePill(btnPwDownKey, d.bodyPwDownKey, d.customBusy || !d.connected);
+        stylePill(btnAutoLockSpd, d.bodyAutoLockSpd, d.customBusy || !d.connected);
+        stylePill(btnAutoLockShift, d.bodyAutoLockShift, d.customBusy || !d.connected);
+        stylePill(btnAutoUnlockShift, d.bodyAutoUnlockShift, d.customBusy || !d.connected);
+        stylePill(btnHazardAns, d.bodyHazardAns, d.customBusy || !d.connected);
+        stylePill(btnWirelessBuzz, d.bodyWirelessBuzz, d.customBusy || !d.connected);
+        stylePill(btnWirelessAutoLock, d.bodyWirelessAutoLock, d.customBusy || !d.connected);
+
+        if (tvDriveStatus != null) {
+            if (d.driveStatus.isEmpty()) {
+                tvDriveStatus.setText("Status 7E2: gotowe (dla ESP OFF i Maintenance auto musi być w IG-ON, nie READY).");
+                tvDriveStatus.setTextColor(Color.parseColor("#90A4AE"));
+            } else {
+                tvDriveStatus.setText(d.driveStatus);
+                tvDriveStatus.setTextColor(d.driveStatus.startsWith("✓")
+                    ? Color.parseColor("#00E676")
+                    : (d.driveStatus.startsWith("✗") ? Color.parseColor("#FF5252") : Color.parseColor("#FFCC80")));
             }
-            swRevSingle.setEnabled(!d.customBusy);
         }
-        if (swSeatBelt != null) {
-            if (d.seatBeltBeep >= 0) {
-                swSeatBelt.setChecked(d.seatBeltBeep == 1);
-            }
-            swSeatBelt.setEnabled(!d.customBusy);
-        }
-        syncBodySwitch(swPwUpRemote, d.bodyPwUpRemote, d.customBusy);
-        syncBodySwitch(swPwDownRemote, d.bodyPwDownRemote, d.customBusy);
-        syncBodySwitch(swPwUpKey, d.bodyPwUpKey, d.customBusy);
-        syncBodySwitch(swPwDownKey, d.bodyPwDownKey, d.customBusy);
-        syncBodySwitch(swAutoLockSpd, d.bodyAutoLockSpd, d.customBusy);
-        syncBodySwitch(swAutoLockShift, d.bodyAutoLockShift, d.customBusy);
-        syncBodySwitch(swAutoUnlockShift, d.bodyAutoUnlockShift, d.customBusy);
-        syncBodySwitch(swHazardAns, d.bodyHazardAns, d.customBusy);
-        syncBodySwitch(swWirelessBuzz, d.bodyWirelessBuzz, d.customBusy);
-        syncBodySwitch(swWirelessAutoLock, d.bodyWirelessAutoLock, d.customBusy);
-        suppressSwitchEvents = false;
         if (tvComfortStatus != null) {
             if (!d.connected) {
-                tvComfortStatus.setText("Połącz się z OBD-II (auto w READY), aby odczytać i zmieniać przełączniki.");
+                tvComfortStatus.setText("Połącz się z OBD-II, aby odczytać i zmieniać opcje 7C0.");
+                tvComfortStatus.setTextColor(Color.parseColor("#90A4AE"));
             } else if (!d.comfortStatus.isEmpty()) {
                 tvComfortStatus.setText(d.comfortStatus);
+                tvComfortStatus.setTextColor(d.comfortStatus.contains("✓") ? Color.parseColor("#00E676") : Color.parseColor("#80CBC4"));
             } else {
                 tvComfortStatus.setText("Gotowe (ECU 7C0).");
+                tvComfortStatus.setTextColor(Color.parseColor("#80CBC4"));
             }
         }
         if (tvBodyStatus != null) {
             if (!d.connected) {
-                tvBodyStatus.setText("Połącz się z OBD-II (auto w READY).");
+                tvBodyStatus.setText("Połącz się z OBD-II, aby odczytać i zmieniać opcje 750/40.");
+                tvBodyStatus.setTextColor(Color.parseColor("#90A4AE"));
             } else if (!d.bodyStatus.isEmpty()) {
                 tvBodyStatus.setText(d.bodyStatus);
+                tvBodyStatus.setTextColor(d.bodyStatus.startsWith("✓") || d.bodyStatus.contains("✓")
+                    ? Color.parseColor("#00E676")
+                    : (d.bodyStatus.startsWith("✗") ? Color.parseColor("#FF5252") : Color.parseColor("#80CBC4")));
             } else {
                 tvBodyStatus.setText("Gotowe (ECU 750/40).");
+                tvBodyStatus.setTextColor(Color.parseColor("#80CBC4"));
             }
         }
         if (tvLaneFlashVal != null) {
@@ -647,8 +736,10 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 tvLaneFlashVal.setText("7C0 21AF: " + meterLaneLabel(d.meterLaneFlashRaw) + " (kliknij, aby zmienić)");
             } else if (d.bodyLaneFlash >= 0) {
                 tvLaneFlashVal.setText("750/40 2119: " + laneFlashLabel(d.bodyLaneFlash) + " (kliknij, aby zmienić)");
+            } else if (d.bodyLane86Raw >= 0) {
+                tvLaneFlashVal.setText(String.format("750/40 2186: 0x%02X (kliknij, aby zmienić)", d.bodyLane86Raw));
             } else if (d.meterLaneFlashRaw == -2 && d.bodyLaneFlash == -2) {
-                tvLaneFlashVal.setText("Nieobsługiwane (7C0 21AF / 750 2119)");
+                tvLaneFlashVal.setText("Nieobsługiwane w 7C0 21AF / 750 2119");
             } else {
                 tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 mrugnięć");
             }
@@ -660,34 +751,37 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         }
     }
 
-    private void syncBodySwitch(Switch sw, int state, boolean busy) {
-        if (sw == null) return;
+    private void stylePill(TextView pill, int state, boolean busy) {
+        if (pill == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(14 * dp);
         if (state == -2) {
-            sw.setEnabled(false);
-            sw.setAlpha(0.38f);
+            gd.setColor(Color.parseColor("#182028"));
+            gd.setStroke(Math.max(1, Math.round(1 * dp)), Color.parseColor("#37474F"));
+            pill.setText("N/D");
+            pill.setTextColor(Color.parseColor("#607D8B"));
+            pill.setAlpha(0.55f);
+        } else if (state == 1) {
+            gd.setColor(Color.parseColor("#00C853"));
+            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#69F0AE"));
+            pill.setText("WŁ");
+            pill.setTextColor(Color.parseColor("#061A0E"));
+            pill.setAlpha(busy ? 0.6f : 1.0f);
+        } else if (state == 0) {
+            gd.setColor(Color.parseColor("#263238"));
+            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#607D8B"));
+            pill.setText("WYŁ");
+            pill.setTextColor(Color.parseColor("#ECEFF1"));
+            pill.setAlpha(busy ? 0.6f : 1.0f);
         } else {
-            sw.setAlpha(1.0f);
-            if (state >= 0) sw.setChecked(state == 1);
-            sw.setEnabled(!busy && ObdService.DATA.connected);
+            gd.setColor(Color.parseColor("#1B2836"));
+            gd.setStroke(Math.max(1, Math.round(1 * dp)), Color.parseColor("#455A64"));
+            pill.setText("...");
+            pill.setTextColor(Color.parseColor("#90A4AE"));
+            pill.setAlpha(0.75f);
         }
-    }
-
-    private void bindBodySwitch(final Switch sw, final String pidHex, final int byteIdx, final String maskHex, final String label) {
-        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
-                if (suppressSwitchEvents) return;
-                if (!ObdService.DATA.connected) {
-                    suppressSwitchEvents = true;
-                    btn.setChecked(!isChecked);
-                    suppressSwitchEvents = false;
-                    Toast.makeText(MainActivity.this, "Brak połączenia z OBD-II (auto w READY)", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                String valHex = isChecked ? maskHex : "00";
-                sendComfortCmdSilent("BODY_SET:" + pidHex + ":" + byteIdx + ":" + maskHex + ":" + valHex + ":" + label);
-            }
-        });
+        pill.setBackground(gd);
     }
 
     private void openLaneFlashPicker() {

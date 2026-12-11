@@ -84,6 +84,7 @@ public class ObdService extends Service {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         targetMac = sp.getString("mac", "");
         targetName = sp.getString("name", "");
+        DATA.loggingEnabled = sp.getBoolean("log_enabled", true);
         LogStorage.exportLegacyLogsToDownloads(this);
         startWorker();
     }
@@ -143,6 +144,9 @@ public class ObdService extends Service {
                 }
             } else if (ACTION_TOGGLE_LOG.equals(act)) {
                 DATA.loggingEnabled = !DATA.loggingEnabled;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("log_enabled", DATA.loggingEnabled)
+                    .apply();
                 if (!DATA.loggingEnabled) {
                     closeLogQuietly();
                 }
@@ -984,29 +988,45 @@ public class ObdService extends Service {
             }
             DATA.comfortStatus = out.toString();
         } else if ("TRACTION_OFF".equals(cmd)) {
-            // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610040
+            // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610040 (requires IG-ON, NOT READY!)
+            DATA.driveStatus = "Wysyłanie 30610040 do 7E2...";
             if (setEcu("7E2", "7EA")) {
                 String r = sendCmd("30610040", 1800);
-                String clean = r == null ? "timeout" : r.replace("\r", " ").trim();
-                boolean ok = clean.contains("7061") || clean.contains("70 61") || (!clean.contains("7F") && !clean.contains("NO DATA") && !clean.equals("timeout"));
-                out.append(ok
-                    ? "Kontrola trakcji / ESP: WYŁĄCZONA ✓\n(Uruchom ponownie auto, aby przywrócić ESP)\n\nOdpowiedź 7E2: " + clean
-                    : "Błąd wyłączania ESP (7E2 → 30610040).\nOdpowiedź: " + clean);
+                String clean = r == null ? "timeout" : r.replace("\r", " ").replace("\n", " ").replace(">", "").trim();
+                String compact = clean.replace(" ", "").toUpperCase(Locale.US);
+                boolean ok = compact.contains("7061");
+                if (ok) {
+                    out.append("✓ ESP / TRC OFF (7E2: 70 61) — teraz naciśnij HAMULEC + POWER (READY). Kontrolka VSC/TRC zaświeci się po starcie.");
+                } else if (compact.contains("7F3022")) {
+                    out.append("✗ ECU 7E2 odrzuciło (7F 30 22: złe warunki). Auto MUSI być w IG-ON (2× POWER bez hamulca), NIE w READY!");
+                } else if (compact.contains("7F3011") || compact.contains("7F3012") || compact.contains("7F3031")) {
+                    out.append("✗ ECU 7E2 nie obsługuje 30610040 (" + clean + ").");
+                } else {
+                    out.append("✗ Brak potwierdzenia 7061 z 7E2 (odp: " + (clean.isEmpty() ? "pusta" : clean) + "). Upewnij się, że auto jest w IG-ON (nie READY).");
+                }
             } else {
-                out.append("Błąd ustawienia nagłówka 7E2.");
+                out.append("✗ Błąd ustawienia nagłówka 7E2.");
             }
+            DATA.driveStatus = out.toString();
         } else if ("MAINT_MODE".equals(cmd)) {
             // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610080 (must be IG-ON, NOT READY)
+            DATA.driveStatus = "Wysyłanie 30610080 do 7E2...";
             if (setEcu("7E2", "7EA")) {
                 String r = sendCmd("30610080", 1800);
-                String clean = r == null ? "timeout" : r.replace("\r", " ").trim();
-                boolean ok = clean.contains("7061") || clean.contains("70 61") || (!clean.contains("7F") && !clean.contains("NO DATA") && !clean.equals("timeout"));
-                out.append(ok
-                    ? "Tryb serwisowy (Maintenance Mode): AKTYWNY ✓\nTeraz uruchom auto w READY (silnik będzie stale pracował).\n\nOdpowiedź 7E2: " + clean
-                    : "Błąd trybu serwisowego (auto musi być w IG-ON, NIE w READY!).\nOdpowiedź 7E2: " + clean);
+                String clean = r == null ? "timeout" : r.replace("\r", " ").replace("\n", " ").replace(">", "").trim();
+                String compact = clean.replace(" ", "").toUpperCase(Locale.US);
+                boolean ok = compact.contains("7061");
+                if (ok) {
+                    out.append("✓ Tryb serwisowy AKTYWNY (7E2: 70 61) — teraz naciśnij HAMULEC + POWER (READY), silnik ICE będzie pracował stale.");
+                } else if (compact.contains("7F3022")) {
+                    out.append("✗ ECU 7E2 odrzuciło (7F 30 22: złe warunki). Auto MUSI być w IG-ON (2× POWER bez hamulca), NIE w READY!");
+                } else {
+                    out.append("✗ Brak potwierdzenia 7061 z 7E2 (odp: " + (clean.isEmpty() ? "pusta" : clean) + "). Auto musi być w IG-ON (nie READY)!");
+                }
             } else {
-                out.append("Błąd ustawienia nagłówka 7E2.");
+                out.append("✗ Błąd ustawienia nagłówka 7E2.");
             }
+            DATA.driveStatus = out.toString();
         } else if ("BODY_PROBE".equals(cmd) || "AC_PROBE".equals(cmd)) {
             // Safe READ-ONLY probe of A/C ECU (7C4) + Main Body ECU (750 sub-address 40) + Cluster (7C0)
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
@@ -1101,6 +1121,7 @@ public class ObdService extends Service {
             okCnt += parseBody750Pid(0x11, read750Raw(0x11)) ? 1 : 0;
             okCnt += parseBody750Pid(0x14, read750Raw(0x14)) ? 1 : 0;
             okCnt += parseBody750Pid(0x19, read750Raw(0x19)) ? 1 : 0;
+            okCnt += parseBody750Pid(0x86, read750Raw(0x86)) ? 1 : 0;
             okCnt += parseBody750Pid(0x12, read750Raw(0x12)) ? 1 : 0;
             okCnt += parseBody750Pid(0x5F, read750Raw(0x5F)) ? 1 : 0;
             DATA.bodyStatus = okCnt > 0
@@ -1142,16 +1163,26 @@ public class ObdService extends Service {
             while (frame.length() < 16) frame.append("00");
 
             String rw = sendCmd(frame.toString(), 1500);
-            try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+            String rwClean = rw == null ? "timeout" : rw.replace("\r", " ").replace("\n", " ").replace(">", "").trim();
+            String rwCompact = rwClean.replace(" ", "").toUpperCase(Locale.US);
+            try { Thread.sleep(180); } catch (InterruptedException ignored) {}
             int[] after = read750Raw(pid);
             if (after != null && byteIdx < after.length) {
                 parseBody750Pid(pid, after);
                 boolean matched = ((after[byteIdx] & mask) == (shiftedVal & mask));
-                return matched
-                    ? (label + ": zapisano ✓")
-                    : (label + ": ECU odrzuciło zmianę (odp: " + (rw == null ? "timeout" : rw.replace("\r", " ").trim()) + ")");
+                if (matched) {
+                    return "✓ " + label + ": zapisano";
+                }
+                if (rwCompact.contains("7F3B22")) {
+                    return "✗ " + label + ": ECU odrzuciło (7F 3B 22 — zamknij drzwi lub włącz IG-ON)";
+                } else if (rwCompact.contains("7F3B11") || rwCompact.contains("7F3B12") || rwCompact.contains("7F3B31")) {
+                    return "✗ " + label + ": funkcja nieobsługiwana w tym ECU (" + rwClean + ")";
+                } else if (rwCompact.contains("7F3B33")) {
+                    return "✗ " + label + ": wymaga dostępu bezpieczeństwa (7F 3B 33)";
+                }
+                return "✗ " + label + ": ECU odrzuciło (odp: " + rwClean + ")";
             }
-            return label + ": wysłano " + frame.toString() + " (brak potwierdzenia odczytu)";
+            return label + ": wysłano " + frame.toString() + " (odp: " + rwClean + ")";
         } catch (Exception e) {
             return label + ": błąd (" + e.getMessage() + ")";
         } finally {
@@ -1168,23 +1199,60 @@ public class ObdService extends Service {
         String[] lines = raw.replace("\r", "\n").replace(">", "").split("\n");
         for (String line : lines) {
             String s = line.trim().replace(" ", "").toUpperCase(Locale.US);
-            // Expect: 758 40 <pci> 61 <pid> <data...>
+            // Expect: 758 40 <pci> ...
             if (!s.startsWith("75840") || s.length() < 12) continue;
             int pci = hexByte2(s, 5);
-            if (pci < 0 || (pci & 0xF0) != 0) continue; // single frame only
-            int len = pci & 0x0F;
-            if (len < 3) continue;
-            int sid = hexByte2(s, 7);
-            int rpid = hexByte2(s, 9);
-            if (sid == 0x61 && rpid == pid) {
-                int dataLen = len - 2;
-                int[] data = new int[dataLen];
-                for (int i = 0; i < dataLen; i++) {
-                    int b = hexByte2(s, 11 + i * 2);
-                    if (b < 0) return null;
-                    data[i] = b;
+            if (pci < 0) continue;
+            int frameType = (pci >> 4) & 0x0F;
+            if (frameType == 0) {
+                // Single Frame: 758 40 <0L> 61 <pid> <data...>
+                int len = pci & 0x0F;
+                if (len < 3) continue;
+                int sid = hexByte2(s, 7);
+                int rpid = hexByte2(s, 9);
+                if (sid == 0x61 && rpid == pid) {
+                    int dataLen = len - 2;
+                    int[] data = new int[dataLen];
+                    for (int i = 0; i < dataLen; i++) {
+                        int b = hexByte2(s, 11 + i * 2);
+                        if (b < 0) return null;
+                        data[i] = b;
+                    }
+                    return data;
                 }
-                return data;
+            } else if (frameType == 1 && s.length() >= 14) {
+                // Multi-Frame First Frame: 758 40 <1H> <LL> 61 <pid> <d0..d2>
+                int totalLen = ((pci & 0x0F) << 8) | hexByte2(s, 7);
+                int sid = hexByte2(s, 9);
+                int rpid = hexByte2(s, 11);
+                if (sid == 0x61 && rpid == pid && totalLen >= 3 && totalLen <= 32) {
+                    int dataLen = totalLen - 2;
+                    int[] data = new int[dataLen];
+                    int pos = 0;
+                    for (int off = 13; off + 2 <= s.length() && pos < dataLen; off += 2) {
+                        int b = hexByte2(s, off);
+                        if (b < 0) break;
+                        data[pos++] = b;
+                    }
+                    // Send ISO-TP Flow Control (extended addr 40, CTS 30, BS 00, STmin 00)
+                    String cfRaw = sendCmd("4030000000000000", 1100);
+                    if (cfRaw != null) {
+                        String[] cfLines = cfRaw.replace("\r", "\n").replace(">", "").split("\n");
+                        for (String cfl : cfLines) {
+                            String cs = cfl.trim().replace(" ", "").toUpperCase(Locale.US);
+                            if (!cs.startsWith("75840") || cs.length() < 9) continue;
+                            int cpci = hexByte2(cs, 5);
+                            if (((cpci >> 4) & 0x0F) == 2) {
+                                for (int off = 7; off + 2 <= cs.length() && pos < dataLen; off += 2) {
+                                    int b = hexByte2(cs, off);
+                                    if (b < 0) break;
+                                    data[pos++] = b;
+                                }
+                            }
+                        }
+                    }
+                    return pos >= dataLen ? data : null;
+                }
             }
         }
         return null;
@@ -1234,6 +1302,13 @@ public class ObdService extends Service {
                 return false;
             }
             DATA.bodyLaneFlash = (d[2] >> 4) & 0x0F;
+            return true;
+        } else if (pid == 0x86) {
+            if (d == null || d.length < 1) {
+                DATA.bodyLane86Raw = -2;
+                return false;
+            }
+            DATA.bodyLane86Raw = d[0] & 0xFF;
             return true;
         } else if (pid == 0x12) {
             if (d == null || d.length < 1) {
