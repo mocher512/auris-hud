@@ -254,12 +254,46 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         });
 
+        TextView hdrDrive = new TextView(this);
+        hdrDrive.setText("NAPĘD / ESP (ECU 7E2 · DR. PRIUS)");
+        hdrDrive.setTextSize(12f);
+        hdrDrive.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrDrive.setTextColor(Color.parseColor("#FFAB40"));
+        hdrDrive.setPadding(0, Math.round(6 * dp), 0, Math.round(6 * dp));
+        root.addView(hdrDrive);
+
+        root.addView(makeOptionBtn("⚠ Wyłącz ESP / kontrolę trakcji (TRC OFF)", dp, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (optionsDialog != null) optionsDialog.dismiss();
+                confirmAndSendCustom(
+                    "Wyłączyć ESP / kontrolę trakcji?",
+                    "Wysyła 30610040 do 7E2 (identycznie jak Dr. Prius).\nKontrola trakcji zostanie wyłączona do ponownego uruchomienia auta.",
+                    "TRACTION_OFF",
+                    "ESP / Kontrola trakcji (7E2)"
+                );
+            }
+        }));
+
+        root.addView(makeOptionBtn("🔧 Tryb serwisowy (Maintenance Mode)", dp, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (optionsDialog != null) optionsDialog.dismiss();
+                confirmAndSendCustom(
+                    "Włączyć tryb serwisowy?",
+                    "Wysyła 30610080 do 7E2 (jak Dr. Prius). Wymusza ciągłą pracę silnika ICE.\nUWAGA: auto musi być w IG-ON (NIE w READY)!",
+                    "MAINT_MODE",
+                    "Tryb serwisowy (7E2)"
+                );
+            }
+        }));
+
         TextView hdrTools = new TextView(this);
-        hdrTools.setText("DIAGNOSTYKA I NARZĘDZIA");
+        hdrTools.setText("DIAGNOSTYKA I SONDY");
         hdrTools.setTextSize(12f);
         hdrTools.setTypeface(Typeface.DEFAULT_BOLD);
         hdrTools.setTextColor(Color.parseColor("#64B5F6"));
-        hdrTools.setPadding(0, Math.round(6 * dp), 0, Math.round(6 * dp));
+        hdrTools.setPadding(0, Math.round(8 * dp), 0, Math.round(6 * dp));
         root.addView(hdrTools);
 
         root.addView(makeOptionBtn("🔋 Test baterii HV (14 bloków, ΔV, mΩ)", dp, new View.OnClickListener() {
@@ -270,11 +304,11 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         }));
 
-        root.addView(makeOptionBtn("❄ Test odczytu klimy A/C (7C4)", dp, new View.OnClickListener() {
+        root.addView(makeOptionBtn("🔍 Sonda odczytu 750 + klima 7C4 (CSV)", dp, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (optionsDialog != null) optionsDialog.dismiss();
-                sendCustomCmd("AC_PROBE", "Sonda klimatyzacji (7C4)");
+                sendCustomCmd("BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
             }
         }));
 
@@ -387,6 +421,24 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             sb.append("\nNorma ΔV: ≤0.20 V (idealna), ≤0.35 V (ok).");
         }
         return sb.toString();
+    }
+
+    private void confirmAndSendCustom(String title, String message, final String code, final String resultTitle) {
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Wykonaj", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    sendCustomCmd(code, resultTitle);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .show();
     }
 
     private void sendCustomCmd(String code, String title) {

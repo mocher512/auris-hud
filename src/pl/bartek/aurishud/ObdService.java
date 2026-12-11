@@ -876,17 +876,103 @@ public class ObdService extends Service {
                 out.append("Błąd ustawienia nagłówka 7C0.");
             }
             DATA.comfortStatus = out.toString();
-        } else if ("AC_PROBE".equals(cmd)) {
-            if (setEcu("7C4", "7CC")) {
-                String r21 = sendCmd("2121", 1500);
-                String r22 = sendCmd("2122", 1500);
-                String r23 = sendCmd("2123", 1500);
-                out.append("Sonda A/C (7C4 → 7CC):\n");
-                out.append("2121: ").append(r21 == null ? "brak" : r21.replace("\r", " ").trim()).append("\n");
-                out.append("2122: ").append(r22 == null ? "brak" : r22.replace("\r", " ").trim()).append("\n");
-                out.append("2123: ").append(r23 == null ? "brak" : r23.replace("\r", " ").trim());
+        } else if ("TRACTION_OFF".equals(cmd)) {
+            // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610040
+            if (setEcu("7E2", "7EA")) {
+                String r = sendCmd("30610040", 1800);
+                String clean = r == null ? "timeout" : r.replace("\r", " ").trim();
+                boolean ok = clean.contains("7061") || clean.contains("70 61") || (!clean.contains("7F") && !clean.contains("NO DATA") && !clean.equals("timeout"));
+                out.append(ok
+                    ? "Kontrola trakcji / ESP: WYŁĄCZONA ✓\n(Uruchom ponownie auto, aby przywrócić ESP)\n\nOdpowiedź 7E2: " + clean
+                    : "Błąd wyłączania ESP (7E2 → 30610040).\nOdpowiedź: " + clean);
             } else {
-                out.append("Błąd ustawienia nagłówka 7C4.");
+                out.append("Błąd ustawienia nagłówka 7E2.");
+            }
+        } else if ("MAINT_MODE".equals(cmd)) {
+            // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610080 (must be IG-ON, NOT READY)
+            if (setEcu("7E2", "7EA")) {
+                String r = sendCmd("30610080", 1800);
+                String clean = r == null ? "timeout" : r.replace("\r", " ").trim();
+                boolean ok = clean.contains("7061") || clean.contains("70 61") || (!clean.contains("7F") && !clean.contains("NO DATA") && !clean.equals("timeout"));
+                out.append(ok
+                    ? "Tryb serwisowy (Maintenance Mode): AKTYWNY ✓\nTeraz uruchom auto w READY (silnik będzie stale pracował).\n\nOdpowiedź 7E2: " + clean
+                    : "Błąd trybu serwisowego (auto musi być w IG-ON, NIE w READY!).\nOdpowiedź 7E2: " + clean);
+            } else {
+                out.append("Błąd ustawienia nagłówka 7E2.");
+            }
+        } else if ("BODY_PROBE".equals(cmd) || "AC_PROBE".equals(cmd)) {
+            // Safe READ-ONLY probe of A/C ECU (7C4) + Main Body ECU (750 sub-address 40) + Cluster (7C0)
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            String fname = "ecu_probe_" + stamp + ".csv";
+            BufferedWriter pw = null;
+            int found750 = 0;
+            try {
+                pw = LogStorage.openCsvWriter(this, fname);
+                if (pw != null) pw.write("ecu,req,resp\n");
+
+                // 1. Cluster 7C0 (current comfort bytes)
+                if (setEcu("7C0", "7C8")) {
+                    String[] q7c0 = {"21AC", "21A7"};
+                    for (String q : q7c0) {
+                        String r = sendCmd(q, 1000);
+                        String cl = r == null ? "timeout" : r.replace("\r", " ").replace("\n", " ").trim();
+                        if (pw != null) pw.write("7C0," + q + ",\"" + cl + "\"\n");
+                    }
+                }
+
+                // 2. A/C ECU 7C4
+                out.append("Sonda A/C (7C4):\n");
+                if (setEcu("7C4", "7CC")) {
+                    String[] qAc = {"2121", "2122", "2123", "2124", "2125"};
+                    for (String q : qAc) {
+                        String r = sendCmd(q, 1000);
+                        String cl = r == null ? "timeout" : r.replace("\r", " ").replace("\n", " ").trim();
+                        if (pw != null) pw.write("7C4," + q + ",\"" + cl + "\"\n");
+                        if (q.equals("2121") || q.equals("2122") || q.equals("2123")) {
+                            out.append("  ").append(q).append(": ").append(cl).append("\n");
+                        }
+                    }
+                }
+
+                // 3. Main Body ECU 750 (sub-address 40, READ-ONLY 21 XX via ATCAF0)
+                out.append("\nSonda Main Body (750/40):\n");
+                sendCmd("ATCAF0", 600);
+                sendCmd("ATSH750", 600);
+                sendCmd("ATCRA758", 600);
+                int[] pids = {
+                    0x01, 0x02, 0x05, 0x10, 0x11, 0x12, 0x13, 0x14,
+                    0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+                    0x80, 0x81, 0x82, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC,
+                    0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5,
+                    0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7,
+                    0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5
+                };
+                for (int pid : pids) {
+                    String hexPid = String.format(Locale.US, "%02X", pid);
+                    String frame = "400221" + hexPid + "00000000";
+                    String r = sendCmd(frame, 450);
+                    String cl = r == null ? "timeout" : r.replace("\r", " ").replace("\n", " ").trim();
+                    boolean valid = !cl.contains("NO DATA") && !cl.contains("7F21") && !cl.contains("7F 21") && !cl.equals("timeout") && !cl.isEmpty();
+                    if (valid) {
+                        found750++;
+                        if (pw != null) pw.write("750_40,21" + hexPid + ",\"" + cl + "\"\n");
+                        if (found750 <= 8) {
+                            out.append("  21").append(hexPid).append(": ").append(cl).append("\n");
+                        }
+                    }
+                }
+                out.append("Znaleziono odpowiedzi 750/40: ").append(found750).append("\n");
+                out.append("Zapisano: Pobrane/AurisHUD/").append(fname);
+            } catch (Exception e) {
+                out.append("\nBłąd sondy: ").append(e.getMessage());
+            } finally {
+                if (pw != null) {
+                    try { pw.flush(); } catch (Exception ignored) {}
+                    try { pw.close(); } catch (Exception ignored) {}
+                }
+                sendCmd("ATCAF1", 600);
+                currentHeader = "";
+                currentFilter = "";
             }
         }
         DATA.customResult = out.toString();
