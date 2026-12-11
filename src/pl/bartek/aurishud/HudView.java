@@ -526,67 +526,77 @@ public class HudView extends View {
         drawCard(c, x1, y1, x2, y2, cardBg, cardBorder, sc);
 
         // Top row: Action hint (left) + live efficiency % (right)
-        float hdrSize = Math.min(11f * sc, h * 0.22f);
+        float hdrSize = Math.min(11.5f * sc, h * 0.22f);
         pTextBold.setColor(accentCol);
         pTextBold.setTextAlign(Paint.Align.LEFT);
         pTextBold.setTextSize(hdrSize);
-        c.drawText(leftHint, x1 + padX, y1 + h * 0.27f, pTextBold);
+        c.drawText(leftHint, x1 + padX, y1 + h * 0.26f, pTextBold);
 
         pTextBold.setColor(accentCol);
         pTextBold.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(rightMetric, x2 - padX, y1 + h * 0.27f, pTextBold);
+        c.drawText(rightMetric, x2 - padX, y1 + h * 0.26f, pTextBold);
 
-        // Centered Coach Track: [0..0.36] +GAZ | [0.36..0.64] OPTYMALNIE (GREEN) | [0.64..1.0] -GAZ
+        // Full-height Centered Coach Track with zone labels INSIDE the bars!
         float bx1 = x1 + padX;
         float bx2 = x2 - padX;
         float bw = bx2 - bx1;
-        float by1 = y1 + h * 0.39f;
-        float by2 = y1 + h * 0.72f;
-        float gap = 2.5f * sc;
+        float by1 = y1 + h * 0.35f;
+        float by2 = y2 - 5f * sc;
+        float barH = by2 - by1;
+        float gap = 3f * sc;
 
         float zL = bx1 + bw * 0.36f;
         float zR = bx1 + bw * 0.64f;
 
         // Left zone (+ GAZ)
-        pFill.setColor(inLeft ? (iceOn ? 0xFF4A3B10 : 0xFF104868) : 0xFF1A222D);
+        pFill.setColor(inLeft ? (iceOn ? 0xFF5A4612 : 0xFF104F73) : 0xFF1B2430);
         rectTmp.set(bx1, by1, zL - gap, by2);
-        c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
-
-        // Center SWEET SPOT / GLIDE zone
-        pFill.setColor(inCenter ? 0xFF10522C : 0xFF12261C);
-        rectTmp.set(zL + gap, by1, zR - gap, by2);
-        c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
-        pStroke.setColor(inCenter ? 0xFF00E676 : 0xFF235237);
-        pStroke.setStrokeWidth(inCenter ? 2f * sc : 1f * sc);
-        c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pStroke);
-
-        // Right zone (- GAZ) — glows BRIGHT RED when needle enters high-consumption zone!
-        pFill.setColor(inRight ? (normPos >= 0.76f ? 0xFF8E1B24 : 0xFF6B2814) : 0xFF1A222D);
-        rectTmp.set(zR + gap, by1, bx2, by2);
-        c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
-        if (inRight) {
-            pStroke.setColor(normPos >= 0.76f ? 0xFFFF5252 : 0xFFFF9100);
-            pStroke.setStrokeWidth(1.8f * sc);
-            c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pStroke);
+        c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pFill);
+        if (inLeft) {
+            pStroke.setColor(iceOn ? 0xFFFFD600 : 0xFF40C4FF);
+            pStroke.setStrokeWidth(1.6f * sc);
+            c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pStroke);
         }
 
-        // Active needle (glowing white cursor)
-        float curX = bx1 + bw * Math.max(0.02f, Math.min(0.98f, normPos));
-        pFill.setColor(Color.WHITE);
-        rectTmp.set(curX - 3f * sc, by1 - 3f * sc, curX + 3f * sc, by2 + 3f * sc);
-        c.drawRoundRect(rectTmp, 2.5f * sc, 2.5f * sc, pFill);
+        // Center SWEET SPOT / GLIDE zone
+        pFill.setColor(inCenter ? 0xFF126134 : 0xFF12281D);
+        rectTmp.set(zL + gap, by1, zR - gap, by2);
+        c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pFill);
+        pStroke.setColor(inCenter ? 0xFF00E676 : 0xFF235237);
+        pStroke.setStrokeWidth(inCenter ? 2.2f * sc : 1.2f * sc);
+        c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pStroke);
 
-        // Bottom direction labels
-        float lblSize = Math.min(9.5f * sc, h * 0.19f);
+        // Right zone (- GAZ) — glows BRIGHT RED when needle enters high-consumption zone!
+        pFill.setColor(inRight ? (normPos >= 0.76f ? 0xFF9C1B26 : 0xFF732B14) : 0xFF1B2430);
+        rectTmp.set(zR + gap, by1, bx2, by2);
+        c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pFill);
+        if (inRight) {
+            pStroke.setColor(normPos >= 0.76f ? 0xFFFF5252 : 0xFFFF9100);
+            pStroke.setStrokeWidth(2f * sc);
+            c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pStroke);
+        }
+
+        // Zone labels INSIDE the expanded track
+        float lblSize = Math.min(11.5f * sc, barH * 0.42f);
         pTextBold.setTextAlign(Paint.Align.CENTER);
         pTextBold.setTextSize(lblSize);
-        float lblY = y2 - h * 0.08f;
-        pTextBold.setColor(inLeft ? accentCol : 0xFF607D8B);
-        c.drawText(iceOn ? "+ DODAJ GAZU ▶" : "+ MUŚNIJ GAZ ▶", (bx1 + zL) * 0.5f, lblY, pTextBold);
-        pTextBold.setColor(inCenter ? 0xFF00E676 : 0xFF4CAF50);
+        float lblY = (by1 + by2) * 0.5f + lblSize * 0.36f;
+
+        pTextBold.setColor(inLeft ? Color.WHITE : 0xFF78909C);
+        c.drawText(iceOn ? "+ DODAJ GAZU ▶" : "+ MUŚNIJ GAZ ▶", (bx1 + zL - gap) * 0.5f, lblY, pTextBold);
+        pTextBold.setColor(inCenter ? Color.WHITE : 0xFF66BB6A);
         c.drawText(iceOn ? "SWEET SPOT" : "GLIDE", (zL + zR) * 0.5f, lblY, pTextBold);
-        pTextBold.setColor(inRight ? accentCol : 0xFF607D8B);
-        c.drawText("◀ - UJMIJ GAZU", (zR + bx2) * 0.5f, lblY, pTextBold);
+        pTextBold.setColor(inRight ? Color.WHITE : 0xFF78909C);
+        c.drawText("◀ - UJMIJ GAZU", (zR + gap + bx2) * 0.5f, lblY, pTextBold);
+
+        // Active needle (high-contrast glowing white cursor with dark halo)
+        float curX = bx1 + bw * Math.max(0.02f, Math.min(0.98f, normPos));
+        pFill.setColor(0xBB000000);
+        rectTmp.set(curX - 5f * sc, by1 - 2.5f * sc, curX + 5f * sc, by2 + 2.5f * sc);
+        c.drawRoundRect(rectTmp, 3.5f * sc, 3.5f * sc, pFill);
+        pFill.setColor(Color.WHITE);
+        rectTmp.set(curX - 3.2f * sc, by1 - 1.5f * sc, curX + 3.2f * sc, by2 + 1.5f * sc);
+        c.drawRoundRect(rectTmp, 2.5f * sc, 2.5f * sc, pFill);
     }
 
     /**
