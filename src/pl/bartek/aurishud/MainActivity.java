@@ -506,6 +506,17 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             .setView(scroll)
             .setNegativeButton("Zamknij", null)
             .create();
+        optionsDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                handler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        LocalAdb.runShellAsync("W=$(sed -n 's/^HUD_W=//p' /data/local/tmp/autoha.sh 2>/dev/null | head -n 1); [ -n \"$W\" ] && am stack resize-docked-stack 0 0 $W 720 0 0 $W 720", null);
+                    }
+                }, 180);
+            }
+        });
         optionsDialog.show();
     }
 
@@ -1117,9 +1128,12 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     }
 
     private void applyRadioSplitWidth(final int px) {
+        if (optionsDialog != null && optionsDialog.isShowing()) {
+            optionsDialog.dismiss();
+        }
         Toast.makeText(this, "Ustawiam szerokość panelu: " + px + " px...", Toast.LENGTH_SHORT).show();
-        String cmd = "sed -i 's/HUD_W=.*/HUD_W=" + px + "/' /data/local/tmp/autoha.sh 2>/dev/null; "
-            + "am stack resize-docked-stack 0 0 " + px + " 720 0 0 " + px + " 720";
+        final String cmd = "sed -i 's/HUD_W=.*/HUD_W=" + px + "/' /data/local/tmp/autoha.sh 2>/dev/null; "
+            + "sleep 0.2; am stack resize-docked-stack 0 0 " + px + " 720 0 0 " + px + " 720";
         LocalAdb.runShellAsync(cmd, new Runnable() {
             @Override
             public void run() {
