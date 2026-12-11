@@ -285,6 +285,30 @@ public class P3Parser {
         return result;
     }
 
+    /**
+     * Toyota UDS Mode 19 02 (ReadDTCInformation -> 0x59 0x02 <mask> [b1 b2 ftb status]...)
+     * Used on 7E2 (Hybrid), 7E3 (HV Battery), and 7B0 (ABS/VSC) for manufacturer-specific hybrid codes!
+     */
+    public static List<String> parseUdsDtcs(String raw, String expectedHeader, String ecuLabel) {
+        List<String> result = new ArrayList<String>();
+        int[] p = assembleIsoTp(raw, expectedHeader);
+        if (p == null || p.length < 7 || p[0] != 0x59 || p[1] != 0x02) return result;
+        Set<String> seen = new LinkedHashSet<String>();
+        for (int i = 3; i + 3 < p.length; i += 4) {
+            int b1 = p[i];
+            int b2 = p[i + 1];
+            int status = p[i + 3];
+            if (b1 == 0 && b2 == 0) continue;
+            // Include active/confirmed/pending codes (status bits 0x0D)
+            if ((status & 0x0D) == 0) continue;
+            String code = decodeDtcPair(b1, b2);
+            if (seen.add(code)) {
+                result.add(code + " (" + ecuLabel + ")");
+            }
+        }
+        return result;
+    }
+
     private static String decodeDtcPair(int b1, int b2) {
         char[] prefixes = {'P', 'C', 'B', 'U'};
         char c0 = prefixes[(b1 >> 6) & 0x03];

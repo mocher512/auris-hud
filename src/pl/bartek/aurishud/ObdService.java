@@ -334,9 +334,11 @@ public class ObdService extends Service {
         long fpsWindowStart = System.currentTimeMillis();
         int framesInWindow = 0;
         int cyclesInWindow = 0;
+        int cycleCounter = 0;
         int consecutiveErrors = 0;
 
         while (running && !forceReconnect) {
+            cycleCounter++;
             long cycleStart = System.currentTimeMillis();
             long now = cycleStart;
             long t7e0 = 0, t2174 = 0, t2198 = 0, t2146 = 0, t2161 = 0;
@@ -397,23 +399,25 @@ public class ObdService extends Service {
 
             // 2. FAST: 7E2 -> Hybrid Control ECU (HV Voltage, Current/DCL/CCL, Braking, MG1/MG2)
             if (setEcu("7E2", "7EA")) {
-                // 2174: HV Voltage
-                long q1 = System.currentTimeMillis();
-                String r74 = sendCmd("2174 2", 1200);
-                t2174 = System.currentTimeMillis() - q1;
-                if (r74 == null) {
-                    if (++consecutiveErrors >= 4) return;
-                } else {
-                    consecutiveErrors = 0;
-                    int[] p74 = P3Parser.assembleIsoTp(r74, "7EA");
-                    if (p74 != null) {
-                        P3Parser.parse7E2_2174(p74, DATA);
-                        framesInWindow++;
-                        validInCycle++;
+                // 2174: HV Voltage (changes slowly -> poll every 2nd cycle or until valid to boost Hz!)
+                if (DATA.hvVoltageV < 50f || (cycleCounter % 2) == 1) {
+                    long q1 = System.currentTimeMillis();
+                    String r74 = sendCmd("2174 2", 1200);
+                    t2174 = System.currentTimeMillis() - q1;
+                    if (r74 == null) {
+                        if (++consecutiveErrors >= 4) return;
+                    } else {
+                        consecutiveErrors = 0;
+                        int[] p74 = P3Parser.assembleIsoTp(r74, "7EA");
+                        if (p74 != null) {
+                            P3Parser.parse7E2_2174(p74, DATA);
+                            framesInWindow++;
+                            validInCycle++;
+                        }
                     }
                 }
 
-                // 2198: HV Current + DCL (Electric limit) + CCL (Regen limit)
+                // 2198: HV Current + DCL (Electric limit) + CCL (Regen limit) — ALWAYS every cycle!
                 long q2 = System.currentTimeMillis();
                 String r98 = sendCmd("2198 2", 1200);
                 t2198 = System.currentTimeMillis() - q2;
@@ -426,7 +430,7 @@ public class ObdService extends Service {
                     }
                 }
 
-                // 2146: Braking Regen vs Friction torque
+                // 2146: Braking Regen vs Friction torque — ALWAYS every cycle!
                 long q3 = System.currentTimeMillis();
                 String r46 = sendCmd("2146 5", 1400);
                 t2146 = System.currentTimeMillis() - q3;
@@ -439,16 +443,18 @@ public class ObdService extends Service {
                     }
                 }
 
-                // 2161626768: MG1/MG2 RPM, Torque, Temps
-                long q4 = System.currentTimeMillis();
-                String r61 = sendCmd("2161626768 4", 1400);
-                t2161 = System.currentTimeMillis() - q4;
-                if (r61 != null) {
-                    int[] p61 = P3Parser.assembleIsoTp(r61, "7EA");
-                    if (p61 != null) {
-                        P3Parser.parse7E2_2161(p61, DATA);
-                        framesInWindow++;
-                        validInCycle++;
+                // 2161626768: MG1/MG2 RPM, Torque, Temps — every cycle when ICE is ON, every 6th cycle in EV (for MG2 temp)
+                if (DATA.iceRpm >= 100 || (cycleCounter % 6) == 0) {
+                    long q4 = System.currentTimeMillis();
+                    String r61 = sendCmd("2161626768 4", 1400);
+                    t2161 = System.currentTimeMillis() - q4;
+                    if (r61 != null) {
+                        int[] p61 = P3Parser.assembleIsoTp(r61, "7EA");
+                        if (p61 != null) {
+                            P3Parser.parse7E2_2161(p61, DATA);
+                            framesInWindow++;
+                            validInCycle++;
+                        }
                     }
                 }
 
@@ -748,22 +754,36 @@ public class ObdService extends Service {
 
     private void runDtcScan() {
         List<String> all = new ArrayList<String>();
-        String[][] ecus = {
+        String[][] obdEcus = {
             {"7E0", "7E8", "Silnik"},
             {"7E2", "7EA", "Hybryda"},
             {"7E3", "7EB", "Bateria HV"}
         };
-        for (String[] ecu : ecus) {
+        for (String[] ecu : obdEcus) {
             if (!setEcu(ecu[0], ecu[1])) continue;
             String r03 = sendCmd("03", 1800);
-            if (r03 != null) all.addAll(P3Parser.parseDtcs(r03, ecu[1], 0x43, ecu[2]));
+            if (r03 != null) addUnique(all, P3Parser.parseDtcs(r03, ecu[1], 0x43, ecu[2]));
             String r07 = sendCmd("07", 1800);
-            if (r07 != null) all.addAll(P3Parser.parseDtcs(r07, ecu[1], 0x47, ecu[2] + " oczek."));
+            if (r07 != null) addUnique(all, P3Parser.parseDtcs(r07, ecu[1], 0x47, ecu[2] + " oczek."));
             String r0A = sendCmd("0A", 1800);
-            if (r0A != null) all.addAll(P3Parser.parseDtcs(r0A, ecu[1], 0x4A, ecu[2] + " stały"));
+            if (r0A != null) addUnique(all, P3Parser.parseDtcs(r0A, ecu[1], 0x4A, ecu[2] + " stały"));
+            // Also query Toyota UDS Mode 19 02 0F for manufacturer-specific hybrid/battery codes!
+            String r19 = sendCmd("19020F", 1800);
+            if (r19 != null) addUnique(all, P3Parser.parseUdsDtcs(r19, ecu[1], ecu[2] + " UDS"));
         }
-        String msg = all.isEmpty() ? "Brak błędów OBD-II" : ("Znaleziono błędów: " + all.size());
+        // Dr. Prius inspired: also scan ABS / VSC / Brake Control ECU (7B0 -> 7B8)!
+        if (setEcu("7B0", "7B8")) {
+            String rAbs = sendCmd("19020F", 1800);
+            if (rAbs != null) addUnique(all, P3Parser.parseUdsDtcs(rAbs, "7B8", "ABS/VSC"));
+        }
+        String msg = all.isEmpty() ? "Brak błędów (7E0/7E2/7E3/7B0)" : ("Znaleziono błędów: " + all.size());
         DATA.setDtcList(all, msg);
+    }
+
+    private static void addUnique(List<String> target, List<String> src) {
+        for (String s : src) {
+            if (!target.contains(s)) target.add(s);
+        }
     }
 
     private void runDtcClear() {

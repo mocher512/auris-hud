@@ -106,38 +106,45 @@ public class HudView extends View {
         // -------- LEFT COLUMN --------
         float y = bodyTop;
 
-        // 3a. Speed + S1a-S4 Stage + ICE RPM + L/100 & L/kWh Card (29% of bodyH)
-        float speedH = bodyH * 0.29f;
-        drawCard(c, pad, y, pad + leftW, y + speedH, 0xFF131B26, 0xFF263547, sc);
+        // 3a. Speed + Explicit Warm-up Badge + ICE RPM + BIG Instant Fuel Card (30% of bodyH)
+        float speedH = bodyH * 0.30f;
+        boolean highFuelBurn = d.iceRpm >= 100 && (d.instantFuelL100 >= 10.0f || d.icePowerKw >= 30f);
+        int speedCardBg = highFuelBurn ? 0xFF331418 : 0xFF131B26;
+        int speedCardBorder = highFuelBurn ? 0xFFFF5252 : 0xFF263547;
+        drawCard(c, pad, y, pad + leftW, y + speedH, speedCardBg, speedCardBorder, sc);
 
-        // Color-coded Warm-up Stage badge (S1a / S1b / S2 / S3 / S4) in top-right of Speed card
+        // Explicit Warm-up Stage badge (ZIMNY S1 / GRZEJE S2 / DOGRZ. S3 / ✓ DOGRZ. S4)
         int stgBg = stageBgColor(d.warmupStage);
         int stgFg = stageTextColor(d.warmupStage);
-        float stgW = Math.max(30f * sc, leftW * 0.22f);
-        float stgH = Math.max(16f * sc, speedH * 0.14f);
+        String stgLabel = stageFriendlyLabel(d.warmupStage);
+        float stgW = Math.max(58f * sc, leftW * 0.44f);
+        float stgH = Math.max(17f * sc, speedH * 0.145f);
         pFill.setColor(stgBg);
         rectTmp.set(pad + leftW - stgW - 5f * sc, y + 5f * sc, pad + leftW - 5f * sc, y + 5f * sc + stgH);
         c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
+        pStroke.setColor(stgFg);
+        pStroke.setStrokeWidth(1f * sc);
+        c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pStroke);
         pTextBold.setColor(stgFg);
         pTextBold.setTextAlign(Paint.Align.CENTER);
-        pTextBold.setTextSize(Math.min(10.5f * sc, stgH * 0.72f));
-        c.drawText(d.warmupStage, rectTmp.centerX(), rectTmp.bottom - stgH * 0.22f, pTextBold);
+        float stgFont = Math.min(9.2f * sc, stgH * 0.64f);
+        pTextBold.setTextSize(stgFont);
+        c.drawText(stgLabel, rectTmp.centerX(), rectTmp.bottom - stgH * 0.24f, pTextBold);
 
         // Speed
         pTextBold.setColor(0xFFFFD600);
-        pTextBold.setTextAlign(Paint.Align.CENTER);
-        pTextBold.setTextSize(Math.min(leftW * 0.31f, speedH * 0.32f));
-        c.drawText(String.valueOf(d.speedKmh), pad + leftW * 0.38f, y + speedH * 0.34f, pTextBold);
+        pTextBold.setTextAlign(Paint.Align.LEFT);
+        pTextBold.setTextSize(Math.min(leftW * 0.29f, speedH * 0.30f));
+        c.drawText(String.valueOf(d.speedKmh), pad + 8f * sc, y + speedH * 0.34f, pTextBold);
 
         pText.setColor(0xFF90A4AE);
         pText.setTextAlign(Paint.Align.LEFT);
-        pText.setTextSize(Math.min(11f * sc, speedH * 0.11f));
-        c.drawText("km/h", pad + leftW * 0.60f, y + speedH * 0.33f, pText);
+        pText.setTextSize(Math.min(10.5f * sc, speedH * 0.10f));
+        c.drawText("km/h", pad + 8f * sc + pTextBold.measureText(String.valueOf(d.speedKmh)) + 3f * sc, y + speedH * 0.33f, pText);
 
         // Prominent ICE RPM pill right below Speed (blue=too low, green=sweet spot, yellow->orange->red=too high/inefficient)
-        float rpmPillTop = y + speedH * 0.40f;
-        float rpmPillBot = y + speedH * 0.58f;
-        int effCol = efficiencyColor(d.instantFuelLkwh);
+        float rpmPillTop = y + speedH * 0.39f;
+        float rpmPillBot = y + speedH * 0.55f;
         int rpmBg = d.iceRpm < 100 ? 0xFF0E291A : 0xFF1A2430;
         int rpmCol = d.iceRpm < 100 ? 0xFF00E676 : rpmSweetSpotColor(d.iceRpm, d.instantFuelLkwh);
         pFill.setColor(rpmBg);
@@ -145,12 +152,12 @@ public class HudView extends View {
         c.drawRoundRect(rectTmp, 5f * sc, 5f * sc, pFill);
         pTextBold.setColor(rpmCol);
         pTextBold.setTextAlign(Paint.Align.CENTER);
-        pTextBold.setTextSize(Math.min(leftW * 0.125f, (rpmPillBot - rpmPillTop) * 0.68f));
+        pTextBold.setTextSize(Math.min(leftW * 0.12f, (rpmPillBot - rpmPillTop) * 0.68f));
         String rpmLabel = d.iceRpm < 100 ? "0 RPM · EV" : (d.iceRpm + " RPM");
         c.drawText(rpmLabel, pad + leftW * 0.5f, rpmPillBot - (rpmPillBot - rpmPillTop) * 0.24f, pTextBold);
 
-        // Instant Fuel: L/100km (left) + L/kWh (right), auto-fit so they NEVER overlap!
-        float fuelY = y + speedH * 0.75f;
+        // BIG dedicated Instant Fuel readout (L/100km or L/h) — huge & unmistakable!
+        float fuelY = y + speedH * 0.77f;
         String l100Str;
         int l100Col;
         if (d.iceRpm < 100) {
@@ -163,41 +170,22 @@ public class HudView extends View {
             l100Str = String.format("%.2f L/h", d.instantFuelLh);
             l100Col = 0xFFFFAB40;
         }
-
-        String lkwhStr;
-        int lkwhCol;
-        if (d.iceRpm < 100) {
-            lkwhStr = "EV";
-            lkwhCol = 0xFF00E676;
-        } else if (d.instantFuelLkwh > 0.05f) {
-            lkwhStr = String.format("%.2f L/kWh", d.instantFuelLkwh);
-            lkwhCol = effCol;
-        } else {
-            lkwhStr = "-- L/kWh";
-            lkwhCol = 0xFF78909C;
-        }
-
-        float fuelSize = Math.min(leftW * 0.088f, speedH * 0.112f);
+        float fuelSize = Math.min(leftW * 0.145f, speedH * 0.18f);
         pTextBold.setTextSize(fuelSize);
-        float combinedW = pTextBold.measureText(l100Str) + pTextBold.measureText(lkwhStr);
-        float maxRowW = leftW - 22f * sc;
-        if (combinedW > maxRowW && combinedW > 1f) {
-            fuelSize *= (maxRowW / combinedW);
+        float maxFuelW = leftW - 14f * sc;
+        float measuredFuelW = pTextBold.measureText(l100Str);
+        if (measuredFuelW > maxFuelW && measuredFuelW > 1f) {
+            fuelSize *= (maxFuelW / measuredFuelW);
             pTextBold.setTextSize(fuelSize);
         }
-
         pTextBold.setColor(l100Col);
-        pTextBold.setTextAlign(Paint.Align.LEFT);
-        c.drawText(l100Str, pad + 7f * sc, fuelY, pTextBold);
+        pTextBold.setTextAlign(Paint.Align.CENTER);
+        c.drawText(l100Str, pad + leftW * 0.5f, fuelY, pTextBold);
 
-        pTextBold.setColor(lkwhCol);
-        pTextBold.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(lkwhStr, pad + leftW - 7f * sc, fuelY, pTextBold);
-
-        pText.setColor(0xFF80CBC4);
+        pText.setColor(0xFFCFD8DC);
         pText.setTextAlign(Paint.Align.CENTER);
         pText.setTextSize(Math.min(10.5f * sc, speedH * 0.105f));
-        c.drawText(String.format("ŚR %.1f L/100 · EV %d%%", d.avgFuelL100, d.tripEvPct), pad + leftW * 0.5f, y + speedH * 0.92f, pText);
+        c.drawText(String.format("ŚR %.1f L/100 · EV %d%%", d.avgFuelL100, d.tripEvPct), pad + leftW * 0.5f, y + speedH * 0.93f, pText);
 
         y += speedH + pad;
 
@@ -428,7 +416,6 @@ public class HudView extends View {
      * Rule for your right foot is always the same: keep the white needle in the GREEN CENTER!
      */
     private void drawEconomizer(Canvas c, float x1, float y1, float x2, float y2, ObdData d, float sc) {
-        drawCard(c, x1, y1, x2, y2, 0xFF131B26, 0xFF263547, sc);
         float h = y2 - y1;
         float padX = 8f * sc;
 
@@ -458,20 +445,17 @@ public class HudView extends View {
             float pwr = d.icePowerKw;
 
             if (pwr < 12f) {
-                // Too light load -> left of center (0.08 .. 0.36)
                 normPos = 0.08f + 0.28f * Math.max(0f, pwr / 12f);
                 leftHint = "ICE · + DODAJ GAZU";
                 accentCol = 0xFFFFD600;
             } else if (pwr <= 24f && d.iceRpm <= 2300) {
-                // Sweet Spot! -> right in green center (0.38 .. 0.62)
                 normPos = 0.38f + 0.24f * ((pwr - 12f) / 12f);
                 leftHint = "ICE · OPTYMALNIE";
                 accentCol = 0xFF00E676;
             } else {
-                // High load / high RPM -> right of center (0.64 .. 0.96)
-                normPos = 0.64f + 0.32f * Math.min(1f, (pwr - 24f) / 30f);
-                leftHint = "ICE · - UJMIJ GAZU";
-                accentCol = pwr > 36f ? 0xFFFF5252 : 0xFFFFAB40;
+                normPos = 0.64f + 0.32f * Math.min(1f, (pwr - 24f) / 26f);
+                leftHint = pwr > 30f ? "ICE · ZA DUŻE ZUŻYCIE!" : "ICE · - UJMIJ GAZU";
+                accentCol = pwr > 30f ? 0xFFFF5252 : 0xFFFFAB40;
             }
             rightMetric = etaPct > 1f ? String.format("SPRAWN. %.0f%%", etaPct) : String.format("%.1f kW", pwr);
         } else if (d.isBraking) {
@@ -482,41 +466,55 @@ public class HudView extends View {
             rightMetric = String.format("%.1f kW", d.hvPowerKw);
         } else {
             // ===== EV / GLIDE MODE: Minimize battery I^2*R & unwanted coasting regen =====
-            float amps = d.hvCurrentA; // negative = unwanted coasting regen, ~0 = GLIDE, positive = EV draw
+            float amps = d.hvCurrentA;
+            int evEff = computeEvEfficiencyPct(d);
             if (d.speedKmh < 3) {
                 normPos = 0.5f;
                 leftHint = "TRYB EV · POSTÓJ";
                 accentCol = 0xFF00E676;
                 rightMetric = "EV 100%";
             } else if (amps < -3.0f) {
-                // Unwanted regen drag while coasting -> feather throttle to GLIDE!
                 normPos = Math.max(0.05f, 0.36f - Math.min(0.31f, (Math.abs(amps) - 3f) / 25f * 0.31f));
                 leftHint = "EV · + MUŚNIJ GAZ (GLIDE)";
                 accentCol = 0xFF40C4FF;
-                int evEff = Math.max(55, Math.round(90f - Math.abs(amps) * 0.8f));
                 rightMetric = "EV " + evEff + "%";
             } else if (amps <= 4.0f) {
-                // Pure GLIDE! (~0 A)
                 normPos = 0.44f + 0.12f * ((amps + 3f) / 7f);
                 leftHint = "EV · GLIDE (IDEALNIE)";
                 accentCol = 0xFF00E676;
                 rightMetric = "GLIDE 100%";
             } else if (amps <= 24.0f) {
-                // Efficient gentle EV cruise
                 normPos = 0.56f + 0.10f * ((amps - 4f) / 20f);
                 leftHint = "EV · OSZCZĘDNIE";
                 accentCol = 0xFF9CCC65;
-                int evEff = Math.max(76, Math.round(95f - (amps - 4f) * 0.7f));
                 rightMetric = "EV " + evEff + "%";
             } else {
-                // Heavy EV current draw (high NiMH I^2*R losses)
-                normPos = 0.68f + 0.28f * Math.min(1f, (amps - 24f) / 45f);
-                leftHint = "EV · - UJMIJ GAZU";
-                accentCol = amps > 45f ? 0xFFFF5252 : 0xFFFFAB40;
-                int evEff = Math.max(58, Math.round(80f - (amps - 24f) * 0.45f));
+                normPos = 0.68f + 0.28f * Math.min(1f, (amps - 24f) / 40f);
+                leftHint = amps > 38f ? "EV · ZA DUŻY POBÓR!" : "EV · - UJMIJ GAZU";
+                accentCol = amps > 38f ? 0xFFFF5252 : 0xFFFFAB40;
                 rightMetric = "EV " + evEff + "%";
             }
         }
+
+        boolean inLeft = normPos < 0.36f;
+        boolean inCenter = normPos >= 0.36f && normPos <= 0.64f;
+        boolean inRight = normPos > 0.64f;
+
+        // Dynamic FULL-CARD background & border glow (just like Brake card: red on high consumption, green in sweet spot, blue on regen/coast!)
+        int cardBg = 0xFF131B26;
+        int cardBorder = 0xFF263547;
+        if (inRight) {
+            boolean heavy = normPos >= 0.76f || (iceOn && d.icePowerKw > 30f) || (!iceOn && d.hvCurrentA > 38f);
+            cardBg = heavy ? 0xFF561218 : 0xFF3A1C10;
+            cardBorder = heavy ? 0xFFFF5252 : 0xFFFF9100;
+        } else if (engineBraking || (inLeft && !iceOn)) {
+            cardBg = 0xFF0D2336;
+            cardBorder = 0xFF40C4FF;
+        } else if (inCenter && (d.canResponding || iceOn || d.speedKmh > 0)) {
+            cardBg = 0xFF0E291A;
+            cardBorder = 0xFF00E676;
+        }
+        drawCard(c, x1, y1, x2, y2, cardBg, cardBorder, sc);
 
         // Top row: Action hint (left) + live efficiency % (right)
         float hdrSize = Math.min(11f * sc, h * 0.22f);
@@ -540,27 +538,28 @@ public class HudView extends View {
         float zL = bx1 + bw * 0.36f;
         float zR = bx1 + bw * 0.64f;
 
-        boolean inLeft = normPos < 0.36f;
-        boolean inCenter = normPos >= 0.36f && normPos <= 0.64f;
-        boolean inRight = normPos > 0.64f;
-
         // Left zone (+ GAZ)
-        pFill.setColor(inLeft ? (iceOn ? 0xFF423610 : 0xFF0E3A54) : 0xFF1A222D);
+        pFill.setColor(inLeft ? (iceOn ? 0xFF4A3B10 : 0xFF104868) : 0xFF1A222D);
         rectTmp.set(bx1, by1, zL - gap, by2);
         c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
 
         // Center SWEET SPOT / GLIDE zone
-        pFill.setColor(inCenter ? 0xFF104A28 : 0xFF12261C);
+        pFill.setColor(inCenter ? 0xFF10522C : 0xFF12261C);
         rectTmp.set(zL + gap, by1, zR - gap, by2);
         c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
         pStroke.setColor(inCenter ? 0xFF00E676 : 0xFF235237);
         pStroke.setStrokeWidth(inCenter ? 2f * sc : 1f * sc);
         c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pStroke);
 
-        // Right zone (- GAZ)
-        pFill.setColor(inRight ? 0xFF4A1D14 : 0xFF1A222D);
+        // Right zone (- GAZ) — glows BRIGHT RED when needle enters high-consumption zone!
+        pFill.setColor(inRight ? (normPos >= 0.76f ? 0xFF8E1B24 : 0xFF6B2814) : 0xFF1A222D);
         rectTmp.set(zR + gap, by1, bx2, by2);
         c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pFill);
+        if (inRight) {
+            pStroke.setColor(normPos >= 0.76f ? 0xFFFF5252 : 0xFFFF9100);
+            pStroke.setStrokeWidth(1.8f * sc);
+            c.drawRoundRect(rectTmp, 4f * sc, 4f * sc, pStroke);
+        }
 
         // Active needle (glowing white cursor)
         float curX = bx1 + bw * Math.max(0.02f, Math.min(0.98f, normPos));
@@ -654,25 +653,32 @@ public class HudView extends View {
         c.drawPath(arrowPath, pFill);
 
         // Value centered on bar:
-        // - In pure EV mode (ICE OFF): bold green "EV" badge instead of "0.0 kW / 0 KM"!
+        // - In pure EV mode (ICE OFF): bold green "EV" badge + LIVE EV EFFICIENCY %!
         // - In ICE mode: BIG Efficiency % on top + kW + KM inside a dark high-contrast pill
         float barCx = (tx1 + tx2) * 0.5f;
         float valBaseY = trackTop + trackH * 0.43f;
         if (d.iceRpm < 100) {
-            pFill.setColor(0xFF0E291A);
-            rectTmp.set(tx1 + 3f * sc, valBaseY - 22f * sc, tx2 - 3f * sc, valBaseY + 22f * sc);
+            int evEff = computeEvEfficiencyPct(d);
+            int evCol = evEff >= 92 ? 0xFF00E676 : (evEff >= 80 ? 0xFF9CCC65 : (evEff >= 68 ? 0xFFFFD600 : 0xFFFF5252));
+            int evBg = evEff >= 80 ? 0xFF0E291A : (evEff >= 68 ? 0xFF2E260E : 0xFF3E1216);
+            pFill.setColor(evBg);
+            rectTmp.set(tx1 + 2.5f * sc, valBaseY - 26f * sc, tx2 - 2.5f * sc, valBaseY + 28f * sc);
             c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pFill);
-            pStroke.setColor(0xFF00E676);
-            pStroke.setStrokeWidth(1.5f * sc);
+            pStroke.setColor(evCol);
+            pStroke.setStrokeWidth(1.6f * sc);
             c.drawRoundRect(rectTmp, 6f * sc, 6f * sc, pStroke);
 
-            pTextBold.setColor(0xFF00E676);
+            pTextBold.setColor(evCol);
             pTextBold.setTextAlign(Paint.Align.CENTER);
-            pTextBold.setTextSize(24f * sc);
-            c.drawText("EV", barCx, valBaseY + 4f * sc, pTextBold);
-            pTextBold.setColor(0xFF80CBC4);
-            pTextBold.setTextSize(8.5f * sc);
-            c.drawText("ICE OFF", barCx, valBaseY + 16.5f * sc, pTextBold);
+            pTextBold.setTextSize(22f * sc);
+            c.drawText("EV", barCx, valBaseY - 2f * sc, pTextBold);
+            pTextBold.setColor(Color.WHITE);
+            pTextBold.setTextSize(14f * sc);
+            c.drawText(evEff + "%", barCx, valBaseY + 15f * sc, pTextBold);
+            pText.setColor(0xFFCFD8DC);
+            pText.setTextAlign(Paint.Align.CENTER);
+            pText.setTextSize(8f * sc);
+            c.drawText(d.hvCurrentA >= -3f && d.hvCurrentA <= 4f && d.speedKmh >= 3 ? "GLIDE" : "SPRAWN.", barCx, valBaseY + 25f * sc, pText);
         } else {
             int iceHp = Math.round(d.icePowerKw * 1.35962f);
             float etaPct = (d.instantBsfcGkwh > 120f) ? Math.min(42f, (3600f / (d.instantBsfcGkwh * 43.0f)) * 100f) : 0f;
@@ -746,9 +752,19 @@ public class HudView extends View {
         pTextBold.setTextSize(11.5f * sc);
         c.drawText("EV / REK", cx, y1 + 16f * sc, pTextBold);
 
-        pTextBold.setColor(0xFF69F0AE);
-        pTextBold.setTextSize(10f * sc);
-        c.drawText(String.format("DCL %.0fkW", d.dclKw), cx, y1 + 31f * sc, pTextBold);
+        // Compute live EV-only power ceiling before ICE fires up!
+        float evThresholdKw = computeEvIceThresholdKw(d);
+        boolean pureEv = d.iceRpm < 100;
+        if (pureEv && evThresholdKw > 0.5f) {
+            float headroom = Math.max(0f, evThresholdKw - Math.max(0f, d.hvPowerKw));
+            pTextBold.setColor(headroom <= 2.5f ? 0xFFFF5252 : (headroom <= 5.0f ? 0xFFFFD600 : 0xFF69F0AE));
+            pTextBold.setTextSize(9.5f * sc);
+            c.drawText(String.format("+%.1fkW ICE", headroom), cx, y1 + 31f * sc, pTextBold);
+        } else {
+            pTextBold.setColor(0xFF69F0AE);
+            pTextBold.setTextSize(10f * sc);
+            c.drawText(String.format("DCL %.0fkW", d.dclKw), cx, y1 + 31f * sc, pTextBold);
+        }
 
         // Full outer frame (darkened = restricted by battery temp/SOC!)
         float tx1 = x1 + 6f * sc, tx2 = x2 - 6f * sc;
@@ -776,18 +792,32 @@ public class HudView extends View {
         pStroke.setStrokeWidth(2f * sc);
         c.drawLine(tx1, midY, tx2, midY, pStroke);
 
+        // Distinguish REAL kinetic REGEN vs ICE CHARGING the battery!
+        boolean iceCharging = (d.iceRpm >= 100 && !d.isBraking && d.hvPowerKw < -0.5f);
+
         // Active power fill clamped nicely inside the dynamic usable bar!
         float pwr = d.hvPowerKw;
         if (pwr > 0.2f) {
             float frac = Math.min(1f, pwr / maxScale);
             float topY = Math.max(trackTop + 2f * sc, midY - (trackH * 0.5f) * frac);
-            pFill.setColor(pwr >= d.dclKw * 0.90f ? 0xFFFFD600 : 0xFF00E676);
+            int evBarCol;
+            if (pureEv && evThresholdKw > 0.5f && pwr >= evThresholdKw * 0.85f) {
+                evBarCol = 0xFFFF5252; // About to wake ICE!
+            } else if (pureEv && evThresholdKw > 0.5f && pwr >= evThresholdKw * 0.65f) {
+                evBarCol = 0xFFFFD600; // Approaching ICE threshold
+            } else {
+                evBarCol = pwr >= d.dclKw * 0.90f ? 0xFFFFD600 : 0xFF00E676;
+            }
+            pFill.setColor(evBarCol);
             rectTmp.set(tx1 + 2f * sc, topY, tx2 - 2f * sc, midY);
             c.drawRoundRect(rectTmp, 3f * sc, 3f * sc, pFill);
         } else if (pwr < -0.2f) {
             float frac = Math.min(1f, Math.abs(pwr) / maxScale);
             float botY = Math.min(trackBot - 2f * sc, midY + (trackH * 0.5f) * frac);
-            pFill.setColor(Math.abs(pwr) >= Math.abs(d.cclKw) * 0.90f ? 0xFFFFAB40 : 0xFF00B0FF);
+            int negCol = iceCharging
+                ? 0xFF26A69A // Warm teal for ICE charging battery (NOT braking regen!)
+                : (Math.abs(pwr) >= Math.abs(d.cclKw) * 0.90f ? 0xFFFFAB40 : 0xFF00B0FF);
+            pFill.setColor(negCol);
             rectTmp.set(tx1 + 2f * sc, midY, tx2 - 2f * sc, botY);
             c.drawRoundRect(rectTmp, 3f * sc, 3f * sc, pFill);
         }
@@ -797,12 +827,25 @@ public class HudView extends View {
         pStroke.setStrokeWidth(2.5f * sc);
         c.drawLine(tx1 - 1f * sc, dclY, tx2 + 1f * sc, dclY, pStroke);
 
+        // EV-only ICE Kick-In Threshold line (when in EV mode!) so driver sees exact headroom before ICE starts!
+        if (pureEv && evThresholdKw > 1f) {
+            float thFrac = Math.min(dclFrac, evThresholdKw / maxScale);
+            float thY = midY - (trackH * 0.5f) * thFrac;
+            pStroke.setColor(0xFFFF6D00);
+            pStroke.setStrokeWidth(2.2f * sc);
+            c.drawLine(tx1 - 1f * sc, thY, tx2 + 1f * sc, thY, pStroke);
+            pTextBold.setColor(0xFFFFAB40);
+            pTextBold.setTextAlign(Paint.Align.RIGHT);
+            pTextBold.setTextSize(8f * sc);
+            c.drawText(String.format("ICE %.0fkW", evThresholdKw), tx2 - 2f * sc, thY - 2.5f * sc, pTextBold);
+        }
+
         // Dynamic CCL (Regen Limit) cap line
         pStroke.setColor(0xFF40C4FF);
         pStroke.setStrokeWidth(2.5f * sc);
         c.drawLine(tx1 - 1f * sc, cclY, tx2 + 1f * sc, cclY, pStroke);
 
-        // Live electric/regen kW + KM readout inside a dark high-contrast pill (never blends into blue/green bar!)
+        // Live electric/regen/charging kW + KM readout inside a dark high-contrast pill
         int evHp = Math.round(Math.abs(pwr) * 1.35962f);
         pFill.setColor(0xCC0A0E14);
         rectTmp.set(tx1 + 2.5f * sc, midY - 19f * sc, tx2 - 2.5f * sc, midY + 18f * sc);
@@ -812,9 +855,22 @@ public class HudView extends View {
         pTextBold.setTextAlign(Paint.Align.CENTER);
         pTextBold.setTextSize(15f * sc);
         c.drawText(String.format("%+.1f kW", pwr), cx, midY - 3f * sc, pTextBold);
-        pTextBold.setColor(pwr < -0.5f ? 0xFFB3E5FC : 0xFFA7FFEB);
+
+        String subPrefix;
+        int subCol;
+        if (iceCharging) {
+            subPrefix = "ŁAD ";
+            subCol = 0xFF80CBC4;
+        } else if (pwr < -0.5f) {
+            subPrefix = "REK ";
+            subCol = 0xFFB3E5FC;
+        } else {
+            subPrefix = "EV ";
+            subCol = 0xFFA7FFEB;
+        }
+        pTextBold.setColor(subCol);
         pTextBold.setTextSize(11.5f * sc);
-        c.drawText((pwr < -0.5f ? "REK " : "EV ") + evHp + " KM", cx, midY + 12.5f * sc, pTextBold);
+        c.drawText(subPrefix + evHp + " KM", cx, midY + 12.5f * sc, pTextBold);
 
         // Footer: CCL limit
         pTextBold.setColor(0xFF40C4FF);
@@ -883,11 +939,11 @@ public class HudView extends View {
             boolean flash = ((System.currentTimeMillis() / 350L) % 2L) == 0L;
             iceFg = 0xFFFF5252; iceBg = flash ? 0xFF5C1018 : 0xFF360B10; iceStroke = 0xFFFF1744; iceSub = "ALARM!";
         } else if (d.iceTempC >= 70) {
-            iceFg = 0xFF00E676; iceBg = 0xFF0D2619; iceStroke = 0xFF00C853; iceSub = d.warmupStage + " · opt.";
+            iceFg = 0xFF00E676; iceBg = 0xFF0D2619; iceStroke = 0xFF00C853; iceSub = "S4".equals(d.warmupStage) ? "DOGRZANY" : "DOGRZEWA";
         } else if (d.iceTempC >= 50) {
-            iceFg = 0xFFFFAB40; iceBg = 0xFF2B2010; iceStroke = 0xFFFF9100; iceSub = d.warmupStage + " · grz.";
+            iceFg = 0xFFFFAB40; iceBg = 0xFF2B2010; iceStroke = 0xFFFF9100; iceSub = "GRZEJE";
         } else {
-            iceFg = 0xFF40C4FF; iceBg = 0xFF0E2333; iceStroke = 0xFF29B6F6; iceSub = d.warmupStage + " · zim.";
+            iceFg = 0xFF40C4FF; iceBg = 0xFF0E2333; iceStroke = 0xFF29B6F6; iceSub = "ZIMNY";
         }
         String iceVal = d.iceTempC <= -90 ? "--" : (d.iceTempC + "°");
         drawMiniTile(c, x1 + tw + gap, y1, x2, y1 + th, "SILNIK", iceVal, iceSub, iceFg, iceBg, iceStroke, sc);
@@ -989,6 +1045,50 @@ public class HudView extends View {
         if (l100 <= 6.5f) return 0xFF9CCC65;
         if (l100 <= 9.0f) return 0xFFFFD600;
         return 0xFFFF5252;
+    }
+
+    private static String stageFriendlyLabel(String s) {
+        if ("S4".equals(s)) return "✓ DOGRZ. S4";
+        if ("S3".equals(s)) return "DOGRZ. S3";
+        if ("S2".equals(s)) return "GRZEJE S2";
+        if ("S1a".equals(s)) return "ZIMNY S1a";
+        if ("S1b".equals(s)) return "ZIMNY S1b";
+        return "ZIMNY --";
+    }
+
+    /**
+     * Estimates EV-only power threshold (kW) before Toyota Gen 3 HSD wakes up the ICE.
+     * Above 70 km/h ICE must spin for MG1 protection; below 70 km/h depends on DCL, SOC and speed.
+     */
+    private static float computeEvIceThresholdKw(ObdData d) {
+        if (d.speedKmh >= 70) return 0f;
+        if ("S1a".equals(d.warmupStage)) return Math.min(8f, Math.max(0f, d.dclKw * 0.5f));
+        float base = Math.min(15.0f, Math.max(5.0f, d.dclKw * 0.62f));
+        if (d.socPct > 1f && d.socPct < 52f) {
+            base *= Math.max(0.45f, (d.socPct - 38f) / 14f);
+        }
+        if (d.speedKmh > 55) {
+            base *= 0.85f;
+        }
+        return Math.max(0f, Math.min(d.dclKw, base));
+    }
+
+    /**
+     * Evaluates EV driving efficiency (55..100%) based on NiMH battery I^2*R heat losses
+     * and unwanted coasting regeneration losses (Glide = 100%).
+     */
+    private static int computeEvEfficiencyPct(ObdData d) {
+        if (d.speedKmh < 3) return 100;
+        float amps = d.hvCurrentA;
+        if (amps < -3.0f) {
+            return Math.max(55, Math.round(90f - Math.abs(amps) * 0.8f));
+        } else if (amps <= 4.0f) {
+            return 100; // Pure Glide!
+        } else if (amps <= 24.0f) {
+            return Math.max(78, Math.round(96f - (amps - 4f) * 0.75f));
+        } else {
+            return Math.max(55, Math.round(80f - (amps - 24f) * 0.50f));
+        }
     }
 
     private static int stageBgColor(String s) {
