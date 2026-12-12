@@ -1159,6 +1159,10 @@ public class ObdService extends Service {
             okCnt += parseBody750Pid(0x86, read750Raw(0x86)) ? 1 : 0;
             okCnt += parseBody750Pid(0x12, read750Raw(0x12)) ? 1 : 0;
             okCnt += parseBody750Pid(0x5F, read750Raw(0x5F)) ? 1 : 0;
+            // One-time check per PID: does this car accept customize writes at all? The current value is
+            // written back unchanged, so nothing changes in the car; a refusal hides the option in OPCJE.
+            int[] probePids = {0x13, 0x14, 0x12, 0x11};
+            for (int pp : probePids) probeBodyWrite(pp);
             DATA.bodyStatus = okCnt > 0
                 ? ("Odczytano 750/40 (" + okCnt + " grup aktywnych) ✓")
                 : "Brak odpowiedzi z 750/40 (auto musi być w READY).";
@@ -1206,11 +1210,13 @@ public class ObdService extends Service {
                 parseBody750Pid(pid, after);
                 boolean matched = ((after[byteIdx] & mask) == (shiftedVal & mask));
                 if (matched) {
+                    setBodyWriteState(pid, true);
                     return "✓ " + label + ": zapisano";
                 }
                 if (rwCompact.contains("7F3B22")) {
                     return "✗ " + label + ": ECU odrzuciło (7F 3B 22 — zamknij drzwi lub włącz IG-ON)";
                 } else if (rwCompact.contains("7F3B11") || rwCompact.contains("7F3B12") || rwCompact.contains("7F3B31")) {
+                    setBodyWriteState(pid, false);
                     return "✗ " + label + ": funkcja nieobsługiwana w tym ECU (" + rwClean + ")";
                 } else if (rwCompact.contains("7F3B33")) {
                     return "✗ " + label + ": wymaga dostępu bezpieczeństwa (7F 3B 33)";
@@ -1224,6 +1230,31 @@ public class ObdService extends Service {
             sendCmd("ATCAF1", 800);
             currentHeader = "";
             currentFilter = "";
+        }
+    }
+
+    /** Prefs "body_wr_XX": 1 = ECU accepted a 3B write for this PID, 0 = refused (option gets hidden). */
+    private void setBodyWriteState(int pid, boolean ok) {
+        getSharedPreferences("aurishud", MODE_PRIVATE).edit()
+            .putInt(String.format(Locale.US, "body_wr_%02X", pid), ok ? 1 : 0).apply();
+    }
+
+    private void probeBodyWrite(int pid) {
+        String key = String.format(Locale.US, "body_wr_%02X", pid);
+        if (getSharedPreferences("aurishud", MODE_PRIVATE).contains(key)) return;
+        int[] cur = read750Raw(pid);
+        if (cur == null || cur.length < 1 || cur.length > 5) return;
+        StringBuilder frame = new StringBuilder();
+        frame.append(String.format(Locale.US, "40%02X3B%02X", cur.length + 2, pid));
+        for (int i = 0; i < cur.length; i++) frame.append(String.format(Locale.US, "%02X", cur[i] & 0xFF));
+        while (frame.length() < 16) frame.append("00");
+        String rw = sendCmd(frame.toString(), 1500);
+        if (rw == null) return;
+        String c = rw.replace("\r", "").replace("\n", "").replace(" ", "").replace(">", "").toUpperCase(Locale.US);
+        if (c.contains("7F3B11") || c.contains("7F3B12") || c.contains("7F3B31")) {
+            setBodyWriteState(pid, false);
+        } else if (c.contains(String.format(Locale.US, "7B%02X", pid))) {
+            setBodyWriteState(pid, true);
         }
     }
 

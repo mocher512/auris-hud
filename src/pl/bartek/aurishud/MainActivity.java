@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CompoundButton;
@@ -59,6 +60,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private TextView tvLaneFlashVal;
     private TextView tvLightTimeVal;
     private TextView tvBodyStatus;
+    private boolean showUnsupportedBody = false;
     private TextView tvDriveStatus;
     private long lastOverheatBeepMs = 0L;
 
@@ -489,6 +491,14 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         // Inline status at the TOP of the card so the result is visible immediately!
         tvBodyStatus = makeInlineStatusView(dp);
         bodyCard.addView(tvBodyStatus);
+        tvBodyStatus.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showUnsupportedBody = !showUnsupportedBody;
+                syncOptionsUi();
+                return true;
+            }
+        });
         bodyCard.addView(makeDivider(dp));
 
         btnPwUpRemote = makeBodyPillToggle("Domykanie szyb z pilota", "Przytrzymaj ZAMKNIJ (2113 bit 2)", "13", 0, "20", dp, bodyCard);
@@ -623,7 +633,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     }
 
     private TextView makeBodyPillToggle(final String title, String subtitle, final String pidHex, final int byteIdx, final String maskHex, float dp, LinearLayout parent) {
-        return makePillToggle(title, subtitle, dp, parent, new View.OnClickListener() {
+        TextView bodyPill = makePillToggle(title, subtitle, dp, parent, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!ObdService.DATA.connected) {
@@ -643,6 +653,31 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 sendComfortCmdSilent("BODY_SET:" + pidHex + ":" + byteIdx + ":" + maskHex + ":" + valHex + ":" + title);
             }
         });
+        bodyPill.setTag(pidHex);
+        return bodyPill;
+    }
+
+    /** True when this car's body ECU refused a customize write for the PID (remembered per install). */
+    private boolean bodyWriteBlocked(String pidHex) {
+        return getSharedPreferences("aurishud", MODE_PRIVATE).getInt("body_wr_" + pidHex, -1) == 0;
+    }
+
+    /**
+     * Hides a body option this car does not support (read refused or write refused) together with the
+     * divider above it. The option stays in the app and shows up on cars that do support it.
+     * Returns 1 when hidden.
+     */
+    private int syncBodyRow(TextView pill, int state) {
+        if (pill == null || !(pill.getParent() instanceof View)) return 0;
+        boolean hide = !showUnsupportedBody && (state == -2 || bodyWriteBlocked(String.valueOf(pill.getTag())));
+        View row = (View) pill.getParent();
+        row.setVisibility(hide ? View.GONE : View.VISIBLE);
+        if (row.getParent() instanceof ViewGroup) {
+            ViewGroup card = (ViewGroup) row.getParent();
+            int idx = card.indexOfChild(row);
+            if (idx > 0) card.getChildAt(idx - 1).setVisibility(hide ? View.GONE : View.VISIBLE);
+        }
+        return hide ? 1 : 0;
     }
 
     private int getBodyStateByKey(String pidHex, int byteIdx, String maskHex) {
@@ -720,6 +755,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         stylePill(btnHazardAns, d.bodyHazardAns, d.customBusy || !d.connected);
         stylePill(btnWirelessBuzz, d.bodyWirelessBuzz, d.customBusy || !d.connected);
         stylePill(btnWirelessAutoLock, d.bodyWirelessAutoLock, d.customBusy || !d.connected);
+        int bodyHidden = 0;
+        bodyHidden += syncBodyRow(btnPwUpRemote, d.bodyPwUpRemote);
+        bodyHidden += syncBodyRow(btnPwDownRemote, d.bodyPwDownRemote);
+        bodyHidden += syncBodyRow(btnPwUpKey, d.bodyPwUpKey);
+        bodyHidden += syncBodyRow(btnPwDownKey, d.bodyPwDownKey);
+        bodyHidden += syncBodyRow(btnAutoLockSpd, d.bodyAutoLockSpd);
+        bodyHidden += syncBodyRow(btnAutoLockShift, d.bodyAutoLockShift);
+        bodyHidden += syncBodyRow(btnAutoUnlockShift, d.bodyAutoUnlockShift);
+        bodyHidden += syncBodyRow(btnHazardAns, d.bodyHazardAns);
+        bodyHidden += syncBodyRow(btnWirelessBuzz, d.bodyWirelessBuzz);
+        bodyHidden += syncBodyRow(btnWirelessAutoLock, d.bodyWirelessAutoLock);
+        if (tvLightTimeVal != null && tvLightTimeVal.getParent() instanceof View) {
+            boolean hideLight = !showUnsupportedBody && (d.bodyLightTime == -2 || bodyWriteBlocked("12"));
+            ((View) tvLightTimeVal.getParent()).setVisibility(hideLight ? View.GONE : View.VISIBLE);
+            if (hideLight) bodyHidden++;
+        }
 
         if (tvDriveStatus != null) {
             if (d.driveStatus.isEmpty()) {
@@ -747,6 +798,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         if (tvBodyStatus != null) {
             if (!d.connected) {
                 tvBodyStatus.setText("Połącz się z OBD-II, aby odczytać i zmieniać opcje 750/40.");
+                tvBodyStatus.setTextColor(Color.parseColor("#90A4AE"));
+            } else if (bodyHidden > 0 && !d.bodyStatus.startsWith("Zapis") && !d.bodyStatus.startsWith("Odczyt")) {
+                tvBodyStatus.setText("Ukryto " + bodyHidden + " funkcji, których ten samochód nie obsługuje. Przytrzymaj tutaj, aby je pokazać.");
                 tvBodyStatus.setTextColor(Color.parseColor("#90A4AE"));
             } else if (!d.bodyStatus.isEmpty()) {
                 tvBodyStatus.setText(d.bodyStatus);

@@ -10,6 +10,17 @@ fi
 echo $$ > "$PIDFILE"
 chmod 666 /sys/devices/platform/nwdpower/led_ctrl 2>/dev/null
 TICK=0
+MIN_B=60          # panel is effectively black below this (key_system_min_backlight=60; 45 looked switched off)
+PREV_MODE=
+LAST_B=
+saved_bright() {
+  V=$(cat "/data/local/tmp/bright_$1" 2>/dev/null)
+  case "$V" in ''|*[!0-9]*) V= ;; esac
+  if [ -z "$V" ] || [ "$V" -lt "$MIN_B" ] || [ "$V" -gt 255 ]; then
+    if [ "$1" = "night" ]; then V=75; else V=255; fi
+  fi
+  echo "$V"
+}
 while true; do
   # 1. Keep physical button LEDs ON only when car ACC/MCU is active and display is ON
   MCU=$(getprop sys.nwd.mcu.state 2>/dev/null)
@@ -18,24 +29,36 @@ while true; do
     if [ "$(cat /sys/devices/platform/nwdpower/led_ctrl 2>/dev/null)" != "1" ]; then
       echo 1 > /sys/devices/platform/nwdpower/led_ctrl 2>/dev/null
     fi
-    # 2. Enforce forced Day/Night brightness using the radio's own day/night settings
+    # 2. Day/Night brightness with memory: each mode keeps the last brightness the user set in it
+    #    (files bright_day / bright_night, raw 0..255). "auto" is left to the radio.
     DMODE=$(cat /data/local/tmp/display_mode 2>/dev/null)
-    if [ "$DMODE" = "day" ]; then
-      DP=$(settings get system mcu_back_light_day 2>/dev/null)
-      case "$DP" in ''|*[!0-9]*) DP=100 ;; esac
-      [ "$DP" -lt 5 ] || [ "$DP" -gt 100 ] && DP=100
-      TB=$((DP * 255 / 100))
-      CB=$(settings get system screen_brightness 2>/dev/null)
-      [ "$CB" != "$TB" ] && settings put system screen_brightness "$TB" 2>/dev/null
-    elif [ "$DMODE" = "night" ]; then
-      NP=$(settings get system mcu_back_light_night 2>/dev/null)
-      # mcu_back_light_night can hold garbage (seen: -1371154) -> never drive the backlight with it
-      case "$NP" in ''|*[!0-9]*) NP=40 ;; esac
-      [ "$NP" -lt 5 ] || [ "$NP" -gt 100 ] && NP=40
-      TB=$((NP * 255 / 100))
-      CB=$(settings get system screen_brightness 2>/dev/null)
-      [ "$CB" != "$TB" ] && settings put system screen_brightness "$TB" 2>/dev/null
+    if [ "$DMODE" = "day" ] || [ "$DMODE" = "night" ]; then
+      if [ "$DMODE" != "$PREV_MODE" ]; then
+        TB=$(saved_bright "$DMODE")
+        settings put system screen_brightness "$TB" 2>/dev/null
+        LAST_B=$TB
+      else
+        CB=$(settings get system screen_brightness 2>/dev/null)
+        case "$CB" in ''|*[!0-9]*) CB=$LAST_B ;; esac
+        if [ "$CB" != "$LAST_B" ]; then
+          # changed by the user (slider) - make sure it is not a mode switch in progress
+          sleep 1
+          M2=$(cat /data/local/tmp/display_mode 2>/dev/null)
+          if [ "$M2" = "$DMODE" ]; then
+            CB=$(settings get system screen_brightness 2>/dev/null)
+            case "$CB" in ''|*[!0-9]*) CB=$LAST_B ;; esac
+            if [ "$CB" -lt "$MIN_B" ]; then
+              CB=$MIN_B
+              settings put system screen_brightness "$CB" 2>/dev/null
+            fi
+            [ "$CB" -gt 255 ] && CB=255
+            echo "$CB" > "/data/local/tmp/bright_$DMODE"
+            LAST_B=$CB
+          fi
+        fi
+      fi
     fi
+    PREV_MODE=$DMODE
   else
     if [ "$(cat /sys/devices/platform/nwdpower/led_ctrl 2>/dev/null)" != "0" ]; then
       echo 0 > /sys/devices/platform/nwdpower/led_ctrl 2>/dev/null
