@@ -476,20 +476,35 @@ final class HudV3 {
         // Bottom row: trip average (left) + BIG live engine efficiency (right)
         float r3 = y2 - 19f;
         String avg = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
-        text(c, avg, x1 + 9f, r3, 22f, TXT, Paint.Align.LEFT, tfBlack);
+        text(c, avg, x1 + 9f, r3, 29f, TXT, Paint.Align.LEFT, tfBlack);
         text(c, "średnio", x1 + 9f, y2 - 6f, 12f, LBL, Paint.Align.LEFT, tfBold);
         String ef;
         int efCol;
         if (!iceOn) {
-            ef = "EV"; efCol = GREEN[2];
+            // Electric drive: estimated efficiency of the electric path (drops with battery current),
+            // same model as the legacy dashboard. Motivates easing off the pedal in EV.
+            if (d.speedKmh < 3) {
+                ef = "--"; efCol = 0xFF9FB2C0;
+            } else {
+                int ee = evEffPct(d.hvCurrentA);
+                ef = ee + "%"; efCol = ee >= 90 ? GREEN[2] : (ee >= 78 ? AMBER[2] : 0xFFFF8A8A);
+            }
         } else {
             float eta = etaPct(d);
             if (eta > 1f) { ef = Math.round(eta) + "%"; efCol = eta >= 34f ? GREEN[2] : AMBER[2]; }
             else { ef = "--"; efCol = 0xFF9FB2C0; }
         }
-        float efs = fit(ef, (x2 - x1) * 0.52f, 40f, tfBlack);
+        float efs = fit(ef, (x2 - x1) * 0.50f, 40f, tfBlack);
         text(c, ef, x2 - 8f, r3, efs, efCol, Paint.Align.RIGHT, tfBlack);
-        text(c, "sprawność", x2 - 8f, y2 - 6f, 12f, LBL, Paint.Align.RIGHT, tfBold);
+        text(c, iceOn ? "sprawność" : "sprawn. EV", x2 - 8f, y2 - 6f, 12f, LBL, Paint.Align.RIGHT, tfBold);
+    }
+
+    /** Estimated efficiency of the electric path vs battery current (A, + = discharge). Heuristic, not measured. */
+    static int evEffPct(float amps) {
+        if (amps < -3.0f) return Math.max(55, Math.round(90f - Math.abs(amps) * 0.8f));
+        if (amps <= 4.0f) return 100;
+        if (amps <= 24.0f) return Math.max(78, Math.round(96f - (amps - 4f) * 0.75f));
+        return Math.max(55, Math.round(80f - (amps - 24f) * 0.50f));
     }
 
     static float etaPct(ObdData d) {
