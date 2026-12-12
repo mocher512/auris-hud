@@ -419,7 +419,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         root.addView(makeSectionHeader("RZADKIE: KOMFORT I KIERUNKOWSKAZY (ECU 7C0)", "#4FC3F7", dp));
 
         LinearLayout laneTile = makeActionTile(
-            "↔  Kierunkowskaz autostradowy (7C0 / 750)",
+            "↔  Kierunkowskaz autostradowy (liczba mrugnięć)",
             "Odczytywanie...",
             "#142530", "#29B6F6", "#B3E5FC", dp,
             new View.OnClickListener() {
@@ -760,15 +760,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         }
         if (tvLaneFlashVal != null) {
             if (d.meterLaneFlashRaw >= 0) {
-                tvLaneFlashVal.setText("7C0 21AF: " + meterLaneLabel(d.meterLaneFlashRaw) + " (kliknij, aby zmienić)");
-            } else if (d.bodyLaneFlash >= 0) {
-                tvLaneFlashVal.setText("750/40 2119: " + laneFlashLabel(d.bodyLaneFlash) + " (kliknij, aby zmienić)");
-            } else if (d.bodyLane86Raw >= 0) {
-                tvLaneFlashVal.setText(String.format("750/40 2186: 0x%02X (kliknij, aby zmienić)", d.bodyLane86Raw));
-            } else if (d.meterLaneFlashRaw == -2 && d.bodyLaneFlash == -2) {
-                tvLaneFlashVal.setText("Nieobsługiwane w 7C0 21AF / 750 2119");
+                tvLaneFlashVal.setText("Ostatnio zapisane: " + meterLaneLabel(d.meterLaneFlashRaw) + " (kliknij, aby zmienić)");
             } else {
-                tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 mrugnięć");
+                tvLaneFlashVal.setText("Kliknij, aby wybrać: OFF / 3 / 5 / 7 (auto nie pozwala odczytać)");
             }
         }
         if (tvLightTimeVal != null) {
@@ -816,25 +810,14 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             Toast.makeText(this, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
             return;
         }
-        final boolean use7c0 = ObdService.DATA.meterLaneFlashRaw >= 0;
-        final boolean use750 = !use7c0 && ObdService.DATA.bodyLaneFlash >= 0;
-        if (!use7c0 && !use750 && ObdService.DATA.meterLaneFlashRaw == -2 && ObdService.DATA.bodyLaneFlash == -2) {
-            Toast.makeText(this, "Brak obsługi kierunkowskazu w 7C0 21AF i 750 2119", Toast.LENGTH_SHORT).show();
-            return;
-        }
         final String[] labels = {"Wyłączony (OFF)", "3 mrugnięcia", "5 mrugnięć", "7 mrugnięć"};
         final int[] blinks = {0, 3, 5, 7};
-        final String[] vals750 = {"00", "80", "90", "A0"};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(use7c0 ? "Kierunkowskaz autostradowy (7C0 21AF)" : "Kierunkowskaz autostradowy (750/40)")
+            .setTitle("Kierunkowskaz autostradowy (lekkie dotknięcie)")
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int w) {
-                    if (use7c0 || !use750) {
-                        sendComfortCmdSilent("METER_LANE:" + blinks[w]);
-                    } else {
-                        sendComfortCmdSilent("BODY_SET:19:2:F0:" + vals750[w] + ":Kierunkowskaz " + labels[w]);
-                    }
+                    sendComfortCmdSilent("METER_LANE:" + blinks[w]);
                 }
             })
             .setNegativeButton("Anuluj", null)
@@ -842,16 +825,6 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     }
 
     private static String meterLaneLabel(int raw) {
-        if ((raw & 0x38) != 0 && (raw & 0xC0) == 0) {
-            int c = (raw >> 3) & 0x07;
-            if (c == 0) return "OFF";
-            if (c == 1) return "3 mrugnięcia";
-            if (c == 2) return "4 mrugnięcia";
-            if (c == 3) return "5 mrugnięć";
-            if (c == 4) return "6 mrugnięć";
-            if (c == 5) return "7 mrugnięć";
-            return String.format("0x%02X", raw);
-        }
         int c = (raw >> 6) & 0x03;
         if (c == 0) return "OFF";
         if (c == 1) return "3 mrugnięcia";

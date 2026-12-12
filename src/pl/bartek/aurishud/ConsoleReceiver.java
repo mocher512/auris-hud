@@ -13,9 +13,30 @@ import android.util.Log;
  */
 public class ConsoleReceiver extends BroadcastReceiver {
     public static final String ACTION_RAW = "pl.bartek.aurishud.RAW";
+    /** Offscreen HUD render: --ei w 285 --ei h 720 --ei state N (0 = live data, 1..8 = demo states). PNGs go to the app's external files dir. */
+    public static final String ACTION_SNAP = "pl.bartek.aurishud.SNAP";
+
+    private static void snap(Context context, Intent intent) {
+        int w = intent.getIntExtra("w", 285), h = intent.getIntExtra("h", 720), state = intent.getIntExtra("state", 0);
+        try {
+            android.graphics.Bitmap bm = HudView.renderSnapshot(context.getApplicationContext(), w, h,
+                state == 0 ? ObdService.DATA : HudV3.demo(state));
+            java.io.File f = new java.io.File(context.getExternalFilesDir(null), "snap_" + state + "_" + w + "x" + h + ".png");
+            java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+            bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+            os.close();
+            Log.i("AurisSNAP", "saved " + f.getAbsolutePath());
+        } catch (Exception e) {
+            Log.e("AurisSNAP", "snapshot failed", e);
+        }
+    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent != null && ACTION_SNAP.equals(intent.getAction())) {
+            snap(context, intent);
+            return;
+        }
         if (intent == null || !ACTION_RAW.equals(intent.getAction())) return;
         String cmd = intent.getStringExtra("cmd");
         if (cmd == null || cmd.trim().isEmpty()) return;

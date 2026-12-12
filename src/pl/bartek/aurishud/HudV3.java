@@ -1,0 +1,860 @@
+package pl.bartek.aurishud;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Build;
+
+/**
+ * v3.0 narrow HUD layout (approved mockup docs/hud_v3_mockup.html).
+ * Everything is drawn in a logical 285 x 720 coordinate space and scaled uniformly,
+ * so the split-screen column on the K2401 (HUD_W ~285 px) is 1:1 and phones scale up.
+ *
+ * Top band = speed + ELM status, state word + RPM (or EV badge), one thick coach bar and big numbers.
+ * Body = fuel card, battery card, BAT HV / SILNIK tiles, ICE kW column (hidden in EV) and EV kW column.
+ */
+final class HudV3 {
+    static final float BASE_W = 285f;
+    static final float BASE_H = 720f;
+
+    // Palette {bg, border, text}
+    private static final int[] GREEN = {0xFF0D3520, 0xFF00E676, 0xFF7CFFB2};
+    private static final int[] AMBER = {0xFF33270A, 0xFFFFC400, 0xFFFFD966};
+    private static final int[] BLUE = {0xFF0B2338, 0xFF40A9FF, 0xFF8CCBFF};
+    private static final int[] RED = {0xFF3A0D10, 0xFFFF5252, 0xFFFF8A8A};
+    private static final int[] RED_STILL = {0xFF2E0E11, 0xFFFF5252, 0xFFFF8A8A};
+    private static final int[] GREY = {0xFF151B22, 0xFF33414D, 0xFF9FB2C0};
+
+    private static final int TXT = 0xFFE8EEF2;
+    private static final int LBL = 0xFF8FA3B3;
+    private static final int SUB = 0xFFC9D6DF;
+    private static final int CARD = 0xFF111821;
+    private static final int CARD_BD = 0xFF1D2833;
+
+    private static final int K_HEADROOM = 1, K_METER = 2, K_BRAKE_OK = 3, K_BRAKE_HARD = 4, K_TEXT = 5, K_REGEN = 6;
+
+    private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface tfBlack;
+    private final Typeface tfBold;
+    private final RectF tmp = new RectF();
+
+    // Hit areas in SCREEN pixels (filled on every draw)
+    final RectF hitTop = new RectF();
+    final RectF hitCoach = new RectF();
+    final RectF hitFuel = new RectF();
+    final RectF hitSoc = new RectF();
+    final RectF hitTemps = new RectF();
+    final RectF hitOpt = new RectF();
+    final RectF hitDtc = new RectF();
+    final RectF hitFan = new RectF();
+    final RectF hitLog = new RectF();
+    float scale = 1f;
+
+    HudV3() {
+        pStroke.setStyle(Paint.Style.STROKE);
+        tfBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+        tfBlack = Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, 900, false) : tfBold;
+    }
+
+    /** Use the v3 column layout for narrow / portrait views; wide landscape keeps the legacy dashboard. */
+    static boolean wants(int w, int h) {
+        return w > 0 && h > 0 && w < h * 0.8f;
+    }
+
+    // ------------------------------------------------------------------ band state
+    private static final class Band {
+        int[] pal = GREEN;
+        boolean pulse;
+        String word = "";
+        boolean evBadge;
+        String rpm = null;
+        int kind = K_TEXT;
+        float barFrac;        // 0..1 fill (headroom / brake / regen) or needle position (meter)
+        int barCol;
+        String lblRight = "";
+        int lblRightCol;
+        String lblLeft = "";
+        int lblLeftCol;
+        String big = "";
+        int bigCol;
+        String small = "";
+        String line1 = "", line2 = "";
+    }
+
+    private Band computeBand(ObdData d) {
+        Band b = new Band();
+        boolean live = d.connected && d.canResponding;
+        boolean iceOn = d.iceRpm >= 100;
+        if (!live) {
+            b.pal = GREY;
+            b.word = d.connected ? "CZEKAM NA READY" : "BRAK ELM";
+            b.kind = K_TEXT;
+            b.line1 = shortStr(d.statusText, 34);
+            b.line2 = d.connected ? "Dane ruszą po włączeniu READY" : "Łączę z adapterem OBD…";
+            return b;
+        }
+        if (iceOn) b.rpm = String.valueOf(Math.round(d.iceRpm / 10f) * 10);
+        else b.evBadge = true;
+
+        if (d.iceTempC >= 95) {
+            b.pal = RED;
+            b.pulse = true;
+            b.word = "SILNIK " + d.iceTempC + "°";
+            b.kind = K_TEXT;
+            b.line1 = "Odciąż silnik, zjedź gdy możesz.";
+            b.line2 = "Sprawdź płyn chłodniczy.";
+            return b;
+        }
+
+        if (d.isBraking) {
+            float regenKw = Math.max(0f, -d.hvPowerKw);
+            if (d.isPureRegen) {
+                b.pal = GREEN;
+                b.word = "REKUPERACJA";
+                b.kind = K_BRAKE_OK;
+                b.barFrac = d.brakeRegenLoadPct / 100f;
+                b.barCol = d.brakeRegenLoadPct >= 90 ? 0xFFFFC400 : 0xFF00C853;
+                b.lblRight = "klocki ▸";
+                b.lblRightCol = 0xFFFF8A8A;
+                b.big = fmtKw(regenKw) + " kW";
+                b.bigCol = GREEN[2];
+            } else {
+                b.pal = RED_STILL;
+                b.word = "HAMUJ LŻEJ";
+                b.kind = K_BRAKE_HARD;
+                b.barFrac = d.brakeRegenPct / 100f;
+                b.lblLeft = "odzysk " + Math.round(regenKw) + " kW";
+                b.lblLeftCol = 0xFF8CCBFF;
+                b.lblRight = "klocki";
+                b.lblRightCol = 0xFFFF8A8A;
+                b.big = (100 - d.brakeRegenPct) + "% w klocki";
+                b.bigCol = 0xFFFF6B6B;
+            }
+            return b;
+        }
+
+        if (iceOn) {
+            boolean idleCheck = "S3".equals(d.warmupStage) && d.speedKmh < 12;
+            boolean engineBraking = d.icePowerKw <= 0.6f && d.speedKmh >= 15
+                && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
+            if (idleCheck) {
+                b.pal = AMBER;
+                b.word = "IDLE CHECK";
+                b.kind = K_TEXT;
+                b.line1 = "Test biegu jałowego (S3→S4).";
+                b.line2 = "Silnik zgaśnie sam za ~10 s.";
+                return b;
+            }
+            if (d.speedKmh < 3) {
+                // Standstill with ICE running: warm-up / charging. No "add throttle" advice here.
+                boolean charging = d.hvPowerKw < -0.3f;
+                b.pal = BLUE;
+                b.word = isWarmup(d.warmupStage) ? "ROZGRZEWA" : (charging ? "ŁADUJE" : "POSTÓJ");
+                b.kind = K_TEXT;
+                b.line1 = isWarmup(d.warmupStage)
+                    ? ("Postój: silnik się grzeje (" + d.warmupStage + ").")
+                    : "Postój: silnik pracuje.";
+                b.line2 = charging ? ("Ładuje baterię " + fmtKw(-d.hvPowerKw) + " kW") : "";
+                b.big = String.format("%.1f L/h", d.instantFuelLh);
+                b.bigCol = BLUE[2];
+                return b;
+            }
+            if (engineBraking) {
+                b.pal = BLUE;
+                b.word = "HAM. SILNIKIEM";
+                b.kind = K_TEXT;
+                b.line1 = "Silnik bez paliwa (0.0 L).";
+                b.line2 = d.speedKmh >= 68 ? "Obroty ochronne powyżej ~70 km/h." : "";
+                return b;
+            }
+            float pwr = d.icePowerKw;
+            float pos;
+            if (pwr < 12f) {
+                pos = 0.30f * Math.max(0f, pwr / 12f);
+                b.pal = AMBER;
+                b.word = "DODAJ GAZU";
+            } else if (pwr <= 24f && d.iceRpm <= 2300) {
+                pos = 0.30f + 0.40f * ((pwr - 12f) / 12f);
+                b.pal = GREEN;
+                b.word = "OPTIMUM";
+            } else {
+                pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 24f) / 26f));
+                if (pwr <= 24f) pos = 0.72f; // high RPM at moderate load
+                b.pal = AMBER;
+                b.word = pwr > 30f ? "ZA DUŻO GAZU" : "UJMIJ GAZU";
+            }
+            b.kind = K_METER;
+            b.barFrac = pos;
+            b.big = fmtKw(pwr) + " kW";
+            b.bigCol = b.pal[2];
+            b.small = d.instantFuelLkwh > 0.1f ? String.format("%.2f L/kWh", d.instantFuelLkwh) : "";
+            return b;
+        }
+
+        // ===== EV (engine off) =====
+        if (d.hvPowerKw < -0.5f && d.speedKmh >= 3) {
+            float regenKw = -d.hvPowerKw;
+            float lim = Math.max(5f, Math.abs(d.cclKw));
+            b.pal = BLUE;
+            b.word = "ODZYSK";
+            b.kind = K_REGEN;
+            b.barFrac = Math.min(1f, regenKw / lim);
+            b.barCol = 0xFF2F8CFF;
+            b.lblRight = "limit ▸";
+            b.lblRightCol = BLUE[2];
+            b.big = "−" + fmtKw(regenKw) + " kW";
+            b.bigCol = BLUE[2];
+            return b;
+        }
+        float used = Math.max(0f, d.hvPowerKw);
+        float thr = evThreshold(d);
+        float ratio = thr > 0.5f ? used / thr : 0f;
+        b.kind = K_HEADROOM;
+        b.barFrac = Math.min(1f, ratio);
+        b.lblRight = "start silnika ▸";
+        b.lblRightCol = AMBER[2];
+        if (ratio >= 0.7f) {
+            b.pal = AMBER;
+            b.word = "MAX EV";
+            b.barCol = 0xFFFFC400;
+            b.bigCol = AMBER[2];
+        } else {
+            b.pal = GREEN;
+            b.word = d.speedKmh < 3 ? "POSTÓJ" : (used <= 3f ? "GLIDE" : "JAZDA EV");
+            b.barCol = 0xFF00C853;
+            b.bigCol = GREEN[2];
+        }
+        b.big = fmtKw(used) + " kW";
+        return b;
+    }
+
+    // ------------------------------------------------------------------ draw
+    void draw(Canvas c, int w, int h, ObdData d) {
+        float s = Math.min(w / BASE_W, h / BASE_H);
+        scale = s;
+        float W = w / s;
+        float H = h / s;
+        long now = System.currentTimeMillis();
+        boolean flash = ((now / 500L) % 2L) == 0L;
+
+        c.drawColor(0xFF0A0E14);
+        c.save();
+        c.scale(s, s);
+
+        float pad = 6f, gap = 6f;
+        float bandTop = pad, bandBot = pad + 222f;
+        float botTop = H - pad - 54f, botBot = H - pad;
+        float bodyTop = bandBot + gap, bodyBot = botTop - gap;
+
+        Band b = computeBand(d);
+        drawBand(c, pad, bandTop, W - pad, bandBot, d, b, flash);
+        setHit(hitTop, pad, bandTop, W - pad, bandTop + 52f, s);
+        setHit(hitCoach, pad, bandTop + 52f, W - pad, bandBot, s);
+
+        // ---- body
+        float leftW = Math.max(150f, (W - 2 * pad) * 0.53f);
+        float lx1 = pad, lx2 = pad + leftW;
+        float fuelBot = bodyTop + 120f;
+        drawFuel(c, lx1, bodyTop, lx2, fuelBot, d);
+        setHit(hitFuel, lx1, bodyTop, lx2, fuelBot, s);
+        float socTop = fuelBot + 5f, socBot = socTop + 96f;
+        drawSoc(c, lx1, socTop, lx2, socBot, d);
+        setHit(hitSoc, lx1, socTop, lx2, socBot, s);
+        float tTop = socBot + 5f;
+        drawTiles(c, lx1, tTop, lx2, bodyBot, d, flash);
+        setHit(hitTemps, lx1, tTop, lx2, bodyBot, s);
+
+        float rx1 = lx2 + 5f, rx2 = W - pad;
+        boolean iceOn = d.iceRpm >= 100;
+        if (iceOn) {
+            float mid = (rx1 + rx2) * 0.5f;
+            drawIceCol(c, rx1, bodyTop, mid - 2.5f, bodyBot, d);
+            drawEvCol(c, mid + 2.5f, bodyTop, rx2, bodyBot, d, false);
+        } else {
+            drawEvCol(c, rx1, bodyTop, rx2, bodyBot, d, true);
+        }
+
+        drawButtons(c, pad, botTop, W - pad, botBot, d, s);
+        c.restore();
+    }
+
+    private void drawBand(Canvas c, float x1, float y1, float x2, float y2, ObdData d, Band b, boolean flash) {
+        int bd = b.pal[1];
+        if (b.pulse && !flash) bd = 0xFF8A1C22;
+        roundBox(c, x1, y1, x2, y2, 12f, b.pal[0], bd, 2f);
+        if (b.pulse && flash) {
+            pStroke.setColor(0x66FF5252);
+            pStroke.setStrokeWidth(6f);
+            tmp.set(x1 - 2f, y1 - 2f, x2 + 2f, y2 + 2f);
+            c.drawRoundRect(tmp, 14f, 14f, pStroke);
+        }
+        float ix1 = x1 + 12f, ix2 = x2 - 12f;
+        boolean live = d.connected && d.canResponding;
+
+        // Row 1: speed + km/h | ELM dot + Hz
+        String spd = live ? String.valueOf(d.speedKmh) : "--";
+        float spdBase = y1 + 6f + 36f;
+        text(c, spd, ix1, spdBase, 48f, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
+        float spdW = pText.measureText(spd);
+        text(c, "km/h", ix1 + spdW + 3f, spdBase, 13f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
+
+        String conn;
+        int dotCol;
+        if (d.canSniffBusy) {
+            conn = "CAN " + d.canSniffSecLeft + "s";
+            dotCol = 0xFFB388FF;
+        } else if (live) {
+            conn = String.format("%s %.1f Hz", d.isStn ? "STN" : "ELM", d.refreshHz);
+            dotCol = d.refreshHz >= 2f ? 0xFF00E676 : (d.refreshHz >= 1f ? 0xFFFFD600 : 0xFFFFAB40);
+        } else if (d.connected) {
+            conn = "ELM czeka";
+            dotCol = 0xFFFFD600;
+        } else {
+            conn = d.reconnecting ? "ELM łączy…" : "ELM brak";
+            dotCol = 0xFFFF5252;
+        }
+        float connSize = 13f;
+        text(c, conn, ix2, y1 + 6f + 18f, connSize, dotCol == 0xFF00E676 ? 0xFF7CFFB2 : dotCol, Paint.Align.RIGHT, tfBold);
+        float connW = pText.measureText(conn);
+        pFill.setColor(dotCol);
+        c.drawCircle(ix2 - connW - 9f, y1 + 6f + 13.5f, 4.5f, pFill);
+
+        // Row 2: state word | RPM or EV badge
+        float r2Top = y1 + 56f, r2Bot = r2Top + 46f;
+        float r2Cy = (r2Top + r2Bot) * 0.5f;
+        float rightW = 0f;
+        if (live && b.rpm != null) {
+            float rpmSize = 46f;
+            pText.setTypeface(tfBold);
+            pText.setTextSize(12f);
+            float obrW = pText.measureText(" obr");
+            text(c, " obr", ix2, r2Cy + rpmSize * 0.36f, 12f, 0xFF7E909E, Paint.Align.RIGHT, tfBold);
+            text(c, b.rpm, ix2 - obrW, r2Cy + rpmSize * 0.36f, rpmSize, 0xFFFFFFFF, Paint.Align.RIGHT, tfBlack);
+            rightW = pText.measureText(b.rpm) + obrW;
+        } else if (live && b.evBadge) {
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(24f);
+            float tw = pText.measureText("EV");
+            float bw = tw + 24f, bh = 34f;
+            roundBox(c, ix2 - bw, r2Cy - bh / 2f, ix2, r2Cy + bh / 2f, 8f, GREEN[0], GREEN[1], 2f);
+            text(c, "EV", ix2 - bw / 2f, r2Cy + 24f * 0.36f, 24f, GREEN[2], Paint.Align.CENTER, tfBlack);
+            rightW = bw;
+        }
+        float wordMax = (ix2 - ix1) - rightW - 8f;
+        float wordSize = fit(b.word, wordMax, b.pal == GREY ? 22f : 26f, tfBlack);
+        text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
+
+        // Row 3: coach bar
+        float barTop = r2Bot + 10f, barBot = barTop + 40f;
+        float lblBase = barBot + 4f + 12f;
+        float bigBase = y2 - 10f;
+        switch (b.kind) {
+            case K_HEADROOM:
+            case K_BRAKE_OK:
+            case K_REGEN: {
+                int track = b.kind == K_BRAKE_OK ? 0xFF14261C : (b.kind == K_REGEN ? 0xFF10202E : 0xFF1A2A22);
+                int stripe = b.kind == K_HEADROOM ? 0xFFFFC400 : (b.kind == K_BRAKE_OK ? 0xFFE53935 : 0xFF40A9FF);
+                c.save();
+                tmp.set(ix1, barTop, ix2, barBot);
+                pFill.setColor(track);
+                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                float fw = (ix2 - ix1) * clamp01(b.barFrac);
+                if (fw > 1f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 20f), barBot);
+                    pFill.setColor(b.barCol);
+                    c.drawRoundRect(tmp, 10f, 10f, pFill);
+                }
+                pFill.setColor(stripe);
+                c.drawRect(ix2 - 4f, barTop + 3f, ix2, barBot - 3f, pFill);
+                c.restore();
+                text(c, b.lblRight, ix2, lblBase, 13f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
+                break;
+            }
+            case K_BRAKE_HARD: {
+                float split = ix1 + (ix2 - ix1) * clamp01(b.barFrac);
+                tmp.set(ix1, barTop, ix2, barBot);
+                pFill.setColor(0xFFE53935);
+                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                if (split > ix1 + 1f) {
+                    c.save();
+                    c.clipRect(ix1, barTop, split, barBot);
+                    pFill.setColor(0xFF2F8CFF);
+                    c.drawRoundRect(tmp, 10f, 10f, pFill);
+                    c.restore();
+                }
+                text(c, b.lblLeft, ix1, lblBase, 13f, b.lblLeftCol, Paint.Align.LEFT, tfBold);
+                text(c, b.lblRight, ix2, lblBase, 13f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
+                break;
+            }
+            case K_METER: {
+                tmp.set(ix1, barTop, ix2, barBot);
+                c.save();
+                c.clipRect(ix1, barTop, ix2, barBot);
+                float bw = ix2 - ix1;
+                float a = ix1 + bw * 0.30f, z = ix1 + bw * 0.70f;
+                pFill.setColor(0xFF2A3542);
+                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                pFill.setColor(0xFF1F7A45);
+                c.drawRect(a, barTop, z, barBot, pFill);
+                pFill.setColor(0xFF5A4510);
+                c.save();
+                c.clipRect(z, barTop, ix2, barBot);
+                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                c.restore();
+                c.restore();
+                float nx = ix1 + bw * Math.max(0.02f, Math.min(0.98f, b.barFrac));
+                tmp.set(nx - 4f, barTop - 5f, nx + 4f, barBot + 5f);
+                pFill.setColor(0xAA000000);
+                c.drawRoundRect(tmp.left - 1.5f, tmp.top - 1f, tmp.right + 1.5f, tmp.bottom + 1f, 4f, 4f, pFill);
+                pFill.setColor(0xFFFFFFFF);
+                c.drawRoundRect(tmp, 3f, 3f, pFill);
+                text(c, "+ gazu", ix1, lblBase, 13f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
+                text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, 13f, GREEN[2], Paint.Align.CENTER, tfBold);
+                text(c, "− gazu", ix2, lblBase, 13f, 0xFF9FB2C0, Paint.Align.RIGHT, tfBold);
+                break;
+            }
+            default: {
+                float l1 = fit(b.line1, ix2 - ix1, 16f, tfBold);
+                text(c, b.line1, ix1, barTop + 14f, l1, b.pal == GREY ? 0xFFB8C7D2 : lighten(b.pal), Paint.Align.LEFT, tfBold);
+                if (!b.line2.isEmpty()) {
+                    float l2 = fit(b.line2, ix2 - ix1, 16f, tfBold);
+                    text(c, b.line2, ix1, barTop + 14f + 21f, l2, b.pal == GREY ? 0xFF8FA3B3 : lighten(b.pal), Paint.Align.LEFT, tfBold);
+                }
+                break;
+            }
+        }
+        if (!b.big.isEmpty()) {
+            float bs = fit(b.big, (ix2 - ix1) * (b.small.isEmpty() ? 1f : 0.55f), 34f, tfBlack);
+            text(c, b.big, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
+            if (!b.small.isEmpty()) {
+                float bw = pText.measureText(b.big);
+                float ss = fit(b.small, (ix2 - ix1) - bw - 8f, 20f, tfBold);
+                text(c, b.small, ix1 + bw + 8f, bigBase, ss, b.bigCol, Paint.Align.LEFT, tfBold);
+            }
+        }
+    }
+
+    private void drawFuel(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
+        roundBox(c, x1, y1, x2, y2, 10f, CARD, CARD_BD, 1f);
+        boolean iceOn = d.iceRpm >= 100;
+        boolean perKm = d.speedKmh >= 3 || !iceOn;
+        text(c, perKm ? "SPALANIE  L/100" : "SPALANIE  L/h", x1 + 9f, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
+
+        String stage = d.warmupStage;
+        boolean hasStage = stage != null && !stage.isEmpty() && !"--".equals(stage);
+        float badgeW = 0f;
+        float rowCy = y1 + 21f + 24f;
+        if (hasStage) {
+            boolean s4 = "S4".equals(stage);
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(22f);
+            badgeW = pText.measureText(stage) + 16f;
+            int[] pal = s4 ? GREEN : BLUE;
+            roundBox(c, x2 - 7f - badgeW, rowCy - 17f, x2 - 7f, rowCy + 17f, 8f, pal[0], pal[1], 2f);
+            text(c, stage, x2 - 7f - badgeW / 2f, rowCy + 22f * 0.36f, 22f, pal[2], Paint.Align.CENTER, tfBlack);
+        }
+        float fuel = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
+        String fs = String.format("%.1f", fuel);
+        float fsz = fit(fs, (x2 - x1) - 18f - badgeW - 4f, 48f, tfBlack);
+        text(c, fs, x1 + 9f, rowCy + 17f, fsz, iceOn ? TXT : GREEN[2], Paint.Align.LEFT, tfBlack);
+
+        float r3 = y1 + 21f + 48f + 3f + 21f;
+        String avg = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
+        text(c, avg, x1 + 9f, r3, 24f, TXT, Paint.Align.LEFT, tfBlack);
+        text(c, "średnio", x1 + 9f, r3 + 15f, 13f, LBL, Paint.Align.LEFT, tfBold);
+        float c2 = x1 + 9f + Math.max(52f, (x2 - x1) * 0.40f);
+        text(c, d.tripEvPct + "%", c2, r3, 24f, GREEN[2], Paint.Align.LEFT, tfBlack);
+        text(c, "trasy na EV", c2, r3 + 15f, 13f, LBL, Paint.Align.LEFT, tfBold);
+    }
+
+    private void drawSoc(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
+        roundBox(c, x1, y1, x2, y2, 10f, CARD, CARD_BD, 1f);
+        float barW = 18f;
+        float bx2 = x2 - 7f, bx1 = bx2 - barW;
+        float by1 = y1 + 6f, by2 = y2 - 6f;
+        tmp.set(bx1, by1, bx2, by2);
+        pFill.setColor(0xFF1E2933);
+        c.drawRoundRect(tmp, 6f, 6f, pFill);
+        float frac = clamp01((d.socPct - 35f) / 45f);
+        if (frac > 0.01f) {
+            tmp.set(bx1, by2 - (by2 - by1) * frac, bx2, by2);
+            pFill.setColor(d.socPct < 42f ? 0xFFFFC400 : 0xFF00E676);
+            c.drawRoundRect(tmp, 6f, 6f, pFill);
+        }
+        float tickY = by2 - (by2 - by1) * 0.555f;
+        pFill.setColor(0xCCE8EEF2);
+        c.drawRect(bx1 - 2f, tickY - 1f, bx2 + 2f, tickY + 1f, pFill);
+
+        float lx = x1 + 9f;
+        text(c, "BATERIA HV", lx, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
+        boolean has = d.socPct > 0.5f;
+        String soc = has ? String.valueOf(Math.round(d.socPct)) : "--";
+        float base = y1 + 21f + 35f;
+        text(c, soc, lx, base, 46f, TXT, Paint.Align.LEFT, tfBlack);
+        float sw = pText.measureText(soc);
+        if (has) text(c, "%", lx + sw + 1f, base, 20f, TXT, Paint.Align.LEFT, tfBlack);
+
+        float yb = y2 - 8f;
+        float colW = (bx1 - 6f) - lx;
+        String inv = "INW " + tempStr(d.invTempC);
+        String mg2 = "MG2 " + tempStr(d.mg2TempC);
+        float ts = Math.min(fit(inv + "  " + mg2, colW, 13f, tfBold), 13f);
+        drawLabelVal(c, "INW ", tempStr(d.invTempC), lx, yb, ts);
+        pText.setTextSize(ts);
+        pText.setTypeface(tfBold);
+        float mw = pText.measureText(mg2);
+        drawLabelVal(c, "MG2 ", tempStr(d.mg2TempC), lx + colW - mw, yb, ts);
+    }
+
+    private void drawLabelVal(Canvas c, String lbl, String val, float x, float y, float size) {
+        text(c, lbl, x, y, size, LBL, Paint.Align.LEFT, tfBold);
+        float lw = pText.measureText(lbl);
+        text(c, val, x + lw, y, size, SUB, Paint.Align.LEFT, tfBold);
+    }
+
+    private void drawTiles(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean flash) {
+        float tw = (x2 - x1 - 6f) / 2f;
+        // BAT HV
+        int[] bs = null;
+        if (d.hvTempMaxC > -90) {
+            if (d.hvTempMaxC >= 42) bs = RED;
+            else if (d.hvTempMaxC >= 36) bs = AMBER;
+            else if (d.hvTempMaxC < 10) bs = BLUE;
+        }
+        float kw = d.hvPowerKw;
+        String bv;
+        int bc;
+        String bu;
+        if (Math.abs(kw) < 0.05f) {
+            bv = "0.0"; bc = TXT; bu = "kW";
+        } else if (kw > 0f) {
+            bv = "+" + fmtKw(kw); bc = GREEN[2]; bu = "kW oddaje";
+        } else {
+            bv = "−" + fmtKw(-kw); bc = BLUE[2]; bu = "kW ładuje";
+        }
+        drawTile(c, x1, y1, x1 + tw, y2, "BAT HV", tempNum(d.hvTempMaxC), bs, bv, bc, bu, null, 0, null, false, flash);
+
+        // SILNIK
+        int[] es = null;
+        boolean hot = d.iceTempC >= 95;
+        if (d.iceTempC > -90) {
+            if (hot) es = RED;
+            else if (d.iceTempC < 40) es = BLUE;
+        }
+        String ev;
+        int ec;
+        String eu;
+        if (d.iceRpm < 100) {
+            ev = "EV"; ec = GREEN[2]; eu = "wyłączony";
+        } else {
+            float eta = (d.instantBsfcGkwh > 120f) ? Math.min(42f, (3600f / (d.instantBsfcGkwh * 43.0f)) * 100f) : 0f;
+            if (eta > 1f) {
+                ev = Math.round(eta) + "%"; ec = eta >= 34f ? GREEN[2] : AMBER[2];
+            } else {
+                ev = "--"; ec = 0xFF9FB2C0;
+            }
+            eu = "sprawność";
+        }
+        int nm = Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
+        String nms = nm < 0 ? "−" + (-nm) : String.valueOf(nm);
+        drawTile(c, x1 + tw + 6f, y1, x2, y2, "SILNIK", tempNum(d.iceTempC), es, ev, ec, eu,
+            nms, nm < 0 ? BLUE[2] : TXT, "Nm", hot, flash);
+    }
+
+    private void drawTile(Canvas c, float x1, float y1, float x2, float y2, String name, String temp, int[] st,
+                          String v2, int v2Col, String u2, String bottom, int bottomCol, String bottomU,
+                          boolean pulse, boolean flash) {
+        int bg = st == null ? CARD : st[0];
+        int bd = st == null ? CARD_BD : st[1];
+        if (pulse && !flash) bd = 0xFF8A1C22;
+        roundBox(c, x1, y1, x2, y2, 10f, bg, bd, 2f);
+        float lx = x1 + 7f, maxW = (x2 - x1) - 12f;
+        text(c, name, lx, y1 + 6f + 11f, 13f, pulse ? RED[2] : LBL, Paint.Align.LEFT, tfBold);
+        String t = temp + "°";
+        float ts = fit(t, maxW, 30f, tfBlack);
+        text(c, t, lx, y1 + 21f + 25f, ts, st == null ? TXT : st[2], Paint.Align.LEFT, tfBlack);
+        float vs = fit(v2, maxW, 30f, tfBlack);
+        text(c, v2, lx, y1 + 21f + 25f + 33f, vs, v2Col, Paint.Align.LEFT, tfBlack);
+        float us = fit(u2, maxW, 13f, tfBold);
+        text(c, u2, lx, y1 + 21f + 25f + 33f + 15f, us, v2Col, Paint.Align.LEFT, tfBold);
+        if (bottom != null) {
+            float bs = fit(bottom, maxW, 28f, tfBlack);
+            text(c, bottom, lx, y2 - 6f - 15f, bs, bottomCol, Paint.Align.LEFT, tfBlack);
+            text(c, bottomU, lx, y2 - 7f, 13f, LBL, Paint.Align.LEFT, tfBold);
+        }
+    }
+
+    private void drawIceCol(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
+        roundBox(c, x1, y1, x2, y2, 10f, CARD, CARD_BD, 1f);
+        float cx = (x1 + x2) * 0.5f;
+        text(c, "SILNIK", cx, y1 + 8f + 11f, fit("SILNIK", x2 - x1 - 6f, 13f, tfBold), LBL, Paint.Align.CENTER, tfBold);
+        String v = String.valueOf(Math.round(d.icePowerKw));
+        text(c, v, cx, y1 + 23f + 20f, fit(v, x2 - x1 - 6f, 22f, tfBlack), TXT, Paint.Align.CENTER, tfBlack);
+        text(c, "kW", cx, y1 + 23f + 20f + 14f, 12f, LBL, Paint.Align.CENTER, tfBold);
+        float tTop = y1 + 70f, tBot = y2 - 8f;
+        float tx1 = cx - 15f, tx2 = cx + 15f;
+        tmp.set(tx1, tTop, tx2, tBot);
+        pFill.setColor(0xFF1A232D);
+        c.drawRoundRect(tmp, 8f, 8f, pFill);
+        float frac = clamp01(d.icePowerKw / 73f);
+        if (frac > 0.005f) {
+            c.save();
+            c.clipRect(tx1, tTop, tx2, tBot);
+            tmp.set(tx1, tBot - (tBot - tTop) * frac, tx2, tBot);
+            pFill.setColor(d.icePowerKw > 30f || d.iceTempC >= 95 ? 0xFFFFC400 : 0xFF00E676);
+            c.drawRect(tmp, pFill);
+            c.restore();
+        }
+    }
+
+    private void drawEvCol(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean evMode) {
+        float ev = d.hvPowerKw; // + = discharge (drive), - = charge/regen
+        float thr = evThreshold(d);
+        float lim = ev < 0f ? Math.abs(d.cclKw) : (evMode && thr > 0.5f ? thr : d.dclKw);
+        float r = lim > 0.5f ? Math.abs(ev) / lim : 0f;
+        int fill = ev < 0f ? 0xFF2F8CFF : 0xFF00C853;
+        int txt = ev < 0f ? BLUE[2] : GREEN[2];
+        int bg = CARD, bd = CARD_BD;
+        float bw = 1f;
+        if (r >= 0.95f) { fill = 0xFFE53935; txt = 0xFFFF8A8A; bd = 0xFFFF5252; bg = 0xFF2E0E11; bw = 2f; }
+        else if (r >= 0.7f) { fill = 0xFFFFC400; txt = 0xFFFFD966; bd = 0xFFFFC400; bg = 0xFF2A220C; bw = 2f; }
+        roundBox(c, x1, y1, x2, y2, 10f, bg, bd, bw);
+        float cx = (x1 + x2) * 0.5f;
+        text(c, "EV", cx, y1 + 8f + 11f, 13f, LBL, Paint.Align.CENTER, tfBold);
+        String v = (ev > 0.05f ? "+" : (ev < -0.05f ? "−" : "")) + fmtKw(Math.abs(ev));
+        text(c, v, cx, y1 + 23f + 20f, fit(v, x2 - x1 - 6f, 22f, tfBlack), txt, Paint.Align.CENTER, tfBlack);
+        text(c, "kW", cx, y1 + 23f + 20f + 14f, 12f, LBL, Paint.Align.CENTER, tfBold);
+
+        float tx1 = x1 + 4f, tx2 = x2 - 4f;
+        float tTop = y1 + 70f, tBot = y2 - 8f;
+        float th = tBot - tTop;
+        c.save();
+        tmp.set(tx1, tTop, tx2, tBot);
+        pFill.setColor(0xFF1A232D);
+        c.drawRoundRect(tmp, 8f, 8f, pFill);
+        c.clipRect(tx1, tTop, tx2, tBot);
+        float midY = tTop + th * 0.5f;
+        float hFrac = Math.min(0.5f, Math.abs(ev) / 30f * 0.5f);
+        pFill.setColor(fill);
+        if (ev >= 0f) c.drawRect(tx1, midY - th * hFrac, tx2, midY, pFill);
+        else c.drawRect(tx1, midY, tx2, midY + th * hFrac, pFill);
+        pFill.setColor(0xFF9FB2C0);
+        c.drawRect(tx1, midY - 1f, tx2, midY + 1f, pFill);
+        mark(c, tx1, tx2, tTop, th, d.dclKw, 0xFFB0BEC5, String.valueOf(Math.round(d.dclKw)));
+        if (evMode && thr > 0.5f) {
+            mark(c, tx1, tx2, tTop, th, thr, 0xFFFFC400, "⚙" + Math.round(thr));
+        }
+        mark(c, tx1, tx2, tTop, th, d.cclKw, 0xFF40A9FF, "−" + Math.round(Math.abs(d.cclKw)));
+        c.restore();
+    }
+
+    private void mark(Canvas c, float tx1, float tx2, float tTop, float th, float kw, int col, String label) {
+        float frac = 0.5f - Math.max(-30f, Math.min(30f, kw)) / 30f * 0.5f;
+        float y = tTop + th * frac;
+        pFill.setColor(col);
+        c.drawRect(tx1, y - 1.5f, tx2, y + 1.5f, pFill);
+        float ly = kw >= 0f ? y - 5f : y + 16f;
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(13f);
+        pText.setTextAlign(Paint.Align.LEFT);
+        pText.setColor(0xFF000000);
+        pText.setStyle(Paint.Style.STROKE);
+        pText.setStrokeWidth(3f);
+        c.drawText(label, tx1 + 3f, ly, pText);
+        pText.setStyle(Paint.Style.FILL);
+        pText.setColor(col);
+        c.drawText(label, tx1 + 3f, ly, pText);
+    }
+
+    private void drawButtons(Canvas c, float x1, float y1, float x2, float y2, ObdData d, float s) {
+        float g = 6f;
+        float bw = (x2 - x1 - 3 * g) / 4f;
+        RectF[] hits = {hitOpt, hitDtc, hitFan, hitLog};
+        for (int i = 0; i < 4; i++) {
+            float bx1 = x1 + i * (bw + g), bx2 = bx1 + bw;
+            setHit(hits[i], bx1, y1, bx2, y2, s);
+            int bg = 0xFF141C26, bd = 0xFF26323F, tc = 0xFFCFDAE2;
+            String l1, l2 = null;
+            String dot = null;
+            if (i == 0) {
+                l1 = "OPCJE";
+            } else if (i == 1) {
+                int n = d.getDtcCopy().size();
+                l1 = n > 0 ? "DTC " + n : "DTC";
+                if (n > 0) { bg = 0xFF3A0D10; bd = 0xFFFF5252; tc = 0xFFFF8A8A; }
+            } else if (i == 2) {
+                l1 = "WENT.";
+                if (d.hvFanManual == -2) {
+                    l2 = d.hvFanTestPulseActive ? ("TEST " + d.hvFanTestSecLeft + "s") : "TEST";
+                    bd = 0xFF40A9FF;
+                } else if (d.hvFanManual >= 0) {
+                    l2 = "BIEG " + d.hvFanManual;
+                    bg = 0xFF0B2338; bd = 0xFF40A9FF;
+                } else {
+                    l2 = d.hvFanSpeed > 0 ? ("AUTO " + d.hvFanSpeed) : "AUTO";
+                }
+            } else {
+                if (d.canSniffBusy) {
+                    l1 = "CAN " + d.canSniffSecLeft + "s";
+                    bd = 0xFFB388FF;
+                } else if (!d.loggingEnabled) {
+                    l1 = "LOG OFF";
+                    tc = 0xFF56636E;
+                } else {
+                    l1 = "LOG";
+                    dot = d.connected ? "●" : "○";
+                }
+            }
+            roundBox(c, bx1, y1, bx2, y2, 10f, bg, bd, 1f);
+            float cx = (bx1 + bx2) * 0.5f, cy = (y1 + y2) * 0.5f;
+            if (l2 == null) {
+                if (dot != null) {
+                    pText.setTypeface(tfBold);
+                    pText.setTextSize(13f);
+                    float w1 = pText.measureText(l1 + " ");
+                    float w2 = pText.measureText(dot);
+                    float sx = cx - (w1 + w2) / 2f;
+                    text(c, l1 + " ", sx, cy + 13f * 0.36f, 13f, tc, Paint.Align.LEFT, tfBold);
+                    text(c, dot, sx + w1, cy + 13f * 0.36f, 13f, 0xFFFF5252, Paint.Align.LEFT, tfBold);
+                } else {
+                    text(c, l1, cx, cy + 13f * 0.36f, fit(l1, bw - 6f, 13f, tfBold), tc, Paint.Align.CENTER, tfBold);
+                }
+            } else {
+                text(c, l1, cx, cy - 2f, 13f, tc, Paint.Align.CENTER, tfBold);
+                text(c, l2, cx, cy + 13f, fit(l2, bw - 6f, 13f, tfBold), tc, Paint.Align.CENTER, tfBold);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+    static float evThreshold(ObdData d) {
+        if (d.speedKmh >= 70) return 0f;
+        if ("S1a".equals(d.warmupStage)) return Math.min(8f, Math.max(0f, d.dclKw * 0.5f));
+        float base = Math.min(15.0f, Math.max(5.0f, d.dclKw * 0.62f));
+        if (d.socPct > 1f && d.socPct < 52f) base *= Math.max(0.45f, (d.socPct - 38f) / 14f);
+        if (d.speedKmh > 55) base *= 0.85f;
+        return Math.max(0f, Math.min(d.dclKw, base));
+    }
+
+    private static boolean isWarmup(String s) {
+        return "S1a".equals(s) || "S1b".equals(s) || "S2".equals(s);
+    }
+
+    private static int lighten(int[] pal) {
+        if (pal == RED || pal == RED_STILL) return 0xFFFFC2C2;
+        return pal[2];
+    }
+
+    private static String fmtKw(float kw) {
+        float a = Math.abs(kw);
+        return a >= 9.95f ? String.valueOf(Math.round(a)) : String.format("%.1f", a);
+    }
+
+    private static String tempNum(int t) {
+        return t <= -90 ? "--" : String.valueOf(t);
+    }
+
+    private static String tempStr(int t) {
+        return t <= -90 ? "--" : (t + "°");
+    }
+
+    private static String shortStr(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0f, Math.min(1f, v));
+    }
+
+    private static void setHit(RectF r, float x1, float y1, float x2, float y2, float s) {
+        r.set(x1 * s, y1 * s, x2 * s, y2 * s);
+    }
+
+    private void roundBox(Canvas c, float x1, float y1, float x2, float y2, float rad, int fill, int stroke, float sw) {
+        tmp.set(x1, y1, x2, y2);
+        pFill.setColor(fill);
+        c.drawRoundRect(tmp, rad, rad, pFill);
+        pStroke.setColor(stroke);
+        pStroke.setStrokeWidth(sw);
+        tmp.set(x1 + sw / 2f, y1 + sw / 2f, x2 - sw / 2f, y2 - sw / 2f);
+        c.drawRoundRect(tmp, rad, rad, pStroke);
+    }
+
+    private void text(Canvas c, String s, float x, float y, float size, int col, Paint.Align al, Typeface tf) {
+        pText.setTypeface(tf);
+        pText.setTextSize(size);
+        pText.setColor(col);
+        pText.setTextAlign(al);
+        pText.setStyle(Paint.Style.FILL);
+        c.drawText(s, x, y, pText);
+    }
+
+    private float fit(String s, float maxW, float size, Typeface tf) {
+        pText.setTypeface(tf);
+        pText.setTextSize(size);
+        float w = pText.measureText(s);
+        float out = (w > maxW && w > 1f) ? size * (maxW / w) : size;
+        pText.setTextSize(out);
+        return out;
+    }
+
+    // ------------------------------------------------------------------ demo data for offscreen checks
+    static ObdData demo(int i) {
+        ObdData d = new ObdData();
+        d.connected = true;
+        d.canResponding = true;
+        d.refreshHz = 2.9f;
+        d.adapterName = "vLinker FD-Android";
+        d.dclKw = 24f;
+        d.cclKw = -25f;
+        d.loggingEnabled = true;
+        d.avgFuelL100 = 4.3f;
+        d.tripEvPct = 48;
+        d.warmupStage = "S4";
+        d.hvTempMaxC = 27; d.iceTempC = 84; d.invTempC = 41; d.mg2TempC = 38; d.mg1TempC = 35;
+        switch (i) {
+            case 1: // GLIDE
+                d.speedKmh = 52; d.hvPowerKw = 1.8f; d.socPct = 62f; d.mg2TrqNm = 22.8f;
+                break;
+            case 2: // MAX EV
+                d.speedKmh = 38; d.hvPowerKw = 11.5f; d.socPct = 60f; d.mg2TrqNm = 62f; d.tripEvPct = 49;
+                break;
+            case 3: // OPTIMUM
+                d.speedKmh = 78; d.iceRpm = 1900; d.icePowerKw = 18f; d.instantFuelL100 = 5.1f;
+                d.instantFuelLh = 4.0f; d.instantFuelLkwh = 0.33f; d.instantBsfcGkwh = 0.33f * 745f;
+                d.hvPowerKw = -3f; d.socPct = 58f; d.mg2TrqNm = 20f; d.mg1TrqNm = -33.6f;
+                d.hvTempMaxC = 29; d.iceTempC = 89; d.invTempC = 44; d.mg2TempC = 47; d.avgFuelL100 = 4.4f; d.tripEvPct = 46;
+                break;
+            case 4: // braking within regen limit
+                d.speedKmh = 41; d.isBraking = true; d.isPureRegen = true; d.brakeRegenLoadPct = 68;
+                d.hvPowerKw = -17f; d.socPct = 64f; d.mg2TrqNm = -80f; d.warmupStage = "S2"; d.iceTempC = 58;
+                d.hvTempMaxC = 30; d.invTempC = 39; d.mg2TempC = 41;
+                break;
+            case 5: // braking too hard
+                d.speedKmh = 63; d.isBraking = true; d.isPureRegen = false; d.brakeRegenPct = 73;
+                d.hvPowerKw = -25f; d.socPct = 66f; d.mg2TrqNm = -100f; d.iceTempC = 86; d.hvTempMaxC = 31;
+                break;
+            case 6: // overheat
+                d.speedKmh = 92; d.iceRpm = 2400; d.icePowerKw = 24f; d.instantFuelL100 = 6.2f; d.instantFuelLh = 5.7f;
+                d.instantFuelLkwh = 0.35f; d.instantBsfcGkwh = 0.35f * 745f; d.hvPowerKw = 1f; d.socPct = 57f;
+                d.iceTempC = 106; d.hvTempMaxC = 37; d.invTempC = 52; d.mg2TempC = 61; d.mg2TrqNm = 20f; d.mg1TrqNm = -30f;
+                break;
+            case 7: // waiting for READY
+                d.canResponding = false; d.statusText = "Czekam na ELM (auto w READY?)"; d.socPct = 0f;
+                d.hvTempMaxC = -99; d.iceTempC = -99; d.invTempC = -99; d.mg2TempC = -99; d.warmupStage = "--";
+                break;
+            case 8: // standstill, cold engine warming up and charging (real case seen on 2026-12-12)
+                d.speedKmh = 0; d.iceRpm = 1300; d.icePowerKw = 3f; d.instantFuelLh = 1.03f; d.hvPowerKw = -2.5f;
+                d.socPct = 67f; d.iceTempC = 51; d.warmupStage = "S2"; d.hvTempMaxC = 8; d.invTempC = 16; d.mg2TempC = 1;
+                d.avgFuelL100 = 0f; d.tripEvPct = 0;
+                break;
+            default:
+                break;
+        }
+        return d;
+    }
+}

@@ -51,6 +51,18 @@ public class HudView extends View {
     private final RectF rectTmp = new RectF();
     private final Path arrowPath = new Path();
     private RectF pressedRect = null;
+    private final HudV3 v3 = new HudV3();
+    private ObdData dataOverride = null;
+
+    /** Offscreen render of the HUD (demo state or live data) for layout checks over adb. */
+    public static android.graphics.Bitmap renderSnapshot(Context ctx, int w, int h, ObdData data) {
+        HudView v = new HudView(ctx);
+        v.dataOverride = data;
+        v.layout(0, 0, w, h);
+        android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(bm));
+        return bm;
+    }
     private boolean logPressActive = false;
     private boolean logLongFired = false;
     private final Runnable logLongRunnable = new Runnable() {
@@ -83,7 +95,30 @@ public class HudView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        ObdData d = ObdService.DATA;
+        ObdData d = dataOverride != null ? dataOverride : ObdService.DATA;
+
+        // v3.0: narrow column (radio split-screen, phones in portrait) uses the new layout
+        if (HudV3.wants(w, h)) {
+            v3.draw(c, w, h, d);
+            topStatusRect.set(v3.hitTop);
+            cardBrakeRect.set(v3.hitCoach);
+            cardSpeedRect.set(v3.hitFuel);
+            cardSocRect.set(v3.hitSoc);
+            cardTempsRect.set(v3.hitTemps);
+            btnBt.set(v3.hitOpt);
+            btnDtc.set(v3.hitDtc);
+            btnFan.set(v3.hitFan);
+            btnLog.set(v3.hitLog);
+            if (pressedRect != null) {
+                float rr = 10f * v3.scale;
+                pFill.setColor(0x28FFFFFF);
+                c.drawRoundRect(pressedRect, rr, rr, pFill);
+                pStroke.setColor(0xCCFFFFFF);
+                pStroke.setStrokeWidth(2f * v3.scale);
+                c.drawRoundRect(pressedRect, rr, rr, pStroke);
+            }
+            return;
+        }
 
         // Responsive scale factor: ~0.65 on 220x720 narrow split-screen, ~1.0 on 340x720, ~3.0 on 1080x2400 phone
         float sc = Math.max(0.62f, Math.min(w / 340f, h / 680f));
