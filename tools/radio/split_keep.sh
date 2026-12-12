@@ -48,12 +48,19 @@ while true; do
         am stack move-task "$T" "$SEC" true >/dev/null 2>&1
         log -t SplitKeep "moved task $T from HUD window to stack $SEC"
         MOVED=1
+        LAST=$T
       done
     fi
     if [ "$MOVED" = "1" ] || [ "$RIGHT" != "$HUD_W" ]; then
       [ "$MOVED" = "1" ] && sleep 0.3
       am stack resize-docked-stack 0 0 "$HUD_W" 720 0 0 "$HUD_W" 720 >/dev/null 2>&1
       log -t SplitKeep "HUD width $RIGHT -> $HUD_W"
+      if [ "$MOVED" = "1" ]; then
+        # Without this the system leaves the "pick an app" recents list on the right instead of the moved app
+        sleep 0.3
+        am task focus "$LAST" >/dev/null 2>&1
+        log -t SplitKeep "focused task $LAST"
+      fi
     fi
   fi
   sleep 0.7
