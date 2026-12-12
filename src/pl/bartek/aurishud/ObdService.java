@@ -42,6 +42,13 @@ public class ObdService extends Service {
     public static final String ACTION_CAN_SNIFF = "pl.bartek.aurishud.CAN_SNIFF";
     public static final String ACTION_BAT_CHECK = "pl.bartek.aurishud.BAT_CHECK";
     public static final String ACTION_CUSTOM_CMD = "pl.bartek.aurishud.CUSTOM_CMD";
+    public static final String ACTION_RESET_ELM = "pl.bartek.aurishud.RESET_ELM";
+
+    /** Raw ELM command batches from the ADB-only diagnostic console (ConsoleReceiver). */
+    public static final java.util.concurrent.ConcurrentLinkedQueue<String> RAW_QUEUE =
+        new java.util.concurrent.ConcurrentLinkedQueue<String>();
+    private static final String TAG_ELM = "AurisELM";
+    private static final long AUTO_STACK_RESET_COOLDOWN_MS = 180000L;
     public static final String EXTRA_MAC = "mac";
     public static final String EXTRA_NAME = "name";
     public static final String EXTRA_FAN = "fan";
@@ -67,6 +74,12 @@ public class ObdService extends Service {
     private Thread readerThread;
     private final LinkedBlockingQueue<Integer> rxQueue = new LinkedBlockingQueue<Integer>(8192);
     private volatile boolean readerEof = false;
+    private volatile int readerGen = 0;
+    private volatile boolean pendingStackReset = false;
+    private long lastStackResetMs = 0L;
+    private int connectFailStreak = 0;
+    private int initFailStreak = 0;
+    private BufferedWriter elmLogWriter = null;
     private BluetoothSocket activeSocket;
     private InputStream inStream;
     private OutputStream outStream;
@@ -169,6 +182,12 @@ public class ObdService extends Service {
                     DATA.batCheckStatus = "Odczyt 14 bloków baterii HV (7E2)...";
                     pendingBatCheck = true;
                 }
+            } else if (ACTION_RESET_ELM.equals(act)) {
+                elmLog("Ręczny reset połączenia ELM (OPCJE)");
+                DATA.statusText = "Reset połączenia ELM...";
+                pendingStackReset = true;
+                forceReconnect = true;
+                closeSocketQuietly();
             } else if (ACTION_CUSTOM_CMD.equals(act)) {
                 String cmd = intent.getStringExtra(EXTRA_CUSTOM);
                 if (DATA.connected && cmd != null && !cmd.isEmpty()) {
@@ -187,6 +206,10 @@ public class ObdService extends Service {
         running = false;
         closeSocketQuietly();
         closeLogQuietly();
+        if (elmLogWriter != null) {
+            try { elmLogWriter.close(); } catch (Exception ignored) {}
+            elmLogWriter = null;
+        }
         super.onDestroy();
     }
 
@@ -231,24 +254,51 @@ public class ObdService extends Service {
                 continue;
             }
 
+            if (pendingStackReset) {
+                pendingStackReset = false;
+                restartBtStack("ręczny reset");
+                if (!running) break;
+            }
+
             DATA.adapterName = safeName(dev);
             DATA.adapterAddress = dev.getAddress();
             DATA.reconnecting = true;
             DATA.statusText = "Łączenie: " + DATA.adapterName + "...";
 
             if (!connectBluetooth(dev)) {
-                DATA.statusText = "Ponawiam (" + DATA.adapterName + ")...";
-                sleepMs(2000);
+                // Socket could not be opened: usually the ELM simply has no power
+                // (car in IG-ON / OFF). That is NOT a stack failure -> just wait, no escalation.
+                connectFailStreak++;
+                if (connectFailStreak == 1 || connectFailStreak % 10 == 0) {
+                    elmLog("Brak połączenia z gniazdem SPP (próba " + connectFailStreak + ")");
+                }
+                DATA.statusText = connectFailStreak >= 2
+                    ? "Czekam na ELM (auto w READY?)"
+                    : "Ponawiam (" + DATA.adapterName + ")...";
+                sleepMs(connectFailStreak < 5 ? 2000 : 3500);
                 continue;
             }
+            if (connectFailStreak > 0) elmLog("Gniazdo SPP otwarte po " + connectFailStreak + " nieudanych próbach");
+            connectFailStreak = 0;
 
             DATA.statusText = "Inicjalizacja ELM...";
             if (!initElm()) {
                 closeSocketQuietly();
-                DATA.statusText = "Błąd init — ponawiam...";
-                sleepMs(1800);
+                // Socket opened but ELM is silent: typical hung gocsdk SPP channel on K2401.
+                initFailStreak++;
+                elmLog("ELM milczy po otwarciu gniazda (" + initFailStreak + "×)");
+                if (initFailStreak >= 2
+                        && System.currentTimeMillis() - lastStackResetMs > AUTO_STACK_RESET_COOLDOWN_MS) {
+                    restartBtStack("auto: ELM milczy " + initFailStreak + "× po połączeniu");
+                    initFailStreak = 0;
+                } else {
+                    DATA.statusText = "ELM milczy — ponawiam (" + initFailStreak + ")";
+                    sleepMs(1800);
+                }
                 continue;
             }
+            elmLog("ELM gotowy: " + DATA.adapterName + (DATA.isStn ? " (STN)" : ""));
+            initFailStreak = 0;
 
             DATA.connected = true;
             DATA.reconnecting = false;
@@ -329,7 +379,7 @@ public class ObdService extends Service {
                 inStream = sock.getInputStream();
                 outStream = sock.getOutputStream();
                 startReaderThread(inStream);
-                sleepMs(150);
+                sleepMs(300);
                 return true;
             } catch (Exception e) {
                 try { if (sock != null) sock.close(); } catch (Exception ignored) {}
@@ -343,15 +393,19 @@ public class ObdService extends Service {
         currentFilter = "";
         DATA.isStn = false;
 
-        // Wake up any sleeping/stale ELM or flush stray prompt before ATWS
-        sendCmd("", 300);
-
-        // Fast 0.3s Auris TS / Gen 3 HSD initialization (works on vLinker FD+ AND Vgate 2S Pro!)
-        String r = sendCmd("ATWS", 2200);
-        if (r == null) {
-            r = sendCmd("ATZ", 2500);
-            if (r == null) return false;
+        // Probe the adapter several times instead of trusting a fixed post-connect delay:
+        // gocsdk on K2401 may need a few hundred ms before SPP data really flows.
+        String r = null;
+        for (int attempt = 1; attempt <= 3 && r == null && running && !forceReconnect; attempt++) {
+            sendCmd("", 300); // wake / flush stray prompt
+            r = sendCmd("ATWS", 1500);
+            if (r == null) r = sendCmd("ATZ", 2000);
+            if (r == null) {
+                elmLog("Init próba " + attempt + ": brak odpowiedzi ELM");
+                sleepMs(250);
+            }
         }
+        if (r == null) return false;
         if (sendCmd("ATE0", 1200) == null) return false;
         sendCmd("ATL0", 800);
         sendCmd("ATS0", 800);
@@ -409,6 +463,10 @@ public class ObdService extends Service {
             if (pendingBatCheck) {
                 pendingBatCheck = false;
                 runBatteryCheck();
+                continue;
+            }
+            if (!RAW_QUEUE.isEmpty()) {
+                runRawConsole();
                 continue;
             }
             if (!pendingCustomCmd.isEmpty()) {
@@ -1398,6 +1456,7 @@ public class ObdService extends Service {
     }
 
     private void startReaderThread(final InputStream is) {
+        final int gen = ++readerGen;
         rxQueue.clear();
         readerEof = false;
         Thread prev = readerThread;
@@ -1409,9 +1468,10 @@ public class ObdService extends Service {
             public void run() {
                 byte[] buf = new byte[256];
                 try {
-                    while (running && !forceReconnect && is == inStream) {
+                    while (running && !forceReconnect && is == inStream && gen == readerGen) {
                         int r = is.read(buf);
                         if (r < 0) break;
+                        if (gen != readerGen) break; // stale reader of a closed socket
                         for (int i = 0; i < r; i++) {
                             if (!rxQueue.offer(buf[i] & 0xFF)) {
                                 rxQueue.poll();
@@ -1421,8 +1481,12 @@ public class ObdService extends Service {
                     }
                 } catch (Exception ignored) {
                 } finally {
-                    readerEof = true;
-                    rxQueue.offer(-1);
+                    // Only the CURRENT reader may signal EOF; a late-dying reader of an old socket
+                    // must not poison the freshly opened connection (caused endless "Inicjalizacja ELM").
+                    if (gen == readerGen) {
+                        readerEof = true;
+                        rxQueue.offer(-1);
+                    }
                 }
             }
         }, "AurisHUD-RX");
@@ -1477,6 +1541,7 @@ public class ObdService extends Service {
     }
 
     private void closeSocketQuietly() {
+        readerGen++;
         readerEof = true;
         try { if (inStream != null) inStream.close(); } catch (Exception ignored) {}
         try { if (outStream != null) outStream.close(); } catch (Exception ignored) {}
@@ -1491,6 +1556,61 @@ public class ObdService extends Service {
         activeSocket = null;
         currentHeader = "";
         currentFilter = "";
+    }
+
+    /** Executes queued raw console batches ("CMD1;CMD2;WAIT500;CMD3") and logs replies to logcat (tag AurisRAW). */
+    private void runRawConsole() {
+        String batch;
+        while ((batch = RAW_QUEUE.poll()) != null && running && !forceReconnect) {
+            String[] parts = batch.split(";");
+            for (String part : parts) {
+                String c = part.trim();
+                if (c.isEmpty()) continue;
+                if (c.toUpperCase(Locale.US).startsWith("WAIT")) {
+                    int ms = 500;
+                    try { ms = Integer.parseInt(c.substring(4).trim()); } catch (Exception ignored) {}
+                    sleepMs(Math.max(0, Math.min(ms, 60000)));
+                    continue;
+                }
+                String resp = sendCmd(c, 3000);
+                String out = resp == null ? "<TIMEOUT>" : resp.replace("\r", "|").replace("\n", "|");
+                android.util.Log.i("AurisRAW", "> " + c + "  < " + out);
+                elmLog("RAW > " + c + "  < " + out);
+            }
+        }
+        // Restore the adapter state expected by the normal polling loop
+        sendCmd("ATCEA", 800);
+        sendCmd("ATCAF1", 800);
+        sendCmd("ATH1", 800);
+        sendCmd("ATS0", 800);
+        sendCmd("ATST32", 800);
+        currentHeader = "";
+        currentFilter = "";
+        android.util.Log.i("AurisRAW", "--- batch done, adapter restored ---");
+    }
+
+    /** Restarts the K2401 Bluetooth stack process (gocsdk) via the local ADB daemon. No-op on phones. */
+    private void restartBtStack(String reason) {
+        lastStackResetMs = System.currentTimeMillis();
+        DATA.statusText = "Reset Bluetooth radia...";
+        elmLog("Restart stosu BT (" + reason + ")");
+        boolean ok = LocalAdb.runShell("for p in $(pidof gocsdk_8800); do kill -9 $p; done");
+        elmLog(ok ? "Polecenie restartu gocsdk wysłane" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
+        sleepMs(ok ? 6000 : 1500);
+    }
+
+    private void elmLog(String msg) {
+        android.util.Log.i(TAG_ELM, msg);
+        try {
+            if (elmLogWriter == null) {
+                String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+                elmLogWriter = LogStorage.openCsvWriter(this, "elm_log_" + stamp + ".txt");
+            }
+            String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+            elmLogWriter.write(ts + "  " + msg + "\n");
+            elmLogWriter.flush();
+        } catch (Exception ignored) {
+        }
     }
 
     private static String safeName(BluetoothDevice d) {

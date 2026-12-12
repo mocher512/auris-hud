@@ -252,6 +252,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         ));
 
+        // ===== 2b. RESET POŁĄCZENIA ELM =====
+        root.addView(makeActionTile(
+            "🔄  Reset połączenia ELM",
+            "Zrywa połączenie, restartuje Bluetooth radia i łączy od nowa",
+            "#2B2112", "#FFD600", "#FFF59D", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    Intent ri = new Intent(MainActivity.this, ObdService.class);
+                    ri.setAction(ObdService.ACTION_RESET_ELM);
+                    try { startService(ri); } catch (Exception ignored) {}
+                }
+            }
+        ));
+
         // ===== 3. NAPĘD: ESP / VSC OFF & MAINTENANCE (ECU 7E2) =====
         root.addView(makeSectionHeader("NAPĘD I ESP (ECU 7E2 · WYMAGA IG-ON, NIE READY)", "#FFAB40", dp));
 
