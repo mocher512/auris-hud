@@ -241,7 +241,9 @@ final class HudV3 {
 
     // ------------------------------------------------------------------ draw
     void draw(Canvas c, int w, int h, ObdData d) {
-        float s = Math.min(w / BASE_W, h / BASE_H);
+        // Height always maps to 720 logical px; the logical width follows the window (225..), so a narrower
+        // column keeps its font sizes and never leaves empty space at the bottom.
+        float s = Math.min(h / BASE_H, w / 225f);
         scale = s;
         float W = w / s;
         float H = h / s;
@@ -263,12 +265,12 @@ final class HudV3 {
         setHit(hitCoach, pad, bandTop + 66f, W - pad, bandBot, s);
 
         // ---- body
-        float leftW = Math.max(150f, (W - 2 * pad) * 0.53f);
+        float leftW = (W - 2 * pad) * 0.58f;
         float lx1 = pad, lx2 = pad + leftW;
         float fuelBot = bodyTop + 120f;
         drawFuel(c, lx1, bodyTop, lx2, fuelBot, d);
         setHit(hitFuel, lx1, bodyTop, lx2, fuelBot, s);
-        float socTop = fuelBot + 5f, socBot = socTop + 96f;
+        float socTop = fuelBot + 5f, socBot = socTop + 104f;
         drawSoc(c, lx1, socTop, lx2, socBot, d);
         setHit(hitSoc, lx1, socTop, lx2, socBot, s);
         float tTop = socBot + 5f;
@@ -451,7 +453,8 @@ final class HudV3 {
         roundBox(c, x1, y1, x2, y2, 10f, CARD, CARD_BD, 1f);
         boolean iceOn = d.iceRpm >= 100;
         boolean perKm = d.speedKmh >= 3 || !iceOn;
-        text(c, perKm ? "SPALANIE  L/100" : "SPALANIE  L/h", x1 + 9f, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
+        String flbl = perKm ? "SPALANIE L/100" : "SPALANIE L/h";
+        text(c, flbl, x1 + 9f, y1 + 6f + 11f, fit(flbl, (x2 - x1) - 9f - 42f, 13f, tfBold), LBL, Paint.Align.LEFT, tfBold);
 
         // Small warm-up stage badge in the top-right corner
         String stage = d.warmupStage;
@@ -515,10 +518,11 @@ final class HudV3 {
         text(c, "BATERIA HV", lx, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
         boolean has = d.socPct > 0.5f;
         String soc = has ? String.valueOf(Math.round(d.socPct)) : "--";
-        float base = y1 + 21f + 35f;
-        text(c, soc, lx, base, 46f, TXT, Paint.Align.LEFT, tfBlack);
+        float base = y1 + 21f + 46f;
+        float socSize = fit(soc, (bx1 - 6f) - lx - 22f, 60f, tfBlack);
+        text(c, soc, lx - 1f, base, socSize, TXT, Paint.Align.LEFT, tfBlack);
         float sw = pText.measureText(soc);
-        if (has) text(c, "%", lx + sw + 1f, base, 20f, TXT, Paint.Align.LEFT, tfBlack);
+        if (has) text(c, "%", lx + sw + 1f, base, 22f, TXT, Paint.Align.LEFT, tfBlack);
 
         float yb = y2 - 8f;
         float colW = (bx1 - 6f) - lx;
@@ -584,15 +588,15 @@ final class HudV3 {
         int bd = st == null ? CARD_BD : st[1];
         if (pulse && !flash) bd = 0xFF8A1C22;
         roundBox(c, x1, y1, x2, y2, 10f, bg, bd, 2f);
-        float lx = x1 + 7f, maxW = (x2 - x1) - 12f;
+        float lx = x1 + 6f, maxW = (x2 - x1) - 10f;
         text(c, name, lx, y1 + 6f + 11f, 13f, pulse ? RED[2] : LBL, Paint.Align.LEFT, tfBold);
         String t = temp + "°";
-        float ts = fit(t, maxW, 30f, tfBlack);
-        text(c, t, lx, y1 + 21f + 25f, ts, st == null ? TXT : st[2], Paint.Align.LEFT, tfBlack);
+        float ts = fit(t, maxW, 42f, tfBlack);
+        text(c, t, lx - 1f, y1 + 21f + 34f, ts, st == null ? TXT : st[2], Paint.Align.LEFT, tfBlack);
         float vs = fit(v2, maxW, 30f, tfBlack);
-        text(c, v2, lx, y1 + 21f + 25f + 33f, vs, v2Col, Paint.Align.LEFT, tfBlack);
+        text(c, v2, lx, y1 + 21f + 34f + 33f, vs, v2Col, Paint.Align.LEFT, tfBlack);
         float us = fit(u2, maxW, 13f, tfBold);
-        text(c, u2, lx, y1 + 21f + 25f + 33f + 15f, us, v2Col, Paint.Align.LEFT, tfBold);
+        text(c, u2, lx, y1 + 21f + 34f + 33f + 15f, us, v2Col, Paint.Align.LEFT, tfBold);
         if (bottom != null) {
             float bs = fit(bottom, maxW, 28f, tfBlack);
             text(c, bottom, lx, y2 - 6f - 15f, bs, bottomCol, Paint.Align.LEFT, tfBlack);

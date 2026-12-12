@@ -1,5 +1,5 @@
 #!/system/bin/sh
-HUD_W=285
+HUD_W=250
 settings put system accelerometer_rotation 0
 setprop persist.adb.tcp.port 5555
 settings put global adb_enabled 1
