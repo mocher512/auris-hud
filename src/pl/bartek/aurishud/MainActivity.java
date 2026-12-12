@@ -322,8 +322,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         widthCard.addView(wTitle);
 
         int[][] widthRows = {
-            {250, 270, 275, 280, 285},
-            {290, 295, 300, 340}
+            {170, 175, 180, 185, 190, 195},
+            {200, 225, 250, 270, 275, 280},
+            {285, 290, 295, 300, 340}
         };
         for (int r = 0; r < widthRows.length; r++) {
             LinearLayout wRow = new LinearLayout(this);
