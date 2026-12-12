@@ -339,13 +339,12 @@ final class HudV3 {
         float r2Cy = (r2Top + r2Bot) * 0.5f;
         float rightW = 0f;
         if (live && b.rpm != null) {
-            float rpmSize = 40f;
-            pText.setTypeface(tfBold);
-            pText.setTextSize(12f);
-            float obrW = pText.measureText(" obr");
-            text(c, " obr", ix2, r2Cy + rpmSize * 0.36f, 12f, 0xFF7E909E, Paint.Align.RIGHT, tfBold);
-            text(c, b.rpm, ix2 - obrW, r2Cy + rpmSize * 0.36f, rpmSize, 0xFFFFFFFF, Paint.Align.RIGHT, tfBlack);
-            rightW = pText.measureText(b.rpm) + obrW;
+            // No unit: just the number, as big as the row allows, coloured by engine speed:
+            // blue = below the efficient range, white = efficient, orange = too high.
+            float rpmSize = 48f;
+            int rpmCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
+            text(c, b.rpm, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rpmCol, Paint.Align.RIGHT, tfBlack);
+            rightW = pText.measureText(b.rpm);
         } else if (live && b.evBadge) {
             pText.setTypeface(tfBlack);
             pText.setTextSize(24f);
@@ -557,8 +556,14 @@ final class HudV3 {
         text(c, val, x + lw, y, size, SUB, Paint.Align.LEFT, tfBold);
     }
 
-    private void drawTiles(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean flash) {
+    /** Engine speed range treated as efficient (white RPM); below = blue, above = orange. */
+    private static final float RPM_LOW = 1300f, RPM_HIGH = 2300f;
+
+    private void drawTiles(Canvas c, float x1, float yTop, float x2, float yBot, ObdData d, boolean flash) {
         float tw = (x2 - x1 - 6f) / 2f;
+        // Bottom strip: wheel-side torque as one big number (negative while regenerating), no label or unit
+        float nmTop = yBot - 58f;
+        float y1 = yTop, y2 = nmTop - 6f;
         // BAT HV
         int[] bs = null;
         if (d.hvTempMaxC > -90) {
@@ -593,7 +598,11 @@ final class HudV3 {
         int nm = Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
         String nms = nm < 0 ? "−" + (-nm) : String.valueOf(nm);
         drawTile(c, x1 + tw + 6f, y1, x2, y2, "SILNIK", tempNum(d.iceTempC), es, ev, ec, eu,
-            nms, nm < 0 ? BLUE[2] : TXT, "Nm", hot, flash);
+            null, 0, null, hot, flash);
+        roundBox(c, x1, nmTop, x2, yBot, 10f, CARD, CARD_BD, 1f);
+        float nmSize = fit(nms, (x2 - x1) - 12f, 62f, tfBlack);
+        text(c, nms, (x1 + x2) / 2f, (nmTop + yBot) / 2f + nmSize * 0.36f, nmSize,
+            nm < 0 ? BLUE[2] : TXT, Paint.Align.CENTER, tfBlack);
     }
 
     private void drawTile(Canvas c, float x1, float y1, float x2, float y2, String name, String temp, int[] st,
