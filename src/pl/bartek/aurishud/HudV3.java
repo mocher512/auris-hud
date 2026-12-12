@@ -438,12 +438,21 @@ final class HudV3 {
             }
         }
         if (!b.big.isEmpty()) {
-            float bs = fit(b.big, (ix2 - ix1) * (b.small.isEmpty() ? 1f : 0.56f), 44f, tfBlack);
-            text(c, b.big, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
-            if (!b.small.isEmpty()) {
-                float bw = pText.measureText(b.big);
-                float ss = fit(b.small, (ix2 - ix1) - bw - 8f, 22f, tfBold);
-                text(c, b.small, ix1 + bw + 8f, bigBase, ss, b.bigCol, Paint.Align.LEFT, tfBold);
+            // Big number as large as the band allows; its unit ("kW", "L/h", "w klocki") stays small beside it
+            int sp = b.big.indexOf(' ');
+            String num = sp > 0 ? b.big.substring(0, sp) : b.big;
+            String unit = sp > 0 ? b.big.substring(sp) : "";
+            float fullW = ix2 - ix1;
+            float us = unit.isEmpty() ? 0f : fit(unit, fullW * 0.42f, 22f, tfBold);
+            float uw = unit.isEmpty() ? 0f : pText.measureText(unit);
+            float bs = fit(num, fullW - uw, 56f, tfBlack);
+            text(c, num, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
+            float nw = pText.measureText(num);
+            if (!unit.isEmpty()) text(c, unit, ix1 + nw, bigBase, us, b.bigCol, Paint.Align.LEFT, tfBold);
+            float rest = fullW - nw - uw - 8f;
+            if (!b.small.isEmpty() && rest > 30f) {
+                float ss = fit(b.small, rest, 18f, tfBold);
+                if (ss >= 10f) text(c, b.small, ix2, bigBase, ss, b.bigCol, Paint.Align.RIGHT, tfBold);
             }
         }
     }
