@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<style>
+  .grid{display:grid;grid-template-columns:repeat(3,228px);gap:14px 12px;justify-content:center}
+  .wrap{width:228px}
+  .frame{width:228px;height:576px;overflow:hidden;border-radius:10px;box-shadow:0 0 0 1px var(--border)}
+  .cap{font-size:13px;margin-top:6px;color:var(--foreground);font-weight:600}
+  .cap span{display:block;font-weight:400;color:var(--muted-foreground);font-size:12px;margin-top:2px;line-height:1.35}
+  .note{font-size:12.5px;color:var(--muted-foreground);margin:14px 4px 0;line-height:1.5}
+
+  /* ===== device screen (fixed car-dark palette, 285x720 real px, shown at 80%) ===== */
+  .scr{width:285px;height:720px;transform:scale(.8);transform-origin:0 0;background:#0A0E14;color:#E8EEF2;
+       box-sizing:border-box;padding:6px;display:flex;flex-direction:column;gap:6px;
+       font-family:Roboto,"Segoe UI",Arial,sans-serif}
+  .band{height:222px;box-sizing:border-box;border-radius:12px;padding:6px 12px 8px;display:flex;flex-direction:column;border:2px solid}
+  .band>*{flex-shrink:0}
+  .brow{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;letter-spacing:.4px}
+  .conn{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:800;color:#7CFFB2}
+  .dot{width:9px;height:9px;border-radius:50%}
+  .word{white-space:nowrap;font-weight:900;line-height:1;margin-top:10px;letter-spacing:-.5px}
+  .meter{position:relative;height:18px;border-radius:9px;margin-top:12px;display:flex;overflow:hidden}
+  .meter i{display:block;height:100%}
+  .needle{position:absolute;top:-3px;width:5px;height:24px;background:#fff;border-radius:3px;box-shadow:0 0 6px #000}
+  .mlbl{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#9FB2C0;margin-top:4px}
+  .bnum{display:flex;align-items:baseline;gap:8px;margin-top:auto}
+  .bnum b{font-size:34px;font-weight:900;line-height:1}
+  .bnum s{text-decoration:none;font-size:20px;font-weight:800;opacity:.9}
+
+  .body{flex:1;display:flex;gap:5px;min-height:0}
+  .left{width:150px;flex:none;display:flex;flex-direction:column;gap:5px}
+  .right{flex:1;min-width:0;display:flex;gap:5px}
+  .card{background:#111821;border:1px solid #1D2833;border-radius:10px;padding:6px 9px;box-sizing:border-box}
+  .lbl{font-size:13px;font-weight:800;color:#8FA3B3;letter-spacing:.4px}
+  .big{font-weight:900;line-height:1}
+  .sub{font-size:15px;font-weight:700;color:#B8C7D2}
+  .socbar{position:relative;height:12px;background:#1E2933;border-radius:6px;margin-top:8px;overflow:hidden}
+  .socbar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+  .tick{position:absolute;top:-2px;width:2px;height:16px;background:#E8EEF2;opacity:.7}
+  .temps{flex:1;display:flex;gap:6px}
+  .tile{flex:1 1 0;min-width:0;border-radius:10px;padding:6px 5px 6px 7px;box-sizing:border-box;display:flex;flex-direction:column;border:2px solid}
+  .tile .big{font-size:36px;margin-top:6px}
+  .tile .st{font-size:13px;font-weight:800;margin-top:auto}
+  .thin{font-size:14px;font-weight:700;color:#8FA3B3;padding:7px 9px}
+  .thin b{color:#C9D6DF}
+
+  .col{flex:1 1 0;min-width:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;padding:8px 4px}
+  .col .big{font-size:22px;margin-top:4px}
+  .col .u{font-size:12px;font-weight:800;color:#8FA3B3}
+  .track{position:relative;flex:1;width:30px;background:#1A232D;border-radius:8px;margin:8px 0;overflow:hidden}
+  .track i{position:absolute;left:0;right:0}
+  .zero{position:absolute;left:-4px;right:-4px;height:2px;background:#9FB2C0}
+  .foot{font-size:15px;font-weight:800;color:#C9D6DF}
+
+  .bot{height:54px;display:flex;gap:6px}
+  .btn{flex:1;background:#141C26;border:1px solid #26323F;border-radius:10px;display:flex;align-items:center;justify-content:center;
+       font-size:13px;font-weight:800;color:#CFDAE2;text-align:center;line-height:1.1}
+  .pulse{animation:p 1s infinite alternate}
+  @keyframes p{from{box-shadow:0 0 0 0 rgba(255,82,82,.0)}to{box-shadow:0 0 18px 2px rgba(255,82,82,.75)}}
+  .dim{color:#56636E!important}
+</style></head><body>
+<div class="grid" id="g"></div>
+<p class="note">Podgląd w skali 80% (prawdziwy rozmiar na radiu: 285 × 720 px). Minimalna czcionka 13 px. Szare „Czekam na READY” bez zmian względem poprzedniej wersji. Kolor tylko tam, gdzie coś znaczy: zielony = dobrze, żółty = popraw, niebieski = rekuperacja / zimno, czerwony = alarm.</p>
+<script>
+const C={green:{bg:'#0D3520',bd:'#00E676',tx:'#7CFFB2'},amber:{bg:'#33270A',bd:'#FFC400',tx:'#FFD966'},
+ blue:{bg:'#0B2338',bd:'#40A9FF',tx:'#8CCBFF'},red:{bg:'#3A0D10',bd:'#FF5252',tx:'#FF8A8A'},redstill:{bg:'#2E0E11',bd:'#FF5252',tx:'#FF8A8A'},grey:{bg:'#151B22',bd:'#33414D',tx:'#9FB2C0'}};
+function tile(name,t,state,v2,v2Col,u2,bottom,bottomCol,bottomU){const c=C[state.c];const neutral=state.c==='neutral';
+ return `<div class="tile ${state.c==='red'?'pulse':''}" style="background:${neutral?'#111821':c.bg};border-color:${neutral?'#1D2833':c.bd}">
+  <div class="lbl" style="${state.c==='red'?'color:#FF8A8A':''}">${name}</div><div class="big" style="font-size:30px;margin-top:2px;color:${neutral?'#E8EEF2':c.tx}">${t}°</div>
+  <div class="big" style="font-size:30px;margin-top:3px;color:${v2Col}">${v2}</div><div class="u" style="font-size:13px;color:${v2Col};opacity:.85">${u2}</div>
+  <div style="margin-top:auto;font-size:28px;line-height:1;letter-spacing:-1px;font-weight:900;white-space:nowrap;color:${bottomCol}">${bottom}</div>${bottomU?`<div class="u" style="font-size:13px">${bottomU}</div>`:''}</div>`;}
+function meter(pos){return `<div class="meter" style="height:40px;border-radius:10px;margin-top:10px"><i style="width:30%;background:#2A3542"></i><i style="width:40%;background:#1F7A45"></i><i style="width:30%;background:#5A4510"></i>
+ <div class="needle" style="left:calc(${pos}% - 4px);width:8px;height:50px;top:-5px"></div></div><div class="mlbl"><span>+ gazu</span><span style="color:#7CFFB2">optimum</span><span>− gazu</span></div>`;}
+// headroom bar: how much more power before the engine starts
+function headroom(used,thr,col){const p=Math.min(100,used/thr*100);const left=(thr-used).toFixed(1);
+ return `<div style="position:relative;height:40px;border-radius:10px;background:#1A2A22;margin-top:12px;overflow:hidden">
+   <i style="position:absolute;left:0;top:0;bottom:0;width:${p}%;background:${col};border-radius:11px"></i>
+   <i style="position:absolute;right:0;top:0;bottom:0;width:4px;background:#FFC400"></i></div>
+  <div class="mlbl" style="justify-content:flex-end"><span style="color:#FFD966">start silnika ▸</span></div>
+  <div class="bnum" style="color:${col==='#FFC400'?'#FFD966':'#7CFFB2'}"><b>${used} kW</b></div>`;}
+function mark(top,col,txt){return `<span style="position:absolute;left:0;right:0;top:${top}%;height:3px;background:${col};z-index:2"></span>
+ <span style="position:absolute;left:3px;top:calc(${top}% - 17px);font-size:13px;font-weight:900;color:${col};z-index:2;text-shadow:0 0 3px #000,0 0 3px #000">${txt}</span>`;}
+const pos=kw=>50-kw/30*50;
+function screen(s){const c=C[s.band];
+ const rpmH=s.ice===0?`<span style="font-size:24px;font-weight:900;padding:3px 12px;border-radius:8px;border:2px solid #00E676;color:#7CFFB2;background:#0D3520">EV</span>`:`<span style="font-size:46px;font-weight:900;color:#FFFFFF;white-space:nowrap;line-height:1;letter-spacing:-1px">${s.rpm}<span style="font-size:10px;color:#7E909E;letter-spacing:0"> obr</span></span>`;
+ const bh=s.bandHtml.replace(/<div class="word"([^>]*)>([\s\S]*?)<\/div>/,(m,a,t)=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:4px"><div class="word" data-x=""${a}>${t}</div>${rpmH}</div>`);
+ const band=`<div class="band ${s.band==='red'?'pulse':''}" style="background:${c.bg};border-color:${c.bd}">
+   <div class="brow" style="color:${c.tx}"><span style="color:#FFFFFF;font-size:48px;font-weight:900;line-height:1;letter-spacing:-1px">${s.spd}<span style="font-size:13px;font-weight:800;color:#9FB2C0;margin-left:3px;letter-spacing:0">km/h</span></span><span class="conn" style="white-space:nowrap"><span class="dot" style="background:#00E676"></span>ELM 2.9 Hz</span></div>
+   ${bh}</div>`;
+ const evMode=s.ice===0;
+ const fuel=`<div class="card"><div class="lbl">SPALANIE  L/100</div>
+   <div style="display:flex;align-items:center;justify-content:space-between;margin-top:0"><div class="big" style="font-size:48px;letter-spacing:-1px;color:${evMode?'#7CFFB2':'#E8EEF2'}">${s.fuel}</div>
+   <div style="font-size:22px;font-weight:900;padding:4px 8px;border-radius:8px;border:2px solid ${s.stage==='S4'?'#00E676':'#40A9FF'};color:${s.stage==='S4'?'#7CFFB2':'#8CCBFF'};background:${s.stage==='S4'?'#0D3520':'#0B2338'}">${s.stage}</div></div>
+   <div style="display:flex;gap:14px;margin-top:3px"><div><div class="big" style="font-size:24px">${s.avg}</div><div class="u" style="font-size:13px">średnio</div></div>
+   <div><div class="big" style="font-size:24px;color:#7CFFB2">${s.evp}%</div><div class="u" style="font-size:13px">trasy na EV</div></div></div></div>`;
+ const socP=Math.max(0,Math.min(100,(s.soc-35)/45*100));
+ const soc=`<div class="card" style="display:flex;gap:6px;padding-right:7px"><div style="flex:1;display:flex;flex-direction:column">
+   <div class="lbl">BATERIA HV</div>
+   <div class="big" style="font-size:46px;margin-top:2px;letter-spacing:-1px">${s.soc}<span style="font-size:20px">%</span></div>
+   <div class="lbl" style="margin-top:auto;display:flex;justify-content:space-between;white-space:nowrap;letter-spacing:0"><span>INW <b style="color:#C9D6DF">${s.inv}°</b></span><span>MG2 <b style="color:#C9D6DF">${s.mg2}°</b></span></div></div>
+   <div style="position:relative;width:18px;flex:none;background:#1E2933;border-radius:6px;overflow:hidden">
+     <i style="position:absolute;left:0;right:0;bottom:0;height:${socP}%;background:#00E676;border-radius:6px"></i>
+     <span style="position:absolute;left:-2px;right:-2px;bottom:55.5%;height:2px;background:#E8EEF2;opacity:.8"></span></div></div>`;
+ const bat=s.ev>=0?{v:'+'+s.ev,u:'kW oddaje',c:'#7CFFB2'}:{v:'−'+(-s.ev),u:'kW ładuje',c:'#8CCBFF'};
+ const eng=evMode?{v:'EV',u:'wyłączony',c:'#7CFFB2'}:{v:s.eff+'%',u:'sprawność',c:s.eff>=34?'#7CFFB2':'#FFD966'};
+ const hot=s.engS.c==='red';
+ const temps=`<div class="temps">${tile('BAT HV',s.bat,s.batS,bat.v,bat.c,bat.u,'','#fff','')}${tile('SILNIK',s.eng,s.engS,eng.v,eng.c,eng.u,(s.nm<0?'−'+(-s.nm):s.nm),s.nm<0?'#8CCBFF':'#E8EEF2','Nm')}</div>`;
+ const thin=`<div class="card thin">INW <b>${s.inv}°</b> · MG2 <b>${s.mg2}°</b></div>`;
+ const ice=evMode
+  ? `<div class="card col" style="background:#0D3520;border:2px solid #00E676"><div class="lbl" style="color:#7CFFB2">SILNIK</div>
+     <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:40px;font-weight:900;color:#7CFFB2;line-height:1.05">E<br>V</div>
+     <div class="foot" style="color:#7CFFB2;font-size:13px">wyłącz.</div><div class="u">&nbsp;</div></div>`
+  : `<div class="card col"><div class="lbl">SILNIK</div><div class="big">${s.ice}</div><div class="u">kW</div>
+     <div class="track"><i style="bottom:0;height:${s.ice/73*100}%;background:${s.iceCol||'#00E676'}"></i></div></div>`;
+ const evH=Math.min(50,Math.abs(s.ev)/30*50);
+ const lim=s.ev<0?Math.abs(s.ccl):(evMode?s.thr:s.dcl); const r=Math.abs(s.ev)/lim;
+ const base=s.ev<0?{f:'#2F8CFF',t:'#8CCBFF'}:{f:'#00C853',t:'#7CFFB2'};
+ const lv=r>=0.95?{f:'#E53935',t:'#FF8A8A',bd:'#FF5252',bg:'#2E0E11'}:(r>=0.7?{f:'#FFC400',t:'#FFD966',bd:'#FFC400',bg:'#2A220C'}:{f:base.f,t:base.t,bd:'#1D2833',bg:'#111821'});
+ const marks=mark(pos(s.dcl),'#B0BEC5',s.dcl)+(evMode?mark(pos(s.thr),'#FFC400','⚙'+s.thr):'')+mark(pos(s.ccl),'#40A9FF',s.ccl);
+ const left=Math.max(0,lim-Math.abs(s.ev));
+ const ev=`<div class="card col" style="background:${lv.bg};border:2px solid ${lv.bd}"><div class="lbl">EV</div><div class="big" style="color:${lv.t}">${(s.ev>0?'+':'')+s.ev}</div><div class="u">kW</div>
+   <div class="track" style="width:100%"><span class="zero" style="top:50%;left:0;right:0"></span><i style="${s.ev>=0?`bottom:50%;height:${evH}%`:`top:50%;height:${evH}%`};background:${lv.f};left:0;right:0"></i>${marks}</div>
+</div>`;
+ const bot=`<div class="bot"><div class="btn">OPCJE</div><div class="btn">DTC</div><div class="btn">WENT.<br>AUTO</div><div class="btn">LOG <span style="color:#FF5252;margin-left:4px">●</span></div></div>`;
+ return `<div class="scr">${band}<div class="body"><div class="left">${fuel}${soc}${temps}</div><div class="right">${evMode?ev:ice+ev}</div></div>${bot}</div>`;}
+const ok={c:'neutral',t:''};
+const S=[
+ {cap:'1. Jazda na prądzie',d:'Pasek wypełnia się w stronę progu startu silnika. Pod nim bieżąca moc.',
+  band:'green',lbl:'TRYB EV',bandHtml:`<div class="word" style="font-size:26px;color:#7CFFB2">GLIDE</div>${headroom(1.8,9,'#00C853')}`,
+  nm:60,spd:52,fuel:'0.0',avg:'4.3',evp:48,soc:62,bat:27,batS:ok,eng:84,engS:ok,stage:'S4',inv:41,mg2:38,ice:0,ev:1.8,thr:9,dcl:24,ccl:-25},
+ {cap:'2. EV na granicy',d:'Zapas prawie zużyty: pasek żółty. Jeszcze trochę gazu i startuje silnik.',
+  band:'amber',lbl:'TRYB EV',bandHtml:`<div class="word" style="font-size:26px;color:#FFD966">MAX EV</div>${headroom(8.1,9,'#FFC400')}`,
+  nm:165,spd:38,fuel:'0.0',avg:'4.3',evp:49,soc:60,bat:28,batS:ok,eng:83,engS:ok,stage:'S4',inv:43,mg2:40,ice:0,ev:8.1,thr:9,dcl:24,ccl:-25},
+ {cap:'3. Silnik w optimum',d:'W kafelku silnika: bieżąca sprawność. Bateria ładuje się (niebieski).',
+  band:'green',lbl:'SILNIK',bandHtml:`<div class="word" style="font-size:22px;color:#7CFFB2">OPTIMUM</div>${meter(46)}<div class="bnum" style="color:#7CFFB2"><b>18 kW</b><s>0.33 L/kWh</s></div>`,
+  nm:140,spd:78,fuel:'5.1',avg:'4.4',evp:46,soc:58,bat:29,batS:ok,eng:89,engS:ok,stage:'S4',inv:44,mg2:47,ice:18,rpm:1900,eff:36,ev:-3,dcl:24,ccl:-25},
+ {cap:'4. Hamowanie w limicie',d:'Pasek wypełnia się w stronę limitu, po którym wchodzą klocki. Pod nim bieżąca moc odzysku.',
+  band:'green',lbl:'HAMOWANIE',bandHtml:`<div class="word" style="font-size:26px;color:#7CFFB2">REKUPERACJA</div>
+   <div style="position:relative;height:40px;border-radius:10px;background:#14261C;margin-top:12px;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:68%;background:#00C853;border-radius:10px"></i><i style="position:absolute;right:0;top:0;bottom:0;width:4px;background:#E53935"></i></div>
+   <div class="mlbl" style="justify-content:flex-end"><span style="color:#FF8A8A">klocki ▸</span></div>
+   <div class="bnum" style="color:#7CFFB2"><b>17 kW</b></div>`,
+  nm:-210,spd:41,fuel:'0.0',avg:'4.4',evp:47,soc:64,bat:30,batS:ok,eng:58,engS:ok,stage:'S2',inv:39,mg2:41,ice:0,ev:-17,thr:9,dcl:24,ccl:-25},
+ {cap:'5. Hamowanie za mocne',d:'Limit odzysku przekroczony: napisy na czerwono. Niebieskie = do baterii, czerwone = w klocki.',
+  band:'redstill',lbl:'HAMOWANIE',bandHtml:`<div class="word" style="font-size:26px;color:#FF6B6B">HAMUJ LŻEJ</div>
+   <div style="position:relative;height:40px;border-radius:10px;margin-top:12px;overflow:hidden;display:flex"><i style="width:73%;background:#2F8CFF"></i><i style="width:27%;background:#E53935"></i></div>
+   <div class="mlbl"><span style="color:#8CCBFF">odzysk 25 kW</span><span style="color:#FF8A8A">klocki</span></div>
+   <div class="bnum" style="color:#FF6B6B"><b>27% w klocki</b></div>`,
+  nm:-265,spd:63,fuel:'0.0',avg:'4.4',evp:47,soc:66,bat:31,batS:ok,eng:86,engS:ok,stage:'S4',inv:42,mg2:44,ice:0,ev:-25,thr:9,dcl:24,ccl:-25},
+ {cap:'6. Alarm: przegrzanie silnika',d:'Pasek u góry i kafelek silnika pulsują na czerwono, do tego sygnał dźwiękowy.',
+  band:'red',lbl:'⚠ ALARM',bandHtml:`<div class="word" style="font-size:21px;color:#FF8A8A">SILNIK 106°</div><div style="font-size:16px;font-weight:800;color:#FFC2C2;margin-top:10px;line-height:1.3">Odciąż silnik, zjedź gdy możesz.<br>Sprawdź płyn chłodniczy.</div>`,
+  nm:120,spd:92,fuel:'6.2',avg:'4.6',evp:44,soc:57,bat:37,batS:{c:'amber',t:'CIEPŁA'},eng:106,engS:{c:'red',t:'ZA GORĄCY!'},stage:'S4',inv:52,mg2:61,ice:24,rpm:2400,eff:33,iceCol:'#FFC400',ev:1,dcl:24,ccl:-25}
+];
+document.getElementById('g').innerHTML=S.map(s=>`<div class="wrap"><div class="frame">${screen(s)}</div><div class="cap">${s.cap}<span>${s.d}</span></div></div>`).join('');
+</script></body></html>

@@ -13,3 +13,6 @@ AGENT_NOTES.md
 # Large local diagnostic installers
 GTS_SetupEU_*
 *.exe
+
+# Local Techstream research dumps (Toyota data, keep local)
+research/
