@@ -122,6 +122,14 @@ final class HudV3 {
                 b.big = fmtKw(regenKw) + " kW";
                 b.bigCol = GREEN[2];
             } else {
+                if (d.speedKmh < 10) {
+                    b.pal = GREEN;
+                    b.word = "ZATRZYMANIE";
+                    b.kind = K_TEXT;
+                    b.line1 = "Poniżej 10 km/h hamują klocki.";
+                    b.line2 = "To normalne.";
+                    return b;
+                }
                 b.pal = RED_STILL;
                 b.word = "HAMUJ LŻEJ";
                 b.kind = K_BRAKE_HARD;
@@ -245,14 +253,14 @@ final class HudV3 {
         c.scale(s, s);
 
         float pad = 6f, gap = 6f;
-        float bandTop = pad, bandBot = pad + 222f;
+        float bandTop = pad, bandBot = pad + 236f;
         float botTop = H - pad - 54f, botBot = H - pad;
         float bodyTop = bandBot + gap, bodyBot = botTop - gap;
 
         Band b = computeBand(d);
         drawBand(c, pad, bandTop, W - pad, bandBot, d, b, flash);
-        setHit(hitTop, pad, bandTop, W - pad, bandTop + 52f, s);
-        setHit(hitCoach, pad, bandTop + 52f, W - pad, bandBot, s);
+        setHit(hitTop, pad, bandTop, W - pad, bandTop + 66f, s);
+        setHit(hitCoach, pad, bandTop + 66f, W - pad, bandBot, s);
 
         // ---- body
         float leftW = Math.max(150f, (W - 2 * pad) * 0.53f);
@@ -296,10 +304,12 @@ final class HudV3 {
 
         // Row 1: speed + km/h | ELM dot + Hz
         String spd = live ? String.valueOf(d.speedKmh) : "--";
-        float spdBase = y1 + 6f + 36f;
-        text(c, spd, ix1, spdBase, 48f, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
+        // Speed is the biggest number on the screen: it fills the row down to the state word.
+        float spdBase = y1 + 6f + 53f;
+        float spdSize = fit(spd, (ix2 - ix1) - 96f, 72f, tfBlack);
+        text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
-        text(c, "km/h", ix1 + spdW + 3f, spdBase, 13f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
+        text(c, "km/h", ix1 + spdW + 2f, spdBase, 14f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
 
         String conn;
         int dotCol;
@@ -323,11 +333,11 @@ final class HudV3 {
         c.drawCircle(ix2 - connW - 9f, y1 + 6f + 13.5f, 4.5f, pFill);
 
         // Row 2: state word | RPM or EV badge
-        float r2Top = y1 + 56f, r2Bot = r2Top + 46f;
+        float r2Top = y1 + 68f, r2Bot = r2Top + 42f;
         float r2Cy = (r2Top + r2Bot) * 0.5f;
         float rightW = 0f;
         if (live && b.rpm != null) {
-            float rpmSize = 46f;
+            float rpmSize = 40f;
             pText.setTypeface(tfBold);
             pText.setTextSize(12f);
             float obrW = pText.measureText(" obr");
@@ -348,8 +358,8 @@ final class HudV3 {
         text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
 
         // Row 3: coach bar
-        float barTop = r2Bot + 10f, barBot = barTop + 40f;
-        float lblBase = barBot + 4f + 12f;
+        float barTop = r2Bot + 8f, barBot = barTop + 38f;
+        float lblBase = barBot + 4f + 15f;
         float bigBase = y2 - 10f;
         switch (b.kind) {
             case K_HEADROOM:
@@ -370,7 +380,7 @@ final class HudV3 {
                 pFill.setColor(stripe);
                 c.drawRect(ix2 - 4f, barTop + 3f, ix2, barBot - 3f, pFill);
                 c.restore();
-                text(c, b.lblRight, ix2, lblBase, 13f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
+                text(c, b.lblRight, ix2, lblBase, 17f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
                 break;
             }
             case K_BRAKE_HARD: {
@@ -385,8 +395,8 @@ final class HudV3 {
                     c.drawRoundRect(tmp, 10f, 10f, pFill);
                     c.restore();
                 }
-                text(c, b.lblLeft, ix1, lblBase, 13f, b.lblLeftCol, Paint.Align.LEFT, tfBold);
-                text(c, b.lblRight, ix2, lblBase, 13f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
+                text(c, b.lblLeft, ix1, lblBase, 17f, b.lblLeftCol, Paint.Align.LEFT, tfBold);
+                text(c, b.lblRight, ix2, lblBase, 17f, b.lblRightCol, Paint.Align.RIGHT, tfBold);
                 break;
             }
             case K_METER: {
@@ -411,9 +421,9 @@ final class HudV3 {
                 c.drawRoundRect(tmp.left - 1.5f, tmp.top - 1f, tmp.right + 1.5f, tmp.bottom + 1f, 4f, 4f, pFill);
                 pFill.setColor(0xFFFFFFFF);
                 c.drawRoundRect(tmp, 3f, 3f, pFill);
-                text(c, "+ gazu", ix1, lblBase, 13f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
-                text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, 13f, GREEN[2], Paint.Align.CENTER, tfBold);
-                text(c, "− gazu", ix2, lblBase, 13f, 0xFF9FB2C0, Paint.Align.RIGHT, tfBold);
+                text(c, "+ gazu", ix1, lblBase, 17f, 0xFFD5E0E8, Paint.Align.LEFT, tfBold);
+                text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, 17f, GREEN[2], Paint.Align.CENTER, tfBold);
+                text(c, "− gazu", ix2, lblBase, 17f, 0xFFD5E0E8, Paint.Align.RIGHT, tfBold);
                 break;
             }
             default: {
@@ -427,11 +437,11 @@ final class HudV3 {
             }
         }
         if (!b.big.isEmpty()) {
-            float bs = fit(b.big, (ix2 - ix1) * (b.small.isEmpty() ? 1f : 0.55f), 34f, tfBlack);
+            float bs = fit(b.big, (ix2 - ix1) * (b.small.isEmpty() ? 1f : 0.56f), 44f, tfBlack);
             text(c, b.big, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
             if (!b.small.isEmpty()) {
                 float bw = pText.measureText(b.big);
-                float ss = fit(b.small, (ix2 - ix1) - bw - 8f, 20f, tfBold);
+                float ss = fit(b.small, (ix2 - ix1) - bw - 8f, 22f, tfBold);
                 text(c, b.small, ix1 + bw + 8f, bigBase, ss, b.bigCol, Paint.Align.LEFT, tfBold);
             }
         }
@@ -443,31 +453,44 @@ final class HudV3 {
         boolean perKm = d.speedKmh >= 3 || !iceOn;
         text(c, perKm ? "SPALANIE  L/100" : "SPALANIE  L/h", x1 + 9f, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
 
+        // Small warm-up stage badge in the top-right corner
         String stage = d.warmupStage;
         boolean hasStage = stage != null && !stage.isEmpty() && !"--".equals(stage);
-        float badgeW = 0f;
-        float rowCy = y1 + 21f + 24f;
         if (hasStage) {
             boolean s4 = "S4".equals(stage);
             pText.setTypeface(tfBlack);
-            pText.setTextSize(22f);
-            badgeW = pText.measureText(stage) + 16f;
+            pText.setTextSize(14f);
+            float badgeW = pText.measureText(stage) + 10f;
             int[] pal = s4 ? GREEN : BLUE;
-            roundBox(c, x2 - 7f - badgeW, rowCy - 17f, x2 - 7f, rowCy + 17f, 8f, pal[0], pal[1], 2f);
-            text(c, stage, x2 - 7f - badgeW / 2f, rowCy + 22f * 0.36f, 22f, pal[2], Paint.Align.CENTER, tfBlack);
+            roundBox(c, x2 - 6f - badgeW, y1 + 5f, x2 - 6f, y1 + 5f + 20f, 6f, pal[0], pal[1], 1.5f);
+            text(c, stage, x2 - 6f - badgeW / 2f, y1 + 5f + 15f, 14f, pal[2], Paint.Align.CENTER, tfBlack);
         }
         float fuel = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
         String fs = String.format("%.1f", fuel);
-        float fsz = fit(fs, (x2 - x1) - 18f - badgeW - 4f, 48f, tfBlack);
-        text(c, fs, x1 + 9f, rowCy + 17f, fsz, iceOn ? TXT : GREEN[2], Paint.Align.LEFT, tfBlack);
+        float fsz = fit(fs, (x2 - x1) - 18f, 46f, tfBlack);
+        text(c, fs, x1 + 9f, y1 + 27f + 34f, fsz, iceOn ? TXT : GREEN[2], Paint.Align.LEFT, tfBlack);
 
-        float r3 = y1 + 21f + 48f + 3f + 21f;
+        // Bottom row: trip average (left) + BIG live engine efficiency (right)
+        float r3 = y2 - 19f;
         String avg = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
-        text(c, avg, x1 + 9f, r3, 24f, TXT, Paint.Align.LEFT, tfBlack);
-        text(c, "średnio", x1 + 9f, r3 + 15f, 13f, LBL, Paint.Align.LEFT, tfBold);
-        float c2 = x1 + 9f + Math.max(52f, (x2 - x1) * 0.40f);
-        text(c, d.tripEvPct + "%", c2, r3, 24f, GREEN[2], Paint.Align.LEFT, tfBlack);
-        text(c, "trasy na EV", c2, r3 + 15f, 13f, LBL, Paint.Align.LEFT, tfBold);
+        text(c, avg, x1 + 9f, r3, 22f, TXT, Paint.Align.LEFT, tfBlack);
+        text(c, "średnio", x1 + 9f, y2 - 6f, 12f, LBL, Paint.Align.LEFT, tfBold);
+        String ef;
+        int efCol;
+        if (!iceOn) {
+            ef = "EV"; efCol = GREEN[2];
+        } else {
+            float eta = etaPct(d);
+            if (eta > 1f) { ef = Math.round(eta) + "%"; efCol = eta >= 34f ? GREEN[2] : AMBER[2]; }
+            else { ef = "--"; efCol = 0xFF9FB2C0; }
+        }
+        float efs = fit(ef, (x2 - x1) * 0.52f, 40f, tfBlack);
+        text(c, ef, x2 - 8f, r3, efs, efCol, Paint.Align.RIGHT, tfBlack);
+        text(c, "sprawność", x2 - 8f, y2 - 6f, 12f, LBL, Paint.Align.RIGHT, tfBold);
+    }
+
+    static float etaPct(ObdData d) {
+        return (d.instantBsfcGkwh > 120f) ? Math.min(42f, (3600f / (d.instantBsfcGkwh * 43.0f)) * 100f) : 0f;
     }
 
     private void drawSoc(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
@@ -544,20 +567,10 @@ final class HudV3 {
             if (hot) es = RED;
             else if (d.iceTempC < 40) es = BLUE;
         }
-        String ev;
-        int ec;
-        String eu;
-        if (d.iceRpm < 100) {
-            ev = "EV"; ec = GREEN[2]; eu = "wyłączony";
-        } else {
-            float eta = (d.instantBsfcGkwh > 120f) ? Math.min(42f, (3600f / (d.instantBsfcGkwh * 43.0f)) * 100f) : 0f;
-            if (eta > 1f) {
-                ev = Math.round(eta) + "%"; ec = eta >= 34f ? GREEN[2] : AMBER[2];
-            } else {
-                ev = "--"; ec = 0xFF9FB2C0;
-            }
-            eu = "sprawność";
-        }
+        // Efficiency lives in the fuel card now; this slot shows the share of the trip driven on electricity
+        String ev = d.tripEvPct + "%";
+        int ec = GREEN[2];
+        String eu = "trasy na EV";
         int nm = Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
         String nms = nm < 0 ? "−" + (-nm) : String.valueOf(nm);
         drawTile(c, x1 + tw + 6f, y1, x2, y2, "SILNIK", tempNum(d.iceTempC), es, ev, ec, eu,
