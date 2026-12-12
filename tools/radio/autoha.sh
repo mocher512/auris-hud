@@ -1,0 +1,67 @@
+#!/system/bin/sh
+HUD_W=285
+settings put system accelerometer_rotation 0
+setprop persist.adb.tcp.port 5555
+settings put global adb_enabled 1
+settings put global enable_non_resizable_multi_window 1
+settings put system user_rotation 1
+settings put global force_resizable_activities 1
+settings put global enable_freeform_support 0
+settings delete global policy_control >/dev/null 2>&1
+wm overscan 0,0,-48,0
+
+settings put secure enabled_accessibility_services com.ogesture/.service.EdgeGestureAccessibilityService
+settings put secure accessibility_enabled 1
+am startservice pl.bartek.autoha/.BubbleService >/dev/null 2>&1
+nohup /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &
+nohup /system/bin/sh /data/local/tmp/split_keep.sh </dev/null >/dev/null 2>&1 &
+am startservice com.nwd.audioset/com.nwd.dsp.uitls.DspServices >/dev/null 2>&1
+
+# Ensure Hybrid Assistant is stopped so Bluetooth ELM is free
+am force-stop priusfan.info.bthsd10 >/dev/null 2>&1
+
+# Ensure ZLINK5 task is resizable
+ZTASK=$(dumpsys activity activities | grep -B 2 "com.zjinnova.zlink" | grep "TaskRecord" | head -n 1 | sed -E 's/.*#([0-9]+).*/\1/')
+[ -n "$ZTASK" ] && am task resizeable "$ZTASK" 3 >/dev/null 2>&1
+
+# If ZLINK5 got trapped in split-screen-primary, remove that broken primary stack cleanly!
+DSTACK=$(dumpsys activity containers | grep "mode=split-screen-primary" | head -n 1 | sed -E 's/.*stackId=([0-9]+).*/\1/')
+if [ -n "$DSTACK" ] && dumpsys activity containers | grep -A 6 "stackId=$DSTACK " | grep -q "com.zjinnova.zlink"; then
+  am stack remove "$DSTACK" >/dev/null 2>&1
+  sleep 0.2
+  DSTACK=""
+fi
+
+# Fast path: Auris HUD is cleanly in split-screen-primary (and ZLINK5 is NOT in primary)
+if [ -n "$DSTACK" ] && dumpsys activity containers | grep -A 6 "stackId=$DSTACK " | grep -q "pl.bartek.aurishud"; then
+  SSTACK=$(dumpsys activity containers | grep "type=standard mode=split-screen-secondary" | head -n 1 | sed -E 's/.*stackId=([0-9]+).*/\1/')
+  [ -n "$ZTASK" ] && [ -n "$SSTACK" ] && am stack move-task "$ZTASK" "$SSTACK" true >/dev/null 2>&1
+  am start -f 0x10001000 --windowingMode 3 -n pl.bartek.aurishud/.MainActivity >/dev/null 2>&1
+  am start -f 0x10001000 --windowingMode 4 -n com.zjinnova.zlink/com.zjinnova.android.zlink.features.main.MainActivity >/dev/null 2>&1
+  am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+  sleep 0.35
+  am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+  exit 0
+fi
+
+# Clean launch: make sure ZLINK5 is in standard fullscreen first, then dock Auris HUD on left!
+if [ -z "$ZTASK" ]; then
+  am start --windowingMode 1 -n com.zjinnova.zlink/com.zjinnova.android.zlink.features.main.MainActivity >/dev/null 2>&1
+  sleep 0.6
+  ZTASK=$(dumpsys activity activities | grep -B 2 "com.zjinnova.zlink" | grep "TaskRecord" | head -n 1 | sed -E 's/.*#([0-9]+).*/\1/')
+  [ -n "$ZTASK" ] && am task resizeable "$ZTASK" 3 >/dev/null 2>&1
+fi
+
+HSTACK=$(dumpsys activity containers | grep "A=pl.bartek.aurishud" | head -n 1 | sed -E 's/.*StackId=([0-9]+).*/\1/')
+[ -n "$HSTACK" ] && am stack remove "$HSTACK" >/dev/null 2>&1
+sleep 0.15
+
+am start --windowingMode 3 -n pl.bartek.aurishud/.MainActivity >/dev/null 2>&1
+sleep 0.45
+am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+sleep 0.25
+am start -f 0x10001000 --windowingMode 4 -n com.zjinnova.zlink/com.zjinnova.android.zlink.features.main.MainActivity >/dev/null 2>&1
+sleep 0.3
+am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+sleep 0.5
+am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
