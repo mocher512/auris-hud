@@ -308,6 +308,16 @@ Przycisk mikrofonu w Android Auto otwiera łącze głosowe Bluetooth (HFP) — t
 
 Podgląd z kamery przedniej w HUD-zie: nierozwiązane.
 
+**Od 2026-12-13 03:46 aplikacja nie pracuje w tle** (na życzenie kierowcy, bez odinstalowania):
+- `pm disable com.ankai.cardvr/com.ankai.dvr.receiver.BootBroadcastReceiver` — nie startuje sama po zapłonie ani po podłączeniu USB,
+- `cmd appops set com.ankai.cardvr RUN_ANY_IN_BACKGROUND deny` — po wyjściu z aplikacji system zatrzymuje jej usługi,
+- `am force-stop com.ankai.cardvr`.
+
+Cofnięcie: `pm enable` tego samego odbiornika i `cmd appops set com.ankai.cardvr RUN_ANY_IN_BACKGROUND allow`.
+Kierowca potwierdził, że po zatrzymaniu analizy ADAS gesty Ogesture zaczęły działać normalnie **[auto]**. Czy aplikacja faktycznie nie wraca po zimnym starcie radia — **[nietestowane]**.
+
+Paski gestów Ogesture mają grubość wpisaną na sztywno (dół 12 px, boki 16 px, brak ustawienia). Przygotowana, ale **niezainstalowana** wersja z grubszymi paskami (dół 28, boki 32) leży w `research/radio/oge_patch/ogesture_wide.apk`; oryginał w `research/radio/ogesture.apk`.
+
 ---
 
 ## 10. Sterowniki samochodu — co jest ustalone
