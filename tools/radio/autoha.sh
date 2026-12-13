@@ -30,8 +30,12 @@ if [ -n "$KP" ] && [ -d "/proc/$KP" ]; then
     for FT in $(echo "$STK" | awk -v H="$QHSTACK" '/^Stack id=/{sid=$2; sub("id=","",sid)} /taskId=[0-9]+: /{ if (sid==H && $2 !~ /^pl\.bartek\.aurishud\//) {t=$1; sub("taskId=","",t); sub(":","",t); print t} }'); do
       am stack move-task "$FT" "$QZSTACK" false >/dev/null 2>&1
     done
+    # ZLINK is only brought to the front, the same way as picking it from the recents list.
+    # It must NOT be started again with "am start -f 0x10001000": that flag means "launch in the
+    # window next to the focused one", so with another app focused on the right ZLINK went into the
+    # narrow HUD window and back - and that resize dropped the Android Auto session every time.
     am stack move-task "$QZTASK" "$QZSTACK" true >/dev/null 2>&1
-    am start -f 0x10001000 --windowingMode 4 -n $ZMAIN >/dev/null 2>&1
+    am task focus "$QZTASK" >/dev/null 2>&1
     am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
     sleep 0.3
     am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1

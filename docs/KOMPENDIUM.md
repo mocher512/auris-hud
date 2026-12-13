@@ -71,12 +71,13 @@ Kolejność działania:
 
 2. **Szybka ścieżka (~1–2 s).** Warunki: `split_keep.sh` żyje, HUD nadal jest zadokowany po lewej (nie na pełnym ekranie), ZLINK istnieje w innym stosie okien. Wtedy:
    - obce aplikacje z okna HUD-a (np. DSP, ustawienia otwarte z launchera) są przenoszone **pod** ZLINK w prawym oknie,
-   - ZLINK idzie na wierzch prawego okna,
+   - ZLINK idzie na wierzch prawego okna przez `am stack move-task` + `am task focus` — tak samo jak wybranie go z listy ostatnich aplikacji,
    - szerokość lewego okna jest ustawiana dwa razy (z przerwą 0,3 s).
 
    *Dlaczego:* pełna ścieżka trwała ok. 8 s, bo każde `settings put` kosztuje na tym radiu ok. 0,4 s. Po podejrzeniu innej aplikacji te ustawienia są już zrobione, więc można je pominąć.
    *Dlaczego „pod ZLINK":* inaczej `split_keep.sh` chwilę później sam przenosił zostawioną aplikację na prawo i kładł ją na wierzch — nawigacja wracała i od razu była zasłaniana.
-   Dowód: Home / DSP / Ustawienia → skrypt → ZLINK na wierzchu po 1,4–2,1 s, 4 próby z 4 **[radio]**.
+   *Dlaczego nie `am start`:* do 03:42 szybka ścieżka startowała ZLINK-a ponownie z flagą `0x10001000`. Ta flaga znaczy „otwórz w oknie obok aktywnego", więc gdy aktywna była inna aplikacja po prawej, ZLINK lądował na chwilę w wąskim lewym oknie, strażnik przenosił go z powrotem, a ta zmiana rozmiaru **zrywała sesję Android Auto** (proces `z-link` restartował się po każdym powrocie — widział to kierowca i logi).
+   Dowód po poprawce: powrót z Home, z aplikacji otwartej po prawej i z DSP — proces `z-link` ten sam (bez restartu), ZLINK ani razu w lewym oknie, mapa na zrzucie ekranu **[radio]**. Palcem przez kierowcę **[nietestowane]**.
 
 3. **Pełna ścieżka** (po starcie radia albo gdy układ jest rozbity):
    - ustawienia systemu:
