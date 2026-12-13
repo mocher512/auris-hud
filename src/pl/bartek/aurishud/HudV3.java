@@ -984,7 +984,7 @@ final class HudV3 {
         text(c, "km/h", ix1 + spdW + 3f, spdBase, 22f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
 
         // State word | RPM or EV badge
-        float r2Cy = y1 + 128f;
+        float r2Cy = y1 + 125f;
         float rightW = 0f;
         if (live && b.rpm != null) {
             float rpmSize = fit(b.rpm, iw * 0.58f, 56f, tfBlack);
@@ -1010,11 +1010,11 @@ final class HudV3 {
             text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
 
-        float barTop = y1 + 162f, barBot = barTop + 30f;
-        drawCoach(c, ix1, ix2, barTop, barBot, barBot + 16f, 14f, b);
+        float barTop = y1 + 157f, barBot = barTop + 30f;
+        drawCoach(c, ix1, ix2, barTop, barBot, barBot + 15f, 14f, b);
 
         // Bottom row: big power figure, horsepower and wheel torque stacked on the right
-        float bigBase = y2 - 11f;
+        float bigBase = y2 - 15f;
         float used = 0f;
         String hp = null;
         if (!b.big.isEmpty()) {
@@ -1042,8 +1042,8 @@ final class HudV3 {
             float rest = iw - used;
             int col = b.big.isEmpty() ? b.pal[2] : b.bigCol;
             if (rest > 40f) {
-                text(c, nms, ix2, bigBase, fit(nms, rest, 31f, tfBlack), col, Paint.Align.RIGHT, tfBlack);
-                if (hp != null) text(c, hp, ix2, bigBase - 31f, fit(hp, rest, 31f, tfBlack), col, Paint.Align.RIGHT, tfBlack);
+                text(c, nms, ix2, bigBase, fit(nms, rest, 30f, tfBlack), col, Paint.Align.RIGHT, tfBlack);
+                if (hp != null) text(c, hp, ix2, bigBase - 30f, fit(hp, rest, 30f, tfBlack), col, Paint.Align.RIGHT, tfBlack);
             }
         }
     }
