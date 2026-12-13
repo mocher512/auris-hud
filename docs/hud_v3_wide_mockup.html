@@ -14,7 +14,7 @@
           padding: 1cqw 1.6cqw; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
   .band.ice { border-color: #FFC400; background: #33270A; }
   .row { display: flex; align-items: baseline; justify-content: space-between; }
-  .spd { font-size: 11cqw; line-height: .82; font-weight: 900; }
+  .spd { font-size: 12cqw; line-height: .82; font-weight: 900; }
   .spd small { font-size: 2.6cqw; color: #C9D6DF; margin-left: .5cqw; }
   .conn { font-size: 2.1cqw; color: #C9D6DF; } .conn i { display: inline-block; width: 1.1cqw; height: 1.1cqw; border-radius: 50%; background: #00E676; margin-right: .5cqw; }
   .word { font-size: 3.3cqw; color: #7CFFB2; white-space: nowrap; } .ice .word { color: #FFD966; }
@@ -22,22 +22,23 @@
   .thumb { font-size: 5.6cqw; line-height: 1; filter: sepia(1) saturate(6) hue-rotate(70deg); }
   .badge { font-size: 2.3cqw; border: .25cqw solid #00E676; border-radius: .9cqw; padding: 0 1cqw; color: #7CFFB2; }
   .ice .badge { border-color: #FFC400; color: #FFD966; }
-  .coach { height: 4.6cqw; background: #0C1F16; border-radius: 1.2cqw; position: relative; overflow: hidden; }
+  .coach { height: 4.2cqw; background: #0C1F16; border-radius: 1.2cqw; position: relative; overflow: hidden; }
   .ice .coach { background: #241B07; }
   .coach b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 1.2cqw; background: #00C853; }
   .coach u { position: absolute; top: .4cqw; bottom: .4cqw; width: .35cqw; background: #FFC400; }
   .hint { font-size: 1.5cqw; color: #FFD966; text-align: right; }
   .kw { font-size: 7.2cqw; line-height: .9; color: #7CFFB2; font-weight: 900; } .ice .kw { color: #FFD966; }
-  .kw small { font-size: 2.6cqw; margin-left: .6cqw; } .km { font-size: 2.3cqw; white-space: nowrap; color: #7CFFB2; } .ice .km { color: #FFD966; }
+  .kw small { font-size: 2.6cqw; margin-left: .6cqw; } .km { font-size: 3.2cqw; line-height: 1.02; text-align: right; white-space: nowrap; color: #7CFFB2; } .ice .km { color: #FFD966; }
   .mid { grid-row: 1; grid-column: 2; display: grid; gap: 1cqw; grid-template-rows: 30fr 30fr 40fr; min-height: 0; }
-  .card { background: #111821; border: .15cqw solid #1D2833; border-radius: 1.2cqw; padding: .8cqw 1.1cqw; min-height: 0;
+  .card { background: #111821; border: .15cqw solid #1D2833; border-radius: 1.2cqw; padding: .6cqw 1.1cqw; min-height: 0;
           overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
   .lbl { font-size: 1.25cqw; color: #8FA3B3; letter-spacing: .03em; display: flex; justify-content: space-between; align-items: center; }
-  .lbl em { font-style: normal; border: .15cqw solid #40A9FF; color: #8CCBFF; border-radius: .5cqw; padding: 0 .5cqw; font-size: 1.3cqw; }
+  .side em { font-style: normal; display: inline-block; border: .2cqw solid #40A9FF; color: #8CCBFF; border-radius: .6cqw; padding: 0 .7cqw; font-size: 2.1cqw; line-height: 1.1; }
+  .duo > div:first-child { display: flex; flex-direction: column; justify-content: space-between; }
   .big { font-size: 6.2cqw; line-height: .85; color: #7CFFB2; font-weight: 900; }
   .big.w { color: #E8EEF2; } .big small { font-size: 2.6cqw; }
-  .duo { display: flex; justify-content: space-between; align-items: flex-end; }
-  .side { text-align: right; font-size: 2.3cqw; line-height: 1.15; color: #E8EEF2; } .side i { font-style: normal; font-size: 1.2cqw; color: #8FA3B3; margin-left: .4cqw; }
+  .duo { display: flex; justify-content: space-between; align-items: stretch; flex: 1; min-height: 0; }
+  .side { text-align: right; font-size: 2.9cqw; line-height: 1; color: #E8EEF2; display: flex; flex-direction: column; justify-content: space-between; } .side.two { font-size: 3.6cqw; justify-content: space-evenly; } .side i { font-style: normal; font-size: 1.2cqw; color: #8FA3B3; margin-left: .4cqw; }
   .sub { font-size: 1.25cqw; color: #C9D6DF; display: flex; justify-content: space-between; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1cqw; min-height: 0; }
   .tile .t { font-size: 4.8cqw; line-height: .95; } .tile .g { font-size: 3.1cqw; color: #7CFFB2; line-height: 1; }
@@ -63,11 +64,11 @@
     <div class="row"><div class="spd">47<small>km/h</small></div><div class="conn"><i></i>S 6.4</div></div>
     <div class="row"><div class="word">EV OSZCZĘDNIE</div><div class="badge">EV</div></div>
     <div><div class="coach"><b style="width:38%"></b><u style="left:71%"></u></div><div class="hint">start silnika ▸</div></div>
-    <div class="row"><div class="kw">6.8<small>kW</small></div><div class="km">9 KM</div></div>
+    <div class="row"><div class="kw">6.8<small>kW</small></div><div class="km"><div>9 KM</div><div>31 Nm</div></div></div>
   </div>
   <div class="mid">
-    <div class="card"><div class="lbl">SPALANIE L/100 <em>S4</em></div><div class="duo"><div class="big">0.0</div><div class="side"><div>4.6<i>średnio</i></div><div>71%<i>sprawn. EV</i></div></div></div></div>
-    <div class="card"><div class="lbl">BATERIA HV</div><div class="duo"><div class="big w">52<small>%</small></div><div class="side"><div>31°<i>INW</i></div><div>28°<i>MG2</i></div></div></div></div>
+    <div class="card"><div class="duo"><div><div class="lbl">SPALANIE L/100</div><div class="big">0.0</div></div><div class="side"><div><em>S4</em></div><div>4.6<i>średnio</i></div><div>71%<i>sprawn. EV</i></div></div></div></div>
+    <div class="card"><div class="duo"><div><div class="lbl">BATERIA HV</div><div class="big w">52<small>%</small></div></div><div class="side two"><div>31°<i>INW</i></div><div>28°<i>MG2</i></div></div></div></div>
     <div class="tiles">
       <div class="card tile"><div class="lbl">SILNIK</div><div class="t">82°</div><div class="g">64%</div><div class="n">trasy na EV</div></div>
       <div class="card tile"><div class="lbl">BAT HV</div><div class="t">25°</div><div class="g">-6.8</div><div class="n">kW pobiera</div></div>
@@ -88,12 +89,12 @@
   <div class="band ice">
     <div class="row"><div class="spd">86<small>km/h</small></div><div class="conn"><i></i>S 6.4</div></div>
     <div class="row" style="align-items:center"><div class="thumb">👍</div><div class="rpm">1850</div></div>
-    <div><div class="coach"><b style="width:56%;background:#FFC400"></b></div><div class="hint">&nbsp;</div></div>
-    <div class="row"><div class="kw">21<small>kW</small></div><div class="km">29 KM · 108 Nm</div></div>
+    <div><div class="coach"><b style="width:56%;background:#FFC400"></b></div></div>
+    <div class="row"><div class="kw">21<small>kW</small></div><div class="km"><div>29 KM</div><div>108 Nm</div></div></div>
   </div>
   <div class="mid">
-    <div class="card"><div class="lbl">SPALANIE L/100 <em>S4</em></div><div class="duo"><div class="big">5.2</div><div class="side"><div>4.6<i>średnio</i></div><div>37%<i>sprawn.</i></div></div></div></div>
-    <div class="card"><div class="lbl">BATERIA HV</div><div class="duo"><div class="big w">52<small>%</small></div><div class="side"><div>33°<i>INW</i></div><div>30°<i>MG2</i></div></div></div></div>
+    <div class="card"><div class="duo"><div><div class="lbl">SPALANIE L/100</div><div class="big">5.2</div></div><div class="side"><div><em>S4</em></div><div>4.6<i>średnio</i></div><div>37%<i>sprawn.</i></div></div></div></div>
+    <div class="card"><div class="duo"><div><div class="lbl">BATERIA HV</div><div class="big w">52<small>%</small></div></div><div class="side two"><div>33°<i>INW</i></div><div>30°<i>MG2</i></div></div></div></div>
     <div class="tiles">
       <div class="card tile"><div class="lbl">SILNIK</div><div class="t">88°</div><div class="g">64%</div><div class="n">trasy na EV</div></div>
       <div class="card tile"><div class="lbl">BAT HV</div><div class="t">26°</div><div class="g">+2.1</div><div class="n">kW ładuje</div></div>
