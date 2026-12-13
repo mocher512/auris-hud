@@ -178,7 +178,7 @@ final class HudV3 {
                 // Standstill with ICE running: warm-up / charging. No "add throttle" advice here.
                 boolean charging = d.hvPowerKw < -0.3f;
                 b.pal = BLUE;
-                b.word = isWarmup(d.warmupStage) ? "ROZGRZEWA" : (charging ? "ŁADUJE" : "POSTÓJ");
+                b.word = isWarmup(d.warmupStage) ? "WARM UP" : (charging ? "ŁADUJE" : "POSTÓJ");
                 b.kind = K_TEXT;
                 b.line1 = isWarmup(d.warmupStage)
                     ? ("Silnik się grzeje (" + d.warmupStage + ")")

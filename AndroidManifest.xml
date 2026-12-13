@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="pl.bartek.aurishud"
-    android:versionCode="47"
-    android:versionName="3.0.17">
+    android:versionCode="48"
+    android:versionName="3.0.18">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -33,6 +33,8 @@
             android:resizeableActivity="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+            <!-- Without this Android refuses to make the window narrower than 220 dp and crops it instead -->
+            <layout android:minWidth="150dp" android:minHeight="200dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
