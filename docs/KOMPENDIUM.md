@@ -316,7 +316,11 @@ Podgląd z kamery przedniej w HUD-zie: nierozwiązane.
 Cofnięcie: `pm enable` tego samego odbiornika i `cmd appops set com.ankai.cardvr RUN_ANY_IN_BACKGROUND allow`.
 Kierowca potwierdził, że po zatrzymaniu analizy ADAS gesty Ogesture zaczęły działać normalnie **[auto]**. Czy aplikacja faktycznie nie wraca po zimnym starcie radia — **[nietestowane]**.
 
-Paski gestów Ogesture mają grubość wpisaną na sztywno (dół 12 px, boki 16 px, brak ustawienia). Przygotowana, ale **niezainstalowana** wersja z grubszymi paskami (dół 28, boki 32) leży w `research/radio/oge_patch/ogesture_wide.apk`; oryginał w `research/radio/ogesture.apk`.
+**Paski gestów Ogesture — od 2026-12-13 03:50 na radiu jest wersja z grubszymi paskami**: boki 32 px (było 16), dół 28 px (było 12); potwierdzone w liście okien **[radio]**, wygoda palcem **[nietestowane]**.
+- Grubość jest w aplikacji wpisana na sztywno, bez ustawienia. Zmienione dwa bajty w `classes.dex` (`vg0.<clinit>`: offset `0x12236e` 12→28, offset `0x12238e` 16→32), poprawione sumy kontrolne pliku, APK podpisany naszym kluczem. Plik: `research/radio/oge_patch/ogesture_wide.apk`, oryginał: `research/radio/ogesture.apk`.
+- Inny podpis = trzeba było odinstalować oryginał. **Po świeżej instalacji aplikacja sama się wyłącza**, dopóki nie dostanie zgody na pracę bez oszczędzania baterii. Kolejność, która działa:
+  `adb install …`, `dumpsys deviceidle whitelist +com.ogesture`, `settings put secure enabled_accessibility_services com.ogesture/.service.EdgeGestureAccessibilityService`, `settings put secure accessibility_enabled 1`, potem otworzyć aplikację (`am start -n com.ogesture/.MainActivity`) — ekran pokazuje „Gestures are active".
+- Prawy pasek (x 1248–1280) zachodzi na pastylkę, jeśli stoi ona przy samej krawędzi — pastylkę można odsunąć.
 
 ---
 
