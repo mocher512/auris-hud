@@ -1,0 +1,412 @@
+# Auris HUD + radio K2401 — kompendium
+
+Stan na **2026-12-13, ok. 03:45** (Auris HUD **v3.0.23**).
+Co jest ustawione, jak to działa i dlaczego. Stan radia w rozdziale 12 został odczytany z radia przy pisaniu tego pliku.
+
+Oznaczenia: **[auto]** = potwierdzone w samochodzie (odpowiedź sterownika, zrzut ekranu albo relacja kierowcy), **[radio]** = sprawdzone na radiu bez udziału kierowcy, **[nietestowane]** = zrobione, ale bez dowodu.
+
+Adresy IP, MAC-i, numery seryjne i hasła celowo nie są tutaj wpisane — są w lokalnym `AGENT_NOTES.md` (poza gitem).
+
+---
+
+## 1. Z czego to się składa
+
+| Element | Co to jest |
+|---|---|
+| Samochód | Toyota Auris TS Hybrid (ZWE186, 2ZR-FXE). Brak bramki na OBD — pełny dostęp do CAN 500 kbps. |
+| Radio | K2401 (Allwinner), Android 10, root, ekran 1280×720. Wyłącza się razem z zapłonem. |
+| Adapter OBD | vLinker FD-Android (układ STN), Bluetooth SPP. Zasilany tylko w READY. |
+| Android Auto | aplikacja radia **ZLINK** 6.1.06 (`com.zjinnova.zlink`), telefon po kablu USB. |
+| Auris HUD | nasza aplikacja `pl.bartek.aurishud` — wąska kolumna po lewej stronie ekranu. |
+| Skrypty radia | `/data/local/tmp/*.sh`, źródła w repo w `tools/radio/`. |
+| Stary bąbel | `pl.bartek.autoha` — wycofany, został tylko jako „starter" po włączeniu zapłonu (rozdz. 3). |
+
+Układ ekranu: natywny podział Androida (split-screen). Po lewej HUD o szerokości `HUD_W` (na radiu **195 px**), po prawej ZLINK. Przy tej szerokości Android Auto układa się pionowo: mapa u góry, pogoda i odtwarzacz na dole.
+
+---
+
+## 2. Dostęp do radia z laptopa
+
+1. Telefon udostępnia hotspot, radio jest do niego podłączone.
+2. Termux na telefonie robi tunel zwrotny SSH z portu ADB radia do domowego serwera (port 5556).
+3. Laptop robi drugi tunel: lokalny port **5557** → serwer:5556, potem `adb connect 127.0.0.1:5557`.
+
+Hasło SSH podawane jest wyłącznie przez bezpieczne okienko (`request_secret`), nigdy w czacie.
+
+Dlaczego tak: radio nie ma stałego adresu ani dostępu z zewnątrz; telefon jest jedynym łączem.
+
+Pułapki:
+- Start ZLINK-a albo przełączanie hotspotu potrafi zerwać Wi‑Fi i sesję ADB. Długie polecenia uruchamiać przez `nohup … &`.
+- W Git Bash przed `adb shell` ustawić `MSYS_NO_PATHCONV=1`, inaczej ścieżki `/data/...` są psute.
+- Nigdy nie używać ciężkiego `dumpsys` w pętli — wieszało radio.
+- **Nie restartować radia bez zgody kierowcy.**
+
+---
+
+## 3. Co się dzieje po włączeniu zapłonu
+
+1. Radio startuje i uruchamia swoją „aplikację nawigacyjną". Jest nią ustawiony `pl.bartek.autoha` (`MainActivity`), który ma też `BootReceiver`.
+2. Ta aplikacja uruchamia `/data/local/tmp/autoha.sh`.
+3. `autoha.sh` ustawia system, startuje strażników (`led_keep.sh`, `split_keep.sh`, `obd_keep.sh`), otwiera HUD po lewej i ZLINK po prawej.
+4. Usługa `ObdService` w HUD-zie rysuje pastylkę i uchwyt u góry ekranu oraz łączy się z adapterem.
+
+Stary okrągły bąbel (`BubbleService`) jest wyłączony poleceniem `pm disable pl.bartek.autoha/pl.bartek.autoha.BubbleService`. Sama aplikacja musi zostać zainstalowana, bo to ona odpala `autoha.sh` po starcie radia.
+
+Dowód: symulowany start (`am start -n pl.bartek.autoha/.MainActivity`) → skrypt ruszył, pastylka widoczna, ELM gotowy **[radio]**. Prawdziwy zimny start po wyłączeniu bąbla **[nietestowane]**.
+
+---
+
+## 4. Skrypty na radiu
+
+Wszystkie leżą w `/data/local/tmp/`, uruchamiane jako root. Źródła: `tools/radio/`.
+
+### 4.1 `autoha.sh` — ustawia ekran: HUD po lewej, Android Auto po prawej
+
+Uruchamiają go: starter po zapłonie, pastylka (dotknięcie „HUD"), `split_keep.sh` (HUD na pełnym ekranie), `obd_keep.sh` (po naprawie Bluetooth).
+
+Kolejność działania:
+
+1. **Blokada 3 s** (`autoha.lock`). Kolejne uruchomienie w ciągu 3 s od poprzedniego nic nie robi.
+   *Dlaczego:* kilka dotknięć pod rząd odpalało kilka kopii naraz; biły się o okna (launcher lądował po prawej) i zostawiały podwójnych strażników. Kierowca potwierdził, że po tej zmianie można klikać wielokrotnie **[auto]**.
+
+2. **Szybka ścieżka (~1–2 s).** Warunki: `split_keep.sh` żyje, HUD nadal jest zadokowany po lewej (nie na pełnym ekranie), ZLINK istnieje w innym stosie okien. Wtedy:
+   - obce aplikacje z okna HUD-a (np. DSP, ustawienia otwarte z launchera) są przenoszone **pod** ZLINK w prawym oknie,
+   - ZLINK idzie na wierzch prawego okna,
+   - szerokość lewego okna jest ustawiana dwa razy (z przerwą 0,3 s).
+
+   *Dlaczego:* pełna ścieżka trwała ok. 8 s, bo każde `settings put` kosztuje na tym radiu ok. 0,4 s. Po podejrzeniu innej aplikacji te ustawienia są już zrobione, więc można je pominąć.
+   *Dlaczego „pod ZLINK":* inaczej `split_keep.sh` chwilę później sam przenosił zostawioną aplikację na prawo i kładł ją na wierzch — nawigacja wracała i od razu była zasłaniana.
+   Dowód: Home / DSP / Ustawienia → skrypt → ZLINK na wierzchu po 1,4–2,1 s, 4 próby z 4 **[radio]**.
+
+3. **Pełna ścieżka** (po starcie radia albo gdy układ jest rozbity):
+   - ustawienia systemu:
+
+     | Polecenie | Po co |
+     |---|---|
+     | `settings put system accelerometer_rotation 0`, `user_rotation 1` | ekran na stałe poziomo |
+     | `setprop persist.adb.tcp.port 5555`, `settings put global adb_enabled 1` | ADB po sieci — potrzebne do zdalnego dostępu **i** aplikacji (rozdz. 5.1) |
+     | `force_resizable_activities 1`, `enable_non_resizable_multi_window 1` | ZLINK i aplikacje radia nie deklarują obsługi podziału ekranu; to je do niego zmusza |
+     | `enable_freeform_support 0` | bez okien swobodnych — robiły bałagan w stosach |
+     | `settings delete global policy_control`, `wm overscan 0,0,-48,0` | chowa dolny pasek nawigacji (48 px), pełna wysokość 720 dla aplikacji |
+     | `enabled_accessibility_services com.ogesture/...`, `accessibility_enabled 1` | gesty krawędziowe Ogesture: wstecz z prawej, Home i Ostatnie od dołu (zastępują schowany pasek) |
+
+   - start strażników: `led_keep.sh`, `split_keep.sh`, rejestrator Wi‑Fi (4.6), `obd_keep.sh` (tylko gdy nie działa — jego naprawa sama woła `autoha.sh`),
+   - `am startservice com.nwd.audioset/...DspServices` — usługa dźwięku DSP radia,
+   - `am force-stop priusfan.info.bthsd10` — Hybrid Assistant nie może trzymać adaptera,
+   - `am task resizeable <ZLINK> 3` — pozwala zmieniać rozmiar zadania ZLINK-a,
+   - jeśli ZLINK utknął w lewym oknie — ten stos jest usuwany,
+   - HUD startuje z `--windowingMode 3` (lewe okno), ZLINK z `--windowingMode 4` (prawe), po czym trzykrotnie `am stack resize-docked-stack 0 0 HUD_W 720 …`.
+
+   *Dlaczego kilka razy resize:* system po dokowaniu sam jeszcze poprawia podział; pojedyncze ustawienie bywało nadpisywane.
+
+**`HUD_W`** — pierwsza linia skryptu. To jedyne miejsce, gdzie zapisana jest szerokość kolumny. Zmienia ją aplikacja z menu OPCJE (`sed -i` na tym pliku, wybór 175–250 co 5 px), a `split_keep.sh` czyta ją w każdym obiegu. Na radiu jest **195**, w repo 250 — przy wgrywaniu nowej wersji skryptu trzeba zachować wartość z radia.
+
+Znany błąd: przy pierwszym przebiegu pełnej ścieżki ZLINK potrafi wylądować w lewym oknie; drugi przebieg to naprawia.
+
+### 4.2 `split_keep.sh` — pilnuje podziału ekranu (obieg co 0,7 s)
+
+Pilnuje trzech rzeczy, gdy HUD jest zadokowany po lewej:
+
+1. **Szerokość = `HUD_W`.**
+   *Dlaczego się psuła:* przycisk Home minimalizuje lewe okno do 128 px, a SystemUI potem ustawia podział na 50/50.
+2. **W lewym oknie jest tylko HUD.** Aplikacje radia startowane z launchera (np. DSP) trafiają do stosu HUD-a i go zasłaniają — są przenoszone do prawego okna, a potem dostają fokus (`am task focus`).
+   *Dlaczego fokus:* bez tego po prawej zostawała systemowa lista „wybierz aplikację".
+3. **HUD na pełnym ekranie** (otwarty ikoną z launchera) wykryty dwa razy pod rząd → `autoha.sh`, najwyżej raz na 20 s (`split_keep.lastdock`).
+   *Dlaczego:* na pełnym ekranie HUD pokazuje stary szeroki układ; nowy układ v3 jest tylko dla wąskiego okna.
+
+Używa wyłącznie `am stack list` (lekkie). Log: `logcat -s SplitKeep`. Jedna kopia naraz (`split_keep.pid`).
+Dowód: Home, DSP, przywrócenie — szerokość zawsze wracała **[radio]**.
+Znana pozostałość: launcher zaczyna się od x=138, więc jego skrajna lewa ikona jest w połowie schowana za HUD-em (system nie pozwala zmienić rozmiaru stosu ekranu głównego).
+
+### 4.3 `led_keep.sh` — podświetlenie klawiszy, wygląd dzień/noc, jasność (obieg co 2 s)
+
+1. **Diody klawiszy.** Pisze `1` do `/sys/devices/platform/nwdpower/led_ctrl`, gdy `sys.nwd.mcu.state=1` i `mcu_back_light_state=1`; w przeciwnym razie `0`.
+2. **Wygląd Android Auto w trybach wymuszonych** (rozdz. 6). Gdy tryb to `night` albo `day`, a `rw.out.dark` ma inną wartość (radio zmieniło ją po przełączeniu świateł), skrypt wysyła właściwy broadcast ponownie.
+3. **Pamięć jasności** (rozdz. 7).
+4. Co 8 s sprawdza, czy usługa gestów Ogesture nie została wyłączona, i włącza ją z powrotem.
+
+Czyta tylko `settings get` i pliki — bez `dumpsys`. Jedna kopia naraz (`led_keep.pid`).
+
+### 4.4 `obd_keep.sh` — pilnuje połączenia z adapterem (obieg co 10 s)
+
+*Problem:* po uśpieniu i wybudzeniu radia jego stos Bluetooth (`gocsdk_8800`) potrafi utknąć z łączem OBD w stanie „connecting" — logcat `nwdbt: … cur obd 1 connecting, so waiting` co sekundę, bez końca. Aplikacja nie ma jak tego odblokować.
+
+*Naprawa:* zabić proces-dziecko `gocsdk_8800` (ten, którego rodzicem nie jest init). Rodzic wznawia go w ok. 20 s i adapter łączy się normalnie. Potem `force-stop` HUD-a i `autoha.sh` (drugi raz, jeśli ZLINK trafił do lewego okna).
+
+Bezpieczniki: stan musi trwać 40 s; między naprawami 10 minut (auto z niezasilanym adapterem nie dostaje restartu Bluetooth w kółko); nic nie robi w trakcie rozmowy telefonicznej (`hfpcall(N)` ≠ 0 w logu).
+
+Test ręczny: `sh /data/local/tmp/obd_keep.sh --force`. Log: `logcat -s ObdKeep`.
+Dowód: ręczne zabicie procesu przywracało połączenie **[auto]**. Sam automat w prawdziwym uśpieniu/wybudzeniu **[nietestowane]**.
+
+`dumpsys bluetooth_manager` pokazujące `BLE_TURNING_ON` to na tym radiu stan normalny (własny stos) — nie ruszać `com.android.bluetooth`.
+
+### 4.5 `autoha_ha.sh` — stary układ z Hybrid Assistant
+
+Zapas: lewa kolumna 340 px z aplikacją Hybrid Assistant zamiast HUD-a. Uruchamiany z menu OPCJE w aplikacji. Nadal startuje stary bąbel (nie był aktualizowany).
+
+### 4.6 Rejestrator Wi‑Fi (w `autoha.sh`)
+
+`logcat` z filtrem na usługi Wi‑Fi/hotspotu dopisuje do `/data/local/tmp/wifi_who.log`, kto włącza i wyłącza Wi‑Fi. Powstał, bo coś zrywało łącze. Wynik: usługa systemowa radia (uid 1000) co ok. 11 s robiła `startSoftAp`/`stopSoftAp`, gdy telefon próbował bezprzewodowego Android Auto (rozdz. 8.3).
+Przy pisaniu kompendium proces rejestratora **nie działał** (ostatni wpis 02:33) — wystartuje przy następnej pełnej ścieżce `autoha.sh`.
+
+### 4.7 Wgrywanie nowej wersji skryptu
+
+```
+adb push tools/radio/X.sh /data/local/tmp/X.sh.new
+adb shell 'cp /data/local/tmp/X.sh /data/local/tmp/X.sh.bakN; cp /data/local/tmp/X.sh.new /data/local/tmp/X.sh'
+```
+Dla `autoha.sh` dodatkowo przywrócić `HUD_W` z radia. Strażnik startuje od nowa po `autoha.sh` (stara kopia jest zabijana przez plik `.pid`). Zasada: skrypt najpierw w repo, potem na radio.
+
+---
+
+## 5. Aplikacja Auris HUD — części związane z radiem
+
+### 5.1 `LocalAdb` — skąd aplikacja ma roota
+
+Zwykła aplikacja nie może przesuwać okien ani pisać do `/data/local/tmp`. Radio ma `adbd` działające jako root i słuchające na porcie 5555, więc aplikacja łączy się z `127.0.0.1:5555` protokołem ADB i wykonuje polecenia powłoki.
+
+Poprawka w v3.0.21: połączenie czeka, aż powłoka sama się zamknie (do 6 s), zamiast stałych 250 ms. Wcześniej gniazdo było zamykane za szybko i dotknięcie pastylki czasem nic nie robiło. Błędy: `logcat -s AurisADB`.
+
+Poprawka w v3.0.23: skrypt przywracający jest uruchamiany przez `trap '' HUP; setsid sh autoha.sh … & sleep 1` zamiast `nohup … &`.
+*Dlaczego:* powłoka wywołująca kończyła się od razu po wypuszczeniu skryptu w tło, a `adbd` zabijał wtedy także skrypt, jeśli ten nie zdążył się jeszcze odłączyć. Przy obciążonym radiu przegrywał ten wyścig prawie zawsze. Pomiar na radiu, dotknięcia pastylki co 4 s: przed poprawką skrypt ruszył **2 razy na 10**, po poprawce **15 na 15** **[radio]**.
+
+### 5.2 `HudPill` — pionowa pastylka (78×156 px)
+
+Rysowana przez usługę HUD-a jako okno nakładkowe, więc jest widoczna nad każdą aplikacją. Można ją przeciągać; pozycja i tryb są zapamiętywane.
+
+| Gest | Działanie |
+|---|---|
+| dotknięcie górnej połowy („HUD") | `autoha.sh` — wraca HUD + Android Auto |
+| przytrzymanie górnej połowy (0,6 s) | następny tryb ekranu: AUTO → DZIEŃ → NOC |
+| dotknięcie dolnej połowy (kamera) | mały podgląd kamery cofania / zamknięcie |
+| przytrzymanie dolnej połowy | duży podgląd kamery (prawie cały ekran) |
+
+Osobny wąski uchwyt u góry na środku ekranu (200×20 px) rozwija panel szybkich ustawień (`cmd statusbar expand-settings`) — tam jest suwak jasności **[nietestowane palcem]**.
+
+Uprawnienia nadane raz na radiu: `pm grant pl.bartek.aurishud android.permission.CAMERA` oraz `appops set pl.bartek.aurishud SYSTEM_ALERT_WINDOW allow`.
+
+### 5.3 `CamOverlay` — podgląd kamery cofania
+
+- Kamera cofania to w Androidzie kamera nr 0 (analogowy dekoder tp9950).
+- Działa **tylko podgląd 960×240**; 1280×720 daje zielony obraz. Cała klatka jest rozciągana na okno, bez przycinania.
+- Mały podgląd: x=216, y=446, 521×208 px — dokładnie na kafelku pogody w Android Auto **[radio, zrzut ekranu]**.
+- Duży podgląd: x=205, y=0, 1075×720 px. Dotknięcie obrazu zamyka.
+- Gdy system zabierze kamerę, okno zamyka się samo (callback błędu).
+- Wrzucenie wstecznego przy otwartym podglądzie **[nietestowane]**.
+
+Niebieskie linie pomocnicze są już w sygnale wideo (kamera albo adapter) — radio ich nie dorysowuje (`factory_backcar_assist_line_switch=0`), więc z poziomu radia nie da się ich usunąć.
+
+### 5.4 Konsola diagnostyczna (`ConsoleReceiver`)
+
+```
+am broadcast -n pl.bartek.aurishud/.ConsoleReceiver -a pl.bartek.aurishud.RAW --es cmd "ATSH7C4;ATCRA7CC;213C;WAIT500;2141"
+```
+Odpowiedzi: `logcat -s AurisRAW`. Po serii aplikacja sama przywraca ustawienia adaptera.
+
+| Akcja | Do czego |
+|---|---|
+| `RAW --es cmd "…;…"` | surowe polecenia do adaptera, `WAITms` = pauza |
+| `SNAP` | zrzut bieżących danych |
+| `CAM --ei on 1 --ei x … --ei y … --ei w … --ei h … --ei sec …` | podgląd kamery w dowolnym miejscu |
+| `PILL --es mode auto\|day\|night` | zsynchronizowanie napisu na pastylce |
+
+### 5.5 Samonaprawa połączenia w aplikacji
+
+Gdy adapter milczy po otwarciu gniazda 9 razy pod rząd, aplikacja sama restartuje stos Bluetooth radia (`restartBtStack`, ten sam sposób co `obd_keep.sh`). Zadziałało o 02:10:45, po czym ELM pracował bez przerwy **[auto]**.
+
+### 5.6 Budowanie i instalacja
+
+- `tools/build.ps1` — bez Gradle (aapt + ecj + d8 + zipalign + apksigner), Java 8, zawsze `-encoding UTF-8`.
+- Hasło do klucza w zmiennej `AURISHUD_KS_PASS`; klucz `aurishud.jks` i hasło nigdy nie trafiają do gita.
+- Instalacja: `adb install -r AurisHUD.apk`, potem `(nohup sh /data/local/tmp/autoha.sh >/dev/null 2>&1 &)`.
+
+---
+
+## 6. Tryb dzień / noc w Android Auto
+
+*Co odkryliśmy:* `cmd uimode night yes` zmienia tylko motyw Androida — mapa w Android Auto zostaje jasna.
+
+Prawdziwy łańcuch w radiu:
+1. włączenie świateł → jądro zmienia `/sys/class/switch/ill_det_switch/state` (0/1),
+2. `com.nwd.kernel.setting` → `com.bt.bc03` (`notifyZlinkDarkMode`),
+3. broadcast **`com.zjinnova.zlink.action.OUT_DARK_START`** / **`OUT_DARK_STOP`** + właściwość `rw.out.dark` = 1/0,
+4. ZLINK przekazuje telefonowi tryb nocny (log „Wire AA 1 NightMode").
+
+Robimy to samo ręcznie. Tryb zapisany jest w `/data/local/tmp/display_mode`:
+
+| Tryb | Co robi pastylka |
+|---|---|
+| `auto` | `uimode night auto`; wygląd według stanu świateł odczytanego z `ill_det_switch` |
+| `day` | `OUT_DARK_STOP`, `rw.out.dark 0`, `uimode night no` |
+| `night` | `OUT_DARK_START`, `rw.out.dark 1`, `uimode night yes` |
+
+`led_keep.sh` pilnuje trybów wymuszonych: gdy radio po przełączeniu świateł zmieni `rw.out.dark`, skrypt w ciągu 2 s wysyła właściwy broadcast ponownie.
+
+Dowody: ręczny `OUT_DARK_START` → ciemna mapa na zrzucie **[auto]**; zmiana trybu z pastylki → „Wire AA 1/0 NightMode" w ok. 0,5 s **[radio]**; mapa reaguje na włączenie świateł — potwierdził kierowca **[auto]**. Przełączenie świateł w trybie wymuszonym DZIEŃ/NOC **[nietestowane]**.
+
+---
+
+## 7. Pamięć jasności
+
+Cztery profile, każdy pamięta ostatnią jasność ustawioną suwakiem, gdy był aktywny:
+
+| Profil | Kiedy | Plik | Domyślnie |
+|---|---|---|---|
+| `day` | tryb DZIEŃ | `bright_day` | 255 |
+| `night` | tryb NOC | `bright_night` | 75 |
+| `auto0` | AUTO, światła wyłączone | `bright_auto0` | 255 |
+| `auto1` | AUTO, światła włączone | `bright_auto1` | 75 |
+
+Jak działa (`led_keep.sh`, co 2 s):
+- zmiana profilu → ustawia zapamiętaną jasność (`settings put system screen_brightness`),
+- przez 3 kolejne obiegi (ok. 6 s) przywraca ją, jeśli coś ją zmieniło — *bo radio po przełączeniu świateł samo ustawia swoją jasność i nie jest to wybór kierowcy*,
+- później każda zmiana jasności to ruch suwakiem → zapis do pliku aktywnego profilu (po sekundzie i sprawdzeniu, że tryb się w tym czasie nie zmienił).
+
+**Minimum 60/255.** Poniżej ekran wygląda jak zgaszony (przy 45 kierowca zgłosił „ekran zgasł"). Skrypt nie pozwala zejść niżej i ignoruje błędne wartości w plikach.
+
+Dowody: dzień → 255, noc → 75, auto → 255 w 1–2 s; suwak 200 w dzień i 90 w nocy zapamiętany i przywrócony **[radio]**. Jedna niewyjaśniona wpadka (noc → dzień zostało 75 przez 12 s tuż po restarcie strażnika), nie powtórzyła się w 5 próbach. AUTO z prawdziwymi światłami **[nietestowane]**.
+
+---
+
+## 8. Bluetooth, ELM i Android Auto jednocześnie
+
+### 8.1 Stos Bluetooth radia
+Radio ma własny stos `gocsdk_8800` (log `nwdbt`, konfiguracja `/data/goc/bt_conf.ini`). Aplikacja otwiera RFCOMM bezpośrednio, z pominięciem `isEnabled()`.
+
+### 8.2 Utknięcie w „connecting"
+Opis i naprawa w rozdz. 4.4 i 5.5.
+
+### 8.3 Telefon próbujący bezprzewodowego Android Auto
+*Problem:* telefon na kablu, z włączonym hotspotem, co ok. 12 s otwierał przez Bluetooth kanał SPP bezprzewodowego Android Auto. ZLINK go nie obsługiwał, telefon się rozłączał, a `gocsdk` przy każdym takim rozłączeniu zgłaszał też „OBD disconnected" — ELM nie mógł się utrzymać. `auto_wireless=0` w `bt_conf.ini` tego nie wyłącza (sprawdzone i cofnięte).
+
+*Obejście:* łatana kopia stosu `/data/local/tmp/gocsdk_8800_noaaw`. W dwóch miejscach pliku (offsety 289798 i 291184, bajt +15) ostatni bajt identyfikatora usługi bezprzewodowego AA zmieniony z `0x66` na `0x67`. Telefon nie znajduje usługi, więc przestaje próbować. Kopia jest podmontowana na oryginał:
+```
+mount -o bind /data/local/tmp/gocsdk_8800_noaaw /system/bin/gocsdk_8800
+```
+i stos jest restartowany (zabicie procesu-dziecka). Oryginalny plik w `/system` jest nietknięty.
+
+**To znika po restarcie radia.** Skutek uboczny: bezprzewodowe Android Auto nie działa (tylko kabel). Decyzja, czy zrobić to na stałe, jest otwarta.
+
+Dowód: 02:16:37 — mapa Android Auto po kablu i żywy HUD jednocześnie na zrzucie ekranu **[auto]**.
+
+### 8.4 Niewyjaśnione
+- 02:07 — ELM zamilkł po połączeniu przy włączonym Bluetooth telefonu (nadawanie SPP stało na „WAITING ACK"); wróciło po wyłączeniu BT w telefonie i automatycznym restarcie stosu. Przyczyna nieznana, później stabilnie.
+- Ikona rozmowy w telefonie i „głuche" wprowadzanie głosowe — prawdopodobnie (bez dowodu) zawieszone łącze audio po kilku restartach stosu. Pomogło wyłączenie i włączenie BT w telefonie.
+- Android Auto przełączyło się na USB od nowa o 02:45, 02:46 i 03:03, w okolicach instalacji aplikacji i pełnej ścieżki `autoha.sh`. Przyczyna niepotwierdzona.
+
+### 8.5 Mikrofon
+Przycisk mikrofonu w Android Auto otwiera łącze głosowe Bluetooth (HFP) — telefon pokazuje wtedy ikonę rozmowy; to normalne na tym radiu. Wejście mikrofonowe radia (karta dźwiękowa 2) jest stale zajęte przez usługę radia FM, więc nie da się nagrać surowego mikrofonu bez jej zatrzymania.
+
+---
+
+## 9. Kamera przednia (wideorejestrator USB)
+
+- Urządzenie USB `1b3f:8301` zgłasza się jako pamięć masowa; jądro radia nie ma sterownika UVC, więc nie jest to zwykła kamera.
+- Obsługuje je aplikacja radia `com.ankai.cardvr`. Ma wbudowany ADAS (pas ruchu, pojazd z przodu); jest skalibrowany, ale wyłączony (`adasEnable=0`, `ldwEnable=0`, `fcwEnable=0`). Silnik ADAS działa w tle i zużywa 20–30% procesora.
+- Pływające okno tej aplikacji: broadcasty docierają, okno się nie pojawia. Przyczyny nie znaleziono; wszystko przywrócone do stanu wyjściowego.
+
+Podgląd z kamery przedniej w HUD-zie: nierozwiązane.
+
+---
+
+## 10. Sterowniki samochodu — co jest ustalone
+
+Szczegóły wzorów napędu hybrydowego są w `AGENT_NOTES.md` (rozdz. 2). Skrót:
+
+| Sterownik | Adres | Co działa |
+|---|---|---|
+| Silnik | 7E0 → 7E8 | PID-y OBD; wentylator chłodnicy `30 0B 00 20 00 00` przyjęty (kierowca „chyba słyszy" — powtórzyć przy otwartej masce) |
+| Hybryda | 7E2 → 7EA | napięcie, prąd, limity, MG1/MG2, temperatury, SOC, wentylator baterii `30 81 06 0X` |
+| Komfort | 7C0 | liczba mrugnięć kierunkowskazu `3B AF 40/80/C0` = 3/5/7 (tylko zapis; zostawione 5) **[auto]**; pipczenie wstecznego `3B AC`; pasy `3B A7` |
+| Nadwozie | 750 / 40 | odczyt działa, **każdy zapis odrzucony** (`7F 3B 12`), Techstream też nie mógł → opcje ukryte w aplikacji |
+| Klimatyzacja | 7C4 → 7CC | rozdz. 11 |
+
+---
+
+## 11. Klimatyzacja (7C4) — ustalenia z 2026-12-13
+
+Adapter: `ATSH7C4;ATCRA7CC`. **Sterownik odpowiada i przyjmuje polecenia także przy wyłączonym panelu klimatyzacji** **[auto]**.
+
+### Odczyt (usługa 21)
+
+| PID | Znaczenie | Wartości |
+|---|---|---|
+| `213C` | bieg dmuchawy | `00` wył., `01` bieg 1 … `1F` maks. |
+| `2129` | ustawiona temperatura | `00` = LO, `1E` = HI, `0D` przy 22° (przypuszczalnie kroki co 0,5°) |
+| `2141` | klapa mieszania [cel, rzeczywista] | `06` przy LO, `5D` przy HI |
+| `2143` | klapa kierunku [cel, rzeczywista] | twarz `2F`, twarz+nogi `25`, nogi `11`, nogi+szyba `09`, szyba `05` |
+| `2144` | klapa wlotu [cel, rzeczywista] | z zewnątrz `07`, obieg wewnętrzny `13` |
+| `2149`, `214A` | sprężarka | różne od zera tylko przy włączonym A/C |
+| `2121`, `2122`, `2126`, `212B`, `2153` | czujniki (wartości płyną) | nierozszyfrowane |
+
+Odpowiadają też: 2120, 2124, 213D, 2140, 214B, 214C, 2160, 2161, 217C, 217E, 2180–2182, 2185, 2186, 2189, 2198, 219A, 21A0, 21C0, 21D1–21D4, 21E0–21E2 (znaczenie nieznane).
+
+### Sterowanie (test aktywny, usługa 30: `30 <id> 00 <wartość>`)
+
+| id | Co | Dowód |
+|---|---|---|
+| `02` | dmuchawa `00`..`1F` | „zaczęło dmuchać, po czym przestało" **[auto]** |
+| `21` | klapa mieszania | odczyt doszedł do zadanej wartości, słychać siłownik **[auto]** |
+| `23` | klapa kierunku | nogi+tułów → tułów/twarz zgodnie z poleceniem **[auto]** |
+| `24` | klapa wlotu | przyjęte, odczyt się zmienia **[auto]** |
+| `14`, `17` | przyjęte, działanie nieznane | — |
+| `12`, `19`, `20` | odpowiedź `7F 30 12` (inny format) | — |
+
+Zasady:
+- **Polecenie dla klapy trzyma ok. 2 s** — trzeba je powtarzać co ok. 1,3 s. Samo podtrzymanie sesji (`3E`) nie wystarcza.
+- Dmuchawa trzyma się przy `3E` wysyłanym co 2,5 s.
+- Po zakończeniu wysyłania wszystko wraca do ustawień z panelu.
+- Wartości poza zakresem klapy są przycinane.
+
+### Otwarte
+- **Kierunek ciepło/zimno klapy mieszania.** Panel: LO → `06`, HI → `5D`. Próba ręczna (silnik 41 °C, na zewnątrz −2 °C): przy `08` kierowca czuł cieplej, przy `5D` „naprawdę zimne". To się wyklucza; powtórzyć na rozgrzanym silniku, zanim aplikacja opisze to jako ciepło/zimno.
+- Nagrzewnica elektryczna (PTC): brak danych.
+- W aplikacji nic z tego jeszcze nie ma.
+
+---
+
+## 12. Stan radia (odczytany 2026-12-13 ok. 03:30)
+
+- Auris HUD **3.0.23**; `HUD_W=195`; tryb `night`; `rw.out.dark=1`; światła wyłączone; `bright_day=255`, `bright_night=75`.
+- Działają: `split_keep.sh`, `led_keep.sh`, `obd_keep.sh`; rejestrator Wi‑Fi nie działa.
+- `led_keep.sh`, `split_keep.sh`, `obd_keep.sh` na radiu są identyczne z repo (sumy md5); `autoha.sh` różni się od repo (`HUD_W` 195 zamiast 250).
+- Łatany `gocsdk` podmontowany (do restartu radia).
+- Usługa gestów Ogesture włączona.
+
+Pliki w `/data/local/tmp/`:
+
+| Plik | Co to |
+|---|---|
+| `autoha.sh`, `led_keep.sh`, `split_keep.sh`, `obd_keep.sh`, `autoha_ha.sh` | skrypty (rozdz. 4) |
+| `*.bak`, `*.bak2`…`*.bak5`, `*.new` | kopie poprzednich wersji i pliki z wgrywania |
+| `*.pid`, `autoha.lock`, `split_keep.lastdock` | znaczniki pracy skryptów |
+| `display_mode`, `bright_*` | tryb ekranu i pamięć jasności |
+| `gocsdk_8800_noaaw` | łatany stos Bluetooth (rozdz. 8.3) |
+| `wifi_who.log` | rejestr przełączeń Wi‑Fi |
+| `dvr_app_shared.xml.bak` | kopia ustawień aplikacji wideorejestratora |
+| `ac_*.txt` | notatki z prób klimatyzacji |
+
+Co przeżywa restart radia: pliki, ustawienia `settings`, wyłączenie starego bąbla, uprawnienia aplikacji.
+Co **nie** przeżywa: podmontowany łatany `gocsdk`, `rw.out.dark`, działające skrypty (startuje je `autoha.sh`).
+
+---
+
+## 12a. Obciążenie radia i gesty (pomiar 2026-12-13 03:40)
+
+Radio ma 4 rdzenie i było zajęte w ok. 85–92% (load 9–13). Najwięksi: ZLINK 60–70% jednego rdzenia, aplikacja wideorejestratora `com.ankai.cardvr` łącznie ok. 35%, Auris HUD ok. 18–20%, surfaceflinger i dekoder wideo po ok. 15%. Nasze skrypty-strażnicy: ok. 2% (jedno `am stack list` trwa 0,19 s).
+
+Gesty Ogesture: pasek u dołu ekranu ma **12 px wysokości** i 1024 px szerokości (środek ekranu); paski boczne 16 px. Przy tak zajętym procesorze i tak cienkim pasku gesty Home/Ostatnie łatwo nie łapią. Związek przyczynowy **nie jest udowodniony** — to dwa zmierzone fakty, nie test.
+
+## 13. Niesprawdzone i otwarte
+
+1. Prawdziwy zimny start radia z wyłączonym starym bąblem.
+2. Wsteczny bieg przy otwartym podglądzie kamery (kamera musi zostać oddana).
+3. Uchwyt u góry ekranu i przełączanie trybów pastylką — palcem.
+4. Światła w trybach wymuszonych; jasność w AUTO przy prawdziwych światłach.
+5. `obd_keep.sh` w prawdziwym uśpieniu/wybudzeniu.
+6. Łatany `gocsdk` na stałe — decyzja.
+7. Klimatyzacja: kierunek klapy mieszania, skala temperatury, nagrzewnica, funkcje w aplikacji.
+8. Podgląd kamery przedniej, ADAS w aplikacji wideorejestratora.
+9. Pastylka zasłania znak ograniczenia prędkości (można ją przesunąć).
+10. Liczenie mrugnięć kierunkowskazu po zmianie z aplikacji.
+11. Wydanie nowszego APK na GitHubie dla telefonu (jest tylko v3.0.5).
