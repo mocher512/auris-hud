@@ -15,6 +15,8 @@ public class LocalAdb {
     private static final int A_CNXN = 0x4E584E43;
     private static final int A_OPEN = 0x4E45504F;
     private static final int A_OKAY = 0x59414B4F;
+    private static final int A_WRTE = 0x45545257;
+    private static final int A_CLSE = 0x45534C43;
 
     public static boolean runShellAsync(final String cmd, final Runnable onDone) {
         new Thread(new Runnable() {
@@ -43,20 +45,28 @@ public class LocalAdb {
 
             byte[] dest = ("shell:" + cmd + "\0").getBytes("UTF-8");
             sendMsg(out, A_OPEN, 1, 0, dest);
-            // Wait briefly for OKAY/WRTE/CLSE
-            long deadline = System.currentTimeMillis() + 1800L;
+            // Stay connected until the shell itself closes the stream (CLSE). Closing the socket earlier
+            // kills the shell; a fixed 250 ms wait was sometimes shorter than the time the radio needed
+            // to start the command, and the tap then did nothing.
+            long deadline = System.currentTimeMillis() + 6000L;
+            boolean accepted = false;
             while (System.currentTimeMillis() < deadline) {
-                int[] r = readHeader(in);
+                int[] r;
+                try {
+                    r = readHeader(in);
+                } catch (java.net.SocketTimeoutException slow) {
+                    continue;   // still running
+                }
                 if (r == null) break;
                 skipBytes(in, r[3]);
-                if (r[0] == A_OKAY) {
-                    // Command accepted and running
-                    try { Thread.sleep(250); } catch (InterruptedException ignored) {}
-                    return true;
-                }
+                if (r[0] == A_OKAY) accepted = true;
+                else if (r[0] == A_WRTE) sendMsg(out, A_OKAY, 1, r[1], null);
+                else if (r[0] == A_CLSE) return true;
             }
-            return true;
+            if (!accepted) android.util.Log.w("AurisADB", "shell not accepted: " + cmd);
+            return accepted;
         } catch (Exception e) {
+            android.util.Log.w("AurisADB", "shell failed (" + e + "): " + cmd);
             return false;
         } finally {
             try { if (sock != null) sock.close(); } catch (Exception ignored) {}

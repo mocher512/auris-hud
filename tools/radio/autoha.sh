@@ -27,6 +27,8 @@ if [ -n "$KP" ] && [ -d "/proc/$KP" ]; then
     am stack move-task "$QZTASK" "$QZSTACK" true >/dev/null 2>&1
     am start -f 0x10001000 --windowingMode 4 -n $ZMAIN >/dev/null 2>&1
     am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+    sleep 0.3
+    am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
     exit 0
   fi
 fi
@@ -42,7 +44,7 @@ wm overscan 0,0,-48,0
 
 settings put secure enabled_accessibility_services com.ogesture/.service.EdgeGestureAccessibilityService
 settings put secure accessibility_enabled 1
-am startservice pl.bartek.autoha/.BubbleService >/dev/null 2>&1
+# The old round bubble (pl.bartek.autoha BubbleService) is retired: the pill and the top grip are drawn by Auris HUD.
 nohup /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &
 nohup /system/bin/sh /data/local/tmp/split_keep.sh </dev/null >/dev/null 2>&1 &
 # Wi-Fi/hotspot switch log: records who turns Wi-Fi or the hotspot on/off (package + uid) into

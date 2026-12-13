@@ -36,6 +36,7 @@ public final class HudPill extends View {
         "echo night > /data/local/tmp/display_mode; cmd uimode night yes"};
 
     private static HudPill instance;
+    private static View handle;
     private static WindowManager wm;
     private static WindowManager.LayoutParams lp;
 
@@ -51,6 +52,13 @@ public final class HudPill extends View {
     private final Runnable longPress = new Runnable() {
         @Override public void run() {
             longFired = true;
+            if (!downTop) {   // hold on the camera half: big preview over the whole right part of the screen
+                Log.i(TAG, "hold camera - big preview");
+                CamOverlay.show(getContext(), 205, 0, 1075, 720, 0);
+                flash = 0;
+                invalidate();
+                return;
+            }
             mode = (mode + 1) % 3;
             sp.edit().putInt("pill_mode", mode).apply();
             LocalAdb.runShellAsync(MODE_CMD[mode], null);
@@ -85,6 +93,7 @@ public final class HudPill extends View {
             lp.y = v.sp.getInt("pill_y", 250);
             wm.addView(v, lp);
             instance = v;
+            showHandle(app);
             // the mode chosen on the old bubble lives in a file the app cannot read; ask the shell for it
             LocalAdb.runShellAsync("M=$(cat /data/local/tmp/display_mode); am broadcast -n pl.bartek.aurishud/.ConsoleReceiver"
                 + " -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null", null);
@@ -95,10 +104,51 @@ public final class HudPill extends View {
         }
     }
 
+    /**
+     * Small grip at the top centre of the screen: touching it opens the quick settings / notifications
+     * (the status bar itself is hidden on this radio). Replaces the strip of the old round bubble app.
+     */
+    private static void showHandle(Context app) {
+        try {
+            final long[] last = {0};
+            View v = new View(app) {
+                final Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                final RectF hr = new RectF();
+                @Override protected void onDraw(Canvas c) {
+                    hp.setColor(0x99B0B8C0);
+                    hr.set(getWidth() / 2f - 36, 5, getWidth() / 2f + 36, 9);
+                    c.drawRoundRect(hr, 2, 2, hp);
+                }
+                @Override public boolean onTouchEvent(MotionEvent e) {
+                    long now = System.currentTimeMillis();
+                    if (e.getAction() == MotionEvent.ACTION_DOWN && now - last[0] > 650) {
+                        last[0] = now;
+                        LocalAdb.runShellAsync("cmd statusbar expand-settings", null);
+                    }
+                    return true;
+                }
+            };
+            WindowManager.LayoutParams hl = new WindowManager.LayoutParams(200, 20,
+                Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+            hl.gravity = Gravity.TOP | Gravity.LEFT;
+            hl.x = 540;
+            hl.y = 0;
+            wm.addView(v, hl);
+            handle = v;
+        } catch (Exception e) {
+            Log.e(TAG, "handle failed", e);
+        }
+    }
+
     public static void hide() {
         HudPill v = instance;
         instance = null;
         if (v != null) try { wm.removeView(v); } catch (Exception ignored) {}
+        View hv = handle;
+        handle = null;
+        if (hv != null) try { wm.removeView(hv); } catch (Exception ignored) {}
     }
 
     /** Called with the content of /data/local/tmp/display_mode. */
@@ -167,7 +217,7 @@ public final class HudPill extends View {
                 moved = false; longFired = false;
                 downTop = e.getY() < getHeight() / 2f;
                 flash = downTop ? 1 : 2;
-                if (downTop) h.postDelayed(longPress, 600);
+                h.postDelayed(longPress, 600);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE: {
