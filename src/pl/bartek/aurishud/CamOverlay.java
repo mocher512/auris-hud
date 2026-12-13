@@ -57,6 +57,7 @@ public final class CamOverlay {
             lp.y = y;
             wm.addView(tv, lp);
             view = tv;
+            HudPill.refresh();
             Log.i(TAG, "overlay shown " + w + "x" + h + " at " + x + "," + y);
             if (seconds > 0) MAIN.postDelayed(AUTO_HIDE, seconds * 1000L);
         } catch (Exception e) {
@@ -115,6 +116,7 @@ public final class CamOverlay {
         if (tv != null) {
             try { wm.removeView(tv); } catch (Exception ignored) {}
             Log.i(TAG, "overlay hidden (" + why + ")");
+            HudPill.refresh();
         }
     }
 }

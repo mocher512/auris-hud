@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="pl.bartek.aurishud"
-    android:versionCode="49"
-    android:versionName="3.0.19">
+    android:versionCode="50"
+    android:versionName="3.0.20">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -55,6 +55,7 @@
                 <action android:name="pl.bartek.aurishud.RAW" />
                 <action android:name="pl.bartek.aurishud.SNAP" />
                 <action android:name="pl.bartek.aurishud.CAM" />
+                <action android:name="pl.bartek.aurishud.PILL" />
             </intent-filter>
         </receiver>
     </application>

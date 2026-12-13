@@ -6,8 +6,30 @@ LOCK=/data/local/tmp/autoha.lock
 NOW=$(date +%s)
 LAST=$(cat "$LOCK" 2>/dev/null)
 case "$LAST" in ''|*[!0-9]*) LAST=0 ;; esac
-[ $((NOW - LAST)) -ge 0 ] && [ $((NOW - LAST)) -lt 4 ] && exit 0
+[ $((NOW - LAST)) -ge 0 ] && [ $((NOW - LAST)) -lt 3 ] && exit 0
 echo "$NOW" > "$LOCK"
+
+# Quick return (about 1 s): the HUD is still docked on the left and ZLINK is alive somewhere on the
+# right - typical after peeking at another app (DSP, settings, launcher) and tapping the bubble.
+# Only ZLINK is brought back to the front; the slow system setup below (each "settings put" costs
+# ~0.4 s, ~8 s in total) is skipped because the keepers that need it are already running.
+ZMAIN=com.zjinnova.zlink/com.zjinnova.android.zlink.features.main.MainActivity
+KP=$(cat /data/local/tmp/split_keep.pid 2>/dev/null)
+if [ -n "$KP" ] && [ -d "/proc/$KP" ]; then
+  STK=$(am stack list 2>/dev/null)
+  HUDLINE=$(echo "$STK" | grep "taskId=.*: pl.bartek.aurishud/" | head -n 1)
+  QZ=$(echo "$STK" | awk '/^Stack id=/{sid=$2; sub("id=","",sid)} /taskId=[0-9]+: com.zjinnova.zlink\//{t=$1; sub("taskId=","",t); sub(":","",t); print sid, t; exit}')
+  QZSTACK=${QZ% *}
+  QZTASK=${QZ#* }
+  QHSTACK=$(echo "$STK" | awk '/^Stack id=/{sid=$2; sub("id=","",sid)} /taskId=[0-9]+: pl.bartek.aurishud\//{print sid; exit}')
+  if echo "$HUDLINE" | grep -q "bounds=\[0,0\]\[[0-9]*,720\]" && ! echo "$HUDLINE" | grep -q "bounds=\[0,0\]\[1280,720\]" \
+     && [ -n "$QZ" ] && [ "$QZSTACK" != "$QHSTACK" ]; then
+    am stack move-task "$QZTASK" "$QZSTACK" true >/dev/null 2>&1
+    am start -f 0x10001000 --windowingMode 4 -n $ZMAIN >/dev/null 2>&1
+    am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+    exit 0
+  fi
+fi
 settings put system accelerometer_rotation 0
 setprop persist.adb.tcp.port 5555
 settings put global adb_enabled 1

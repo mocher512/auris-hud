@@ -99,6 +99,7 @@ public class ObdService extends Service {
     public void onCreate() {
         super.onCreate();
         startForegroundNotification();
+        HudPill.show(this);
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         targetMac = sp.getString("mac", "");
         targetName = sp.getString("name", "");
@@ -113,6 +114,7 @@ public class ObdService extends Service {
             String act = intent.getAction();
             if (ACTION_STOP.equals(act)) {
                 running = false;
+                HudPill.hide();
                 DATA.connected = false;
                 DATA.reconnecting = false;
                 DATA.canResponding = false;
@@ -204,6 +206,7 @@ public class ObdService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        HudPill.hide();
         closeSocketQuietly();
         closeLogQuietly();
         if (elmLogWriter != null) {
