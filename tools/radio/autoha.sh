@@ -42,6 +42,12 @@ if [ -n "$KP" ] && [ -d "/proc/$KP" ]; then
     exit 0
   fi
 fi
+# Last step of every full setup: bring ZLINK to the front of the right window. Docking the HUD opens
+# the system's "pick the second app" recents list on the right, and it sometimes stays on top of ZLINK.
+zlink_front() {
+  ZT=$(am stack list 2>/dev/null | sed -n 's/.*taskId=\([0-9]*\): com\.zjinnova\.zlink\/.*/\1/p' | head -n 1)
+  [ -n "$ZT" ] && am task focus "$ZT" >/dev/null 2>&1
+}
 settings put system accelerometer_rotation 0
 setprop persist.adb.tcp.port 5555
 settings put global adb_enabled 1
@@ -93,6 +99,7 @@ if [ -n "$DSTACK" ] && dumpsys activity containers | grep -A 6 "stackId=$DSTACK 
   am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
   sleep 0.35
   am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+  zlink_front
   exit 0
 fi
 
@@ -117,3 +124,6 @@ sleep 0.3
 am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
 sleep 0.5
 am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
+zlink_front
+sleep 1.5
+zlink_front
