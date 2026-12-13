@@ -323,22 +323,14 @@ final class HudV3 {
         float ix1 = x1 + 12f, ix2 = x2 - 12f;
         boolean live = d.connected && d.canResponding;
 
-        // Row 1: speed + km/h | ELM dot + Hz
-        String spd = live ? String.valueOf(d.speedKmh) : "--";
-        // Speed is the biggest number on the screen: it fills the row down to the state word.
-        float spdBase = y1 + 6f + 53f;
-        float spdSize = fit(spd, (ix2 - ix1) - 96f, 72f, tfBlack);
-        text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
-        float spdW = pText.measureText(spd);
-        text(c, "km/h", ix1 + spdW + 2f, spdBase, 14f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
-
+        // Row 1: speed + km/h | adapter dot + refresh rate ("S 6.7" = STN chip, "E 6.7" = plain ELM, in Hz)
         String conn;
         int dotCol;
         if (d.canSniffBusy) {
             conn = "CAN " + d.canSniffSecLeft + "s";
             dotCol = 0xFFB388FF;
         } else if (live) {
-            conn = String.format("%s %.1f Hz", d.isStn ? "STN" : "ELM", d.refreshHz);
+            conn = String.format("%s %.1f", d.isStn ? "S" : "E", d.refreshHz);
             dotCol = d.refreshHz >= 2f ? 0xFF00E676 : (d.refreshHz >= 1f ? 0xFFFFD600 : 0xFFFFAB40);
         } else if (d.connected) {
             conn = "ELM czeka";
@@ -352,6 +344,18 @@ final class HudV3 {
         float connW = pText.measureText(conn);
         pFill.setColor(dotCol);
         c.drawCircle(ix2 - connW - 9f, y1 + 6f + 13.5f, 4.5f, pFill);
+
+        // Speed is the biggest number on the screen: it fills the row down to the state word and
+        // gives way only to the short status text on the right.
+        String spd = live ? String.valueOf(d.speedKmh) : "--";
+        pText.setTypeface(tfBold);
+        pText.setTextSize(14f);
+        float kmhW = pText.measureText("km/h");
+        float spdBase = y1 + 6f + 59f;
+        float spdSize = fit(spd, (ix2 - ix1) - Math.max(connW + 18f, kmhW + 4f), 84f, tfBlack);
+        text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
+        float spdW = pText.measureText(spd);
+        text(c, "km/h", ix1 + spdW + 2f, spdBase, 14f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
 
         // Row 2: state word | RPM or EV badge
         float r2Top = y1 + 68f, r2Bot = r2Top + 42f;
