@@ -1,6 +1,6 @@
 # Auris HUD + radio K2401 — kompendium
 
-Stan na **2026-12-13, ok. 03:45** (Auris HUD **v3.0.23**).
+Stan na **2026-12-13, ok. 05:15** (Auris HUD **v3.0.25**, commit `d20f700`).
 Co jest ustawione, jak to działa i dlaczego. Stan radia w rozdziale 12 został odczytany z radia przy pisaniu tego pliku.
 
 Oznaczenia: **[auto]** = potwierdzone w samochodzie (odpowiedź sterownika, zrzut ekranu albo relacja kierowcy), **[radio]** = sprawdzone na radiu bez udziału kierowcy, **[nietestowane]** = zrobione, ale bez dowodu.
@@ -35,24 +35,48 @@ Hasło SSH podawane jest wyłącznie przez bezpieczne okienko (`request_secret`)
 
 Dlaczego tak: radio nie ma stałego adresu ani dostępu z zewnątrz; telefon jest jedynym łączem.
 
-Pułapki:
-- Start ZLINK-a albo przełączanie hotspotu potrafi zerwać Wi‑Fi i sesję ADB. Długie polecenia uruchamiać przez `nohup … &`.
+### Zdalny dostęp i Android Auto bez kabla wykluczają się
+
+Radio ma **jedną kartę Wi‑Fi**:
+- dla zdalnego dostępu musi być *klientem* hotspotu telefonu,
+- dla Android Auto bez kabla musi samo *nadawać sieć*, do której dołącza telefon.
+
+W logu z 04:52:27 widać, jak po podłączeniu do hotspotu radio wyłącza własną sieć (`SoftApManager … Interface was cleanly destroyed`). Skutki, które tej nocy wyglądały jak osobne awarie:
+- tunel padał zawsze, gdy startowało Android Auto bez kabla,
+- przy włączonym hotspocie telefon w kółko próbował zestawić Android Auto, nie mógł, i każda próba wybijała ELM-a (rozdz. 8).
+
+**Zasada:** praca zdalna = hotspot + Android Auto **po kablu**. Zwykła jazda = hotspot wyłączony, Android Auto bez kabla.
+
+### Pułapki
+- Start ZLINK-a albo przełączanie hotspotu potrafi zerwać Wi‑Fi i sesję ADB. Długie polecenia uruchamiać przez `setsid … &` albo `nohup … &`.
 - W Git Bash przed `adb shell` ustawić `MSYS_NO_PATHCONV=1`, inaczej ścieżki `/data/...` są psute.
 - Nigdy nie używać ciężkiego `dumpsys` w pętli — wieszało radio.
 - **Nie restartować radia bez zgody kierowcy.**
+- **Błąd w Termuksie „remote port forwarding failed for listen port 5556":** na serwerze wisi stara, martwa sesja z telefonu (telefon zgubił sieć) i trzyma port. Na serwerze: `ps -eo pid,etime,args | grep "sshd: Bartek"`, zabić starszą sesję telefonu, uruchomić `ssh` w Termuksie ponownie.
+- Tunel z laptopa jako zadanie w tle żyje najwyżej 2 godziny; potem trzeba go postawić od nowa.
+- Wyłączenie zapłonu **usypia** radio, nie restartuje go (tej nocy pracowało ciągiem ponad 10 godzin). Procesy, skrypty i okna przeżywają; pełnego zimnego startu nie widzieliśmy ani razu.
 
 ---
 
 ## 3. Co się dzieje po włączeniu zapłonu
 
-1. Radio startuje i uruchamia swoją „aplikację nawigacyjną". Jest nią ustawiony `pl.bartek.autoha` (`MainActivity`), który ma też `BootReceiver`.
-2. Ta aplikacja uruchamia `/data/local/tmp/autoha.sh`.
-3. `autoha.sh` ustawia system, startuje strażników (`led_keep.sh`, `split_keep.sh`, `obd_keep.sh`), otwiera HUD po lewej i ZLINK po prawej.
-4. Usługa `ObdService` w HUD-zie rysuje pastylkę i uchwyt u góry ekranu oraz łączy się z adapterem.
+Stan od v3.0.24 (2026-12-13 04:33):
 
-Stary okrągły bąbel (`BubbleService`) jest wyłączony poleceniem `pm disable pl.bartek.autoha/pl.bartek.autoha.BubbleService`. Sama aplikacja musi zostać zainstalowana, bo to ona odpala `autoha.sh` po starcie radia.
+1. Radio uruchamia swoją „aplikację nawigacyjną" — teraz jest nią **sam Auris HUD**. Ustawienia systemowe radia:
+   - `arm_auto_start_navi_when_acc_on=1` (start po zapłonie; było już włączone),
+   - `navigation_packagename=pl.bartek.aurishud`, `navigation_classname=pl.bartek.aurishud.MainActivity`, `navigation_appname=Auris HUD`,
+   - `persist.sys.navi_set_by_app=pl.bartek.aurishud`.
+2. Auris HUD, gdy otworzy się **na pełnym ekranie** na radiu (`!isInMultiWindowMode()` i istnieje `/data/local/tmp/autoha.sh`), sam uruchamia `autoha.sh` — najwyżej raz na 10 s. To samo dzieje się po dotknięciu ikony na pulpicie.
+3. `autoha.sh` ustawia system, startuje strażników (`led_keep.sh`, `split_keep.sh`), otwiera HUD po lewej i ZLINK po prawej.
+4. Usługa `ObdService` rysuje pastylkę i uchwyt u góry ekranu oraz łączy się z adapterem.
 
-Dowód: symulowany start (`am start -n pl.bartek.autoha/.MainActivity`) → skrypt ruszył, pastylka widoczna, ELM gotowy **[radio]**. Prawdziwy zimny start po wyłączeniu bąbla **[nietestowane]**.
+Po zwykłym wyłączeniu i włączeniu zapłonu radio tylko się wybudza: HUD i ZLINK są już w swoich oknach, radio wyciąga HUD-a na wierzch, a `split_keep.sh` przywraca szerokość i ZLINK-a (rozdz. 4.2).
+
+*Dlaczego zmiana:* wcześniej aplikacją startową był stary `pl.bartek.autoha`, który odpalał skrypt przez `nohup … &` — tym samym zawodnym sposobem co stara pastylka (start udawał się w 2 próbach na 10, rozdz. 5.1). Kierowca zgłosił, że po zapłonie nic się nie pojawiło.
+
+Stara aplikacja `pl.bartek.autoha` nie jest już do niczego potrzebna (bąbel wyłączony przez `pm disable …BubbleService`, start przejął HUD). Jej ikona „Auto + HA" nadal uruchamia `autoha.sh`, więc może służyć jako zapas.
+
+Dowody: start HUD-a przy zatrzymanym strażniku → podział gotowy po 4 s, skrypt uruchomiony przez samą aplikację **[radio]**. O 04:37:52 radio samo uruchomiło HUD-a po zapłonie **[auto]**. Kierowca potwierdził poprawny start po zapłonie dwa razy **[auto]**. Pełny zimny start radia **[nietestowane]**.
 
 ---
 
@@ -102,7 +126,12 @@ Kolejność działania:
 
 **`HUD_W`** — pierwsza linia skryptu. To jedyne miejsce, gdzie zapisana jest szerokość kolumny. Zmienia ją aplikacja z menu OPCJE (`sed -i` na tym pliku, wybór 175–250 co 5 px), a `split_keep.sh` czyta ją w każdym obiegu. Na radiu jest **195**, w repo 250 — przy wgrywaniu nowej wersji skryptu trzeba zachować wartość z radia.
 
-Znany błąd: przy pierwszym przebiegu pełnej ścieżki ZLINK potrafi wylądować w lewym oknie; drugi przebieg to naprawia.
+**Koniec każdej pełnej ścieżki: `zlink_front`** (dwa razy, z przerwą 1,5 s) — `am task focus` na zadaniu ZLINK-a.
+*Dlaczego:* dokowanie HUD-a otwiera systemową listę „wybierz drugą aplikację" i bywało, że zostawała ona na wierzchu zamiast ZLINK-a (zrzut z 04:35). Po poprawce dwa starty od zera kończyły się ZLINK-iem na wierzchu **[radio]**.
+
+**`obd_keep.sh` nie jest już uruchamiany** (od 04:53), a działająca kopia jest zabijana — powód w rozdz. 8.6.
+
+Znany błąd: przy pierwszym przebiegu pełnej ścieżki ZLINK potrafi wylądować w lewym oknie; drugi przebieg to naprawia. Pełna ścieżka nadal startuje ZLINK-a flagą „otwórz obok", więc może zerwać sesję Android Auto — dlatego szybka ścieżka jej nie używa.
 
 ### 4.2 `split_keep.sh` — pilnuje podziału ekranu (obieg co 0,7 s)
 
@@ -114,6 +143,8 @@ Pilnuje trzech rzeczy, gdy HUD jest zadokowany po lewej:
    *Dlaczego fokus:* bez tego po prawej zostawała systemowa lista „wybierz aplikację".
 3. **HUD na pełnym ekranie** (otwarty ikoną z launchera) wykryty dwa razy pod rząd → `autoha.sh`, najwyżej raz na 20 s (`split_keep.lastdock`).
    *Dlaczego:* na pełnym ekranie HUD pokazuje stary szeroki układ; nowy układ v3 jest tylko dla wąskiego okna.
+
+4. **Lista „wybierz drugą aplikację" po zapłonie** (od 04:53). Po wybudzeniu radio rozwija zwinięte lewe okno i system pokazuje po prawej tę listę zamiast ZLINK-a. Jeśli zaraz po korekcie szerokości (bez przenoszenia zadań) widoczna jest `RecentsActivity`, strażnik robi `am task focus` na ZLINK-u. Listy otwartej gestem kierowcy nie rusza, bo gest nie zmienia szerokości okna. Log: „recents picker was on the right". Kierowca: po poprawce Android Auto wstaje po zapłonie poprawnie **[auto]**; w logu tej ścieżki jeszcze nie widziałem.
 
 Używa wyłącznie `am stack list` (lekkie). Log: `logcat -s SplitKeep`. Jedna kopia naraz (`split_keep.pid`).
 Dowód: Home, DSP, przywrócenie — szerokość zawsze wracała **[radio]**.
@@ -128,7 +159,9 @@ Znana pozostałość: launcher zaczyna się od x=138, więc jego skrajna lewa ik
 
 Czyta tylko `settings get` i pliki — bez `dumpsys`. Jedna kopia naraz (`led_keep.pid`).
 
-### 4.4 `obd_keep.sh` — pilnuje połączenia z adapterem (obieg co 10 s)
+### 4.4 `obd_keep.sh` — WYCOFANY 2026-12-13 04:53 (plik został na radiu i w repo)
+
+**Nie jest już uruchamiany przez `autoha.sh`.** Restartowanie Bluetooth radia w chwili, gdy telefon ponawia łączenie Android Auto, tylko przedłużało awarię (rozdz. 8.6). Opis poniżej zostaje jako dokumentacja ręcznej naprawy: `sh /data/local/tmp/obd_keep.sh --force`.
 
 *Problem:* po uśpieniu i wybudzeniu radia jego stos Bluetooth (`gocsdk_8800`) potrafi utknąć z łączem OBD w stanie „connecting" — logcat `nwdbt: … cur obd 1 connecting, so waiting` co sekundę, bez końca. Aplikacja nie ma jak tego odblokować.
 
@@ -211,9 +244,14 @@ Odpowiedzi: `logcat -s AurisRAW`. Po serii aplikacja sama przywraca ustawienia a
 | `CAM --ei on 1 --ei x … --ei y … --ei w … --ei h … --ei sec …` | podgląd kamery w dowolnym miejscu |
 | `PILL --es mode auto\|day\|night` | zsynchronizowanie napisu na pastylce |
 
-### 5.5 Samonaprawa połączenia w aplikacji
+### 5.5 Samonaprawa połączenia w aplikacji — usunięta w v3.0.25
 
-Gdy adapter milczy po otwarciu gniazda 9 razy pod rząd, aplikacja sama restartuje stos Bluetooth radia (`restartBtStack`, ten sam sposób co `obd_keep.sh`). Zadziałało o 02:10:45, po czym ELM pracował bez przerwy **[auto]**.
+Do v3.0.24 aplikacja sama restartowała stos Bluetooth radia (`restartBtStack`), gdy adapter „milczał" po otwarciu gniazda dwa razy pod rząd.
+
+*Dlaczego to szkodziło:* radio przyjmuje gniazdo od razu, ale do adaptera dobija się 3–20 s. Aplikacja czekała niecałą sekundę, uznawała ciszę za awarię i zabijała stos — w trakcie łączenia. Restart zrywał też telefon, telefon zaczynał łączenie Android Auto od nowa, a to wybijało ELM-a. W logach tej nocy restartów było kilkanaście.
+
+Od v3.0.25 aplikacja tylko czeka i ponawia (co 1,8 s, po 10 próbach co 4 s), status „Łączę z ELM… (n)". **Ręczny reset w OPCJACH został.**
+Hybrid Assistant nigdy stosu nie restartował — i z nim Android Auto + ELM działały razem.
 
 ### 5.6 Budowanie i instalacja
 
@@ -291,12 +329,41 @@ i stos jest restartowany (zabicie procesu-dziecka). Oryginalny plik w `/system` 
 Dowód: 02:16:37 — mapa Android Auto po kablu i żywy HUD jednocześnie na zrzucie ekranu **[auto]**.
 
 ### 8.4 Niewyjaśnione
-- 02:07 — ELM zamilkł po połączeniu przy włączonym Bluetooth telefonu (nadawanie SPP stało na „WAITING ACK"); wróciło po wyłączeniu BT w telefonie i automatycznym restarcie stosu. Przyczyna nieznana, później stabilnie.
+- 02:07 — ELM zamilkł po połączeniu przy włączonym Bluetooth telefonu (nadawanie SPP stało na „WAITING ACK"); wróciło po wyłączeniu BT w telefonie i automatycznym restarcie stosu.
 - Ikona rozmowy w telefonie i „głuche" wprowadzanie głosowe — prawdopodobnie (bez dowodu) zawieszone łącze audio po kilku restartach stosu. Pomogło wyłączenie i włączenie BT w telefonie.
-- Android Auto przełączyło się na USB od nowa o 02:45, 02:46 i 03:03, w okolicach instalacji aplikacji i pełnej ścieżki `autoha.sh`. Przyczyna niepotwierdzona.
+- Android Auto przełączyło się na USB od nowa o 02:45, 02:46 i 03:03, w okolicach instalacji aplikacji i pełnej ścieżki `autoha.sh`. Najpewniej to flaga „otwórz obok" z rozdz. 4.1, niepotwierdzone.
+- **Dlaczego radio nie może się dobić do adaptera, gdy telefon jest w trakcie łączenia** (rozdz. 8.6) — czy to radio nie obsługuje dwóch rzeczy naraz, czy adapter przestaje odpowiadać.
 
 ### 8.5 Mikrofon
 Przycisk mikrofonu w Android Auto otwiera łącze głosowe Bluetooth (HFP) — telefon pokazuje wtedy ikonę rozmowy; to normalne na tym radiu. Wejście mikrofonowe radia (karta dźwiękowa 2) jest stale zajęte przez usługę radia FM, więc nie da się nagrać surowego mikrofonu bez jej zatrzymania.
+
+### 8.6 Co naprawdę wybija ELM-a — obraz po całej nocy
+
+Fakty z logów (`logcat -s nwdbt`):
+- **Udane połączenie** (03:57:45): `cmDmAclOpenedSuccessIndHandler … dc0d…` po ok. 3 s, potem `SPP_CONNECT_IND result 0x0` i `on_spp_connected DC0D30E6157B`.
+- **Nieudane**: co ok. 19 s `SDC_SEARCH_FAILED` + `SPP_CONNECT_IND result 0x16` — radio woła adapter i nie nawiązuje nawet łącza radiowego. 58 razy pod rząd między 04:03 a 04:08.
+- W tym samym czasie telefon co kilkadziesiąt sekund otwiera kanał bezprzewodowego Android Auto (`on_spp_connected spp_num=3`, „spp connected with no socket"), a przy jego zamknięciu radio loguje „OBD disconnected".
+- `gocsdk` po restarcie wstaje razem z procesem `z-link` (nowy pid, od nowa certyfikat MFi) — każdy restart Bluetooth zrywa też sesję Android Auto.
+
+Co wykluczone:
+- **Zakłócanie przez Wi‑Fi 2,4 GHz** — zatrzymanie ZLINK-a na minutę nic nie dało.
+- **Same próby Android Auto jako jedyna przyczyna** — z założoną łatką (zero prób telefonu) radio nadal nie mogło znaleźć adaptera, dopóki telefon miał włączony Bluetooth.
+- **Konfiguracja radia** — `bt_conf.ini` czysty: nazwa „Toyota", PIN 1234, na liście telefon i vLinker, `obdaddr` ustawiony. Kopie: `bt_conf.ini.bak`, `.bak2`, `.bak3`.
+
+Co pomagało (obserwacje, nie wyjaśnienie):
+- wyłączenie Bluetooth w telefonie: ELM połączony po kilkunastu sekundach (02:10 i 04:29),
+- podłączenie kabla: Android Auto zestawia się od razu, telefon przestaje ponawiać, ELM wraca; potem można kabel odpiąć,
+- wyjęcie i włożenie adaptera razem z restartem Bluetooth (ok. 05:00) — nie wiadomo, które z dwojga.
+
+**Stan po v3.0.25** (relacja kierowcy, bez logów): w dwóch próbach zapłonu zestawienie Android Auto za każdym razem rozłączyło ELM-a, po czym ELM **wrócił sam**. To zgodne z obrazem powyżej: próby telefonu wybijają ELM-a, ale skoro nikt już nie restartuje stosu, po zestawieniu sesji połączenie się odbudowuje.
+
+Awaryjnie, gdy ELM nie wróci w minutę: wyłączyć i włączyć Bluetooth w telefonie, albo ręczny reset w OPCJACH.
+
+**Łatka `gocsdk_8800_noaaw` jest zdjęta od 04:38** (plik został w `/data/local/tmp/`). Z łatką działa tylko Android Auto po kablu. Założenie: `mount -o bind /data/local/tmp/gocsdk_8800_noaaw /system/bin/gocsdk_8800` i zabicie procesu `gocsdk_8800`, którego rodzicem jest init. Zdjęcie: `umount -l /system/bin/gocsdk_8800` (zwykłe `umount` zwraca „busy") i to samo zabicie procesu.
+
+Prośba o parowanie z ELM-em, która wyskoczyła na telefonie (03:53), znaczy, że to telefon próbował się z nim łączyć — jakaś aplikacja OBD na telefonie. Adapter obsługuje jedno połączenie naraz.
+
+Następny krok diagnostyczny: rejestrator zdarzeń Bluetooth na radiu zapisujący do pliku (jak rejestrator Wi‑Fi), żeby złapać awarię także wtedy, gdy nie ma zdalnego dostępu.
 
 ---
 
@@ -380,13 +447,17 @@ Zasady:
 
 ---
 
-## 12. Stan radia (odczytany 2026-12-13 ok. 03:30)
+## 12. Stan radia (2026-12-13 ok. 05:00)
 
-- Auris HUD **3.0.23**; `HUD_W=195`; tryb `night`; `rw.out.dark=1`; światła wyłączone; `bright_day=255`, `bright_night=75`.
-- Działają: `split_keep.sh`, `led_keep.sh`, `obd_keep.sh`; rejestrator Wi‑Fi nie działa.
-- `led_keep.sh`, `split_keep.sh`, `obd_keep.sh` na radiu są identyczne z repo (sumy md5); `autoha.sh` różni się od repo (`HUD_W` 195 zamiast 250).
-- Łatany `gocsdk` podmontowany (do restartu radia).
-- Usługa gestów Ogesture włączona.
+- Auris HUD **3.0.25**; `HUD_W=195`; tryb `night`; `bright_day=255`, `bright_night=75`.
+- Aplikacja startowa radia: `pl.bartek.aurishud`.
+- Działają: `split_keep.sh`, `led_keep.sh`. `obd_keep.sh` wycofany. Rejestrator Wi‑Fi startuje z pełną ścieżką `autoha.sh`.
+- Skrypty na radiu odpowiadają repo (commit `d20f700`); `autoha.sh` różni się tylko `HUD_W` (195 zamiast 250).
+- Bluetooth: oryginalny `gocsdk_8800`, **bez łatki** — Android Auto bez kabla dozwolone.
+- Ogesture: wersja z grubszymi paskami (rozdz. 9), wpisana na listę wyjątków oszczędzania baterii.
+- `com.ankai.cardvr`: odbiornik startowy wyłączony, praca w tle zabroniona.
+- Stary bąbel `pl.bartek.autoha`: usługa wyłączona, aplikacja zainstalowana.
+- Kopie skryptów na radiu: `autoha.sh.bak`…`.bak8`, `led_keep.sh.bak`…`.bak4`, `split_keep.sh.bak2`, `.bak3`.
 
 Pliki w `/data/local/tmp/`:
 
@@ -414,14 +485,17 @@ Gesty Ogesture: pasek u dołu ekranu ma **12 px wysokości** i 1024 px szerokoś
 
 ## 13. Niesprawdzone i otwarte
 
-1. Prawdziwy zimny start radia z wyłączonym starym bąblem.
-2. Wsteczny bieg przy otwartym podglądzie kamery (kamera musi zostać oddana).
-3. Uchwyt u góry ekranu i przełączanie trybów pastylką — palcem.
-4. Światła w trybach wymuszonych; jasność w AUTO przy prawdziwych światłach.
-5. `obd_keep.sh` w prawdziwym uśpieniu/wybudzeniu.
-6. Łatany `gocsdk` na stałe — decyzja.
+1. **ELM po zapłonie**: bywa wybijany przy zestawianiu Android Auto; po v3.0.25 wracał sam (2 próby). Przyczyna pierwotna nieznana — potrzebny rejestrator Bluetooth (rozdz. 8.6).
+2. Pełny zimny start radia (nowa aplikacja startowa, Ogesture, wideorejestrator poza tłem, skrypty).
+3. Poprawka na listę „wybierz drugą aplikację" — potwierdzić w logu („recents picker was on the right").
+4. Wsteczny bieg przy otwartym podglądzie kamery (kamera musi zostać oddana).
+5. Uchwyt u góry ekranu i przełączanie trybów pastylką — palcem.
+6. Światła w trybach wymuszonych; jasność w AUTO przy prawdziwych światłach.
 7. Klimatyzacja: kierunek klapy mieszania, skala temperatury, nagrzewnica, funkcje w aplikacji.
-8. Podgląd kamery przedniej, ADAS w aplikacji wideorejestratora.
-9. Pastylka zasłania znak ograniczenia prędkości (można ją przesunąć).
-10. Liczenie mrugnięć kierunkowskazu po zmianie z aplikacji.
-11. Wydanie nowszego APK na GitHubie dla telefonu (jest tylko v3.0.5).
+8. Podgląd kamery przedniej; czy kamera nagrywa bez aplikacji wideorejestratora w tle.
+9. Pastylka zasłania znak ograniczenia prędkości, a prawy pasek gestów (32 px) może zachodzić na pastylkę przy krawędzi — można ją przesunąć.
+10. Obciążenie procesora przez HUD (ok. 18–20% jednego rdzenia).
+11. Liczenie mrugnięć kierunkowskazu po zmianie z aplikacji.
+12. Układ v3 dla szerokiego okna / telefonu poziomo — makieta `docs/hud_v3_wide_mockup.html`, czeka na akceptację.
+13. Adapter Vgate iCar Pro 2S z naszą aplikacją (ścieżka zwykłego ELM327) — niesprawdzony w aucie.
+14. Wydanie nowszego APK na GitHubie dla telefonu (jest tylko v3.0.5).
