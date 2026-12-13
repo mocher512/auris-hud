@@ -37,6 +37,13 @@ public class ConsoleReceiver extends BroadcastReceiver {
             snap(context, intent);
             return;
         }
+        if (intent != null && "pl.bartek.aurishud.CAM".equals(intent.getAction())) {
+            if (intent.getIntExtra("on", 1) == 0) CamOverlay.hide("console");
+            else { CamOverlay.prefW = intent.getIntExtra("pw", 960); CamOverlay.prefH = intent.getIntExtra("ph", 240); }
+            if (intent.getIntExtra("on", 1) != 0) CamOverlay.show(context, intent.getIntExtra("x", 216), intent.getIntExtra("y", 446),
+                intent.getIntExtra("w", 521), intent.getIntExtra("h", 208), intent.getIntExtra("sec", 20));
+            return;
+        }
         if (intent == null || !ACTION_RAW.equals(intent.getAction())) return;
         String cmd = intent.getStringExtra("cmd");
         if (cmd == null || cmd.trim().isEmpty()) return;

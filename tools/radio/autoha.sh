@@ -1,5 +1,13 @@
 #!/system/bin/sh
 HUD_W=250
+# One run at a time. The bubble can fire this script several times within a second; parallel runs
+# fight over the windows (launcher ends up on the right) and leave two copies of every keeper.
+LOCK=/data/local/tmp/autoha.lock
+NOW=$(date +%s)
+LAST=$(cat "$LOCK" 2>/dev/null)
+case "$LAST" in ''|*[!0-9]*) LAST=0 ;; esac
+[ $((NOW - LAST)) -ge 0 ] && [ $((NOW - LAST)) -lt 4 ] && exit 0
+echo "$NOW" > "$LOCK"
 settings put system accelerometer_rotation 0
 setprop persist.adb.tcp.port 5555
 settings put global adb_enabled 1
