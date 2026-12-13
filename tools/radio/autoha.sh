@@ -15,6 +15,11 @@ settings put secure accessibility_enabled 1
 am startservice pl.bartek.autoha/.BubbleService >/dev/null 2>&1
 nohup /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &
 nohup /system/bin/sh /data/local/tmp/split_keep.sh </dev/null >/dev/null 2>&1 &
+# OBD link watchdog: start only when not already running (its repair step calls this script)
+OK_PID=$(cat /data/local/tmp/obd_keep.pid 2>/dev/null)
+if [ -z "$OK_PID" ] || [ ! -d "/proc/$OK_PID" ]; then
+  nohup /system/bin/sh /data/local/tmp/obd_keep.sh </dev/null >/dev/null 2>&1 &
+fi
 am startservice com.nwd.audioset/com.nwd.dsp.uitls.DspServices >/dev/null 2>&1
 
 # Ensure Hybrid Assistant is stopped so Bluetooth ELM is free
