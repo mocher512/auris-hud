@@ -450,9 +450,19 @@ final class HudV3 {
             float nw = pText.measureText(num);
             if (!unit.isEmpty()) text(c, unit, ix1 + nw, bigBase, us, b.bigCol, Paint.Align.LEFT, tfBold);
             float rest = fullW - nw - uw - 8f;
-            if (!b.small.isEmpty() && rest > 30f) {
-                float ss = fit(b.small, rest, 18f, tfBold);
-                if (ss >= 10f) text(c, b.small, ix2, bigBase, ss, b.bigCol, Paint.Align.RIGHT, tfBold);
+            // Next to any kW value: the same power in horsepower (KM), smaller, right-aligned.
+            // It replaces the L/kWh figure - efficiency is already shown in the fuel card.
+            String side = b.small;
+            if (" kW".equals(unit)) {
+                try {
+                    float kwv = Float.parseFloat(num.replace('−', '-').replace(',', '.'));
+                    int hp = Math.round(Math.abs(kwv) * 1.35962f);
+                    side = (kwv < 0f ? "−" : "") + hp + " KM";
+                } catch (NumberFormatException ignored) { }
+            }
+            if (!side.isEmpty() && rest > 30f) {
+                float ss = fit(side, rest, 24f, tfBold);
+                if (ss >= 10f) text(c, side, ix2, bigBase, ss, b.bigCol, Paint.Align.RIGHT, tfBold);
             }
         }
     }
