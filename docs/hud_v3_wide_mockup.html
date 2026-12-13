@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Auris HUD v3 – układ szeroki (telefon poziomo)</title>
+<style>
+  .cap { font: 600 13px var(--font-sans, sans-serif); color: var(--muted-foreground, #8fa3b3); margin: 0 0 8px; }
+  .scr { container-type: inline-size; width: 100%; aspect-ratio: 20 / 9; background: #0A0E14; border-radius: 10px;
+         box-sizing: border-box; padding: 1cqw; display: grid; gap: 1cqw;
+         grid-template-columns: 36fr 27fr 37fr; grid-template-rows: 1fr 7.2cqw;
+         font-family: Roboto, "Segoe UI", sans-serif; color: #E8EEF2; font-weight: 800; }
+  .scr + .cap { margin-top: 18px; }
+  .band { grid-row: 1; grid-column: 1; border: .3cqw solid #00E676; background: #0D3520; border-radius: 1.6cqw;
+          padding: 1cqw 1.6cqw; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+  .band.ice { border-color: #FFC400; background: #33270A; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; }
+  .spd { font-size: 8.5cqw; line-height: .82; font-weight: 900; }
+  .spd small { font-size: 2cqw; color: #C9D6DF; margin-left: .5cqw; }
+  .conn { font-size: 1.7cqw; color: #C9D6DF; } .conn i { display: inline-block; width: 1.1cqw; height: 1.1cqw; border-radius: 50%; background: #00E676; margin-right: .5cqw; }
+  .word { font-size: 2.9cqw; color: #7CFFB2; white-space: nowrap; } .ice .word { color: #FFD966; }
+  .badge { font-size: 2.3cqw; border: .25cqw solid #00E676; border-radius: .9cqw; padding: 0 1cqw; color: #7CFFB2; }
+  .ice .badge { border-color: #FFC400; color: #FFD966; }
+  .coach { height: 3.6cqw; background: #0C1F16; border-radius: 1.2cqw; position: relative; overflow: hidden; }
+  .ice .coach { background: #241B07; }
+  .coach b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 1.2cqw; background: #00C853; }
+  .coach u { position: absolute; top: .4cqw; bottom: .4cqw; width: .35cqw; background: #FFC400; }
+  .hint { font-size: 1.5cqw; color: #FFD966; text-align: right; }
+  .kw { font-size: 5.6cqw; line-height: .9; color: #7CFFB2; font-weight: 900; } .ice .kw { color: #FFD966; }
+  .kw small { font-size: 2.6cqw; margin-left: .6cqw; } .km { font-size: 2.2cqw; color: #7CFFB2; } .ice .km { color: #FFD966; }
+  .mid { grid-row: 1; grid-column: 2; display: grid; gap: 1cqw; grid-template-rows: 30fr 30fr 40fr; min-height: 0; }
+  .card { background: #111821; border: .15cqw solid #1D2833; border-radius: 1.2cqw; padding: .8cqw 1.1cqw; min-height: 0;
+          overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+  .lbl { font-size: 1.25cqw; color: #8FA3B3; letter-spacing: .03em; display: flex; justify-content: space-between; align-items: center; }
+  .lbl em { font-style: normal; border: .15cqw solid #40A9FF; color: #8CCBFF; border-radius: .5cqw; padding: 0 .5cqw; font-size: 1.3cqw; }
+  .big { font-size: 4.2cqw; line-height: .9; color: #7CFFB2; font-weight: 900; }
+  .big.w { color: #E8EEF2; } .big small { font-size: 1.8cqw; }
+  .sub { font-size: 1.25cqw; color: #C9D6DF; display: flex; justify-content: space-between; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1cqw; min-height: 0; }
+  .tile .t { font-size: 2.9cqw; line-height: 1; } .tile .g { font-size: 2.2cqw; color: #7CFFB2; line-height: 1; }
+  .tile .n { font-size: 1.05cqw; color: #7CFFB2; }
+  .cols { grid-row: 1 / span 2; grid-column: 3; display: grid; gap: 1cqw; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .cols.one { grid-template-columns: 1fr; }
+  .col { background: #111821; border: .15cqw solid #1D2833; border-radius: 1.2cqw; padding: .8cqw; display: flex; flex-direction: column; min-height: 0; }
+  .col h4 { margin: 0; font-size: 1.5cqw; color: #8FA3B3; text-align: center; }
+  .col .v { font-size: 3.4cqw; text-align: center; color: #7CFFB2; line-height: 1.05; } .col .v small { display: block; font-size: 1.4cqw; }
+  .col.icec .v { color: #FFD966; }
+  .bar { flex: 1; margin-top: .6cqw; background: #151E29; border-radius: .9cqw; position: relative; min-height: 0; }
+  .bar s { position: absolute; left: 0; right: 0; height: .25cqw; } .bar span { position: absolute; left: .5cqw; font-size: 1.3cqw; }
+  .bar b { position: absolute; left: 12%; right: 12%; border-radius: .6cqw; }
+  .btns { grid-row: 2; grid-column: 1 / span 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1cqw; }
+  .btns div { background: #111821; border: .15cqw solid #1D2833; border-radius: 1.2cqw; display: flex; align-items: center; justify-content: center; font-size: 1.7cqw; }
+  .btns .off { color: #5d6b78; }
+</style>
+</head>
+<body>
+<p class="cap">Jazda na prądzie (EV) – jedna szeroka kolumna mocy</p>
+<div class="scr">
+  <div class="band">
+    <div class="row"><div class="spd">47<small>km/h</small></div><div class="conn"><i></i>S 6.4</div></div>
+    <div class="row"><div class="word">EV OSZCZĘDNIE</div><div class="badge">EV</div></div>
+    <div><div class="coach"><b style="width:38%"></b><u style="left:71%"></u></div><div class="hint">start silnika ▸</div></div>
+    <div class="row"><div class="kw">6.8<small>kW</small></div><div class="km">9 KM</div></div>
+  </div>
+  <div class="mid">
+    <div class="card"><div class="lbl">SPALANIE L/100 <em>S4</em></div><div class="big">0.0</div><div class="sub"><span>4.6 średnio</span><span>71% sprawn. EV</span></div></div>
+    <div class="card"><div class="lbl">BATERIA HV</div><div class="big w">52<small>%</small></div><div class="sub"><span>INW 31°</span><span>MG2 28°</span></div></div>
+    <div class="tiles">
+      <div class="card tile"><div class="lbl">SILNIK</div><div class="t">82°</div><div class="g">64%</div><div class="n">trasy na EV</div></div>
+      <div class="card tile"><div class="lbl">BAT HV</div><div class="t">25°</div><div class="g">-6.8</div><div class="n">kW pobiera</div></div>
+    </div>
+  </div>
+  <div class="cols one">
+    <div class="col"><h4>EV</h4><div class="v">-6.8<small>kW</small></div>
+      <div class="bar"><s style="top:14%;background:#9fb2c0"></s><span style="top:6%;color:#C9D6DF">18</span>
+        <s style="top:34%;background:#FFC400"></s><span style="top:26%;color:#FFC400">⚙9</span>
+        <b style="top:50%;height:17%;background:#00C853"></b><s style="top:50%;background:#C9D6DF"></s>
+        <s style="top:88%;background:#40A9FF"></s><span style="top:90%;color:#8CCBFF">-20</span></div></div>
+  </div>
+  <div class="btns"><div>OPCJE</div><div>DTC</div><div>WENT. AUTO</div><div class="off">LOG OFF</div></div>
+</div>
+
+<p class="cap">Silnik spalinowy pracuje – dwie kolumny: SILNIK i EV</p>
+<div class="scr">
+  <div class="band ice">
+    <div class="row"><div class="spd">86<small>km/h</small></div><div class="conn"><i></i>S 6.4</div></div>
+    <div class="row"><div class="word">👍 OPTYMALNIE</div><div class="word">1850</div></div>
+    <div><div class="coach"><b style="width:56%;background:#FFC400"></b></div><div class="hint">&nbsp;</div></div>
+    <div class="row"><div class="kw">21<small>kW</small></div><div class="km">29 KM · 108 Nm</div></div>
+  </div>
+  <div class="mid">
+    <div class="card"><div class="lbl">SPALANIE L/100 <em>S4</em></div><div class="big">5.2</div><div class="sub"><span>4.6 średnio</span><span>37% sprawn.</span></div></div>
+    <div class="card"><div class="lbl">BATERIA HV</div><div class="big w">52<small>%</small></div><div class="sub"><span>INW 33°</span><span>MG2 30°</span></div></div>
+    <div class="tiles">
+      <div class="card tile"><div class="lbl">SILNIK</div><div class="t">88°</div><div class="g">64%</div><div class="n">trasy na EV</div></div>
+      <div class="card tile"><div class="lbl">BAT HV</div><div class="t">26°</div><div class="g">+2.1</div><div class="n">kW ładuje</div></div>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="col icec"><h4>SILNIK</h4><div class="v">21<small>kW</small></div>
+      <div class="bar"><b style="bottom:0;height:29%;background:#FFC400"></b><span style="top:4%;color:#C9D6DF">73</span></div></div>
+    <div class="col"><h4>EV</h4><div class="v">+2.1<small>kW</small></div>
+      <div class="bar"><s style="top:14%;background:#9fb2c0"></s><span style="top:6%;color:#C9D6DF">18</span>
+        <b style="top:45%;height:5%;background:#40A9FF"></b><s style="top:50%;background:#C9D6DF"></s>
+        <s style="top:88%;background:#40A9FF"></s><span style="top:90%;color:#8CCBFF">-20</span></div></div>
+  </div>
+  <div class="btns"><div>OPCJE</div><div>DTC</div><div>WENT. AUTO</div><div class="off">LOG OFF</div></div>
+</div>
+</body>
+</html>
