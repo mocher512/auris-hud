@@ -24,6 +24,12 @@ if [ -n "$KP" ] && [ -d "/proc/$KP" ]; then
   QHSTACK=$(echo "$STK" | awk '/^Stack id=/{sid=$2; sub("id=","",sid)} /taskId=[0-9]+: pl.bartek.aurishud\//{print sid; exit}')
   if echo "$HUDLINE" | grep -q "bounds=\[0,0\]\[[0-9]*,720\]" && ! echo "$HUDLINE" | grep -q "bounds=\[0,0\]\[1280,720\]" \
      && [ -n "$QZ" ] && [ "$QZSTACK" != "$QHSTACK" ]; then
+    # Apps left behind in the HUD window (a DSP or settings screen opened from the launcher lands
+    # there) go UNDER ZLINK in the right window. Otherwise the keeper moves them there a moment
+    # later and puts them on top - the navigation comes back and is covered again.
+    for FT in $(echo "$STK" | awk -v H="$QHSTACK" '/^Stack id=/{sid=$2; sub("id=","",sid)} /taskId=[0-9]+: /{ if (sid==H && $2 !~ /^pl\.bartek\.aurishud\//) {t=$1; sub("taskId=","",t); sub(":","",t); print t} }'); do
+      am stack move-task "$FT" "$QZSTACK" false >/dev/null 2>&1
+    done
     am stack move-task "$QZTASK" "$QZSTACK" true >/dev/null 2>&1
     am start -f 0x10001000 --windowingMode 4 -n $ZMAIN >/dev/null 2>&1
     am stack resize-docked-stack 0 0 $HUD_W 720 0 0 $HUD_W 720 >/dev/null 2>&1
