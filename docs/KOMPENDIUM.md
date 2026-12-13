@@ -1,6 +1,6 @@
 # Auris HUD + radio K2401 — kompendium
 
-Stan na **2026-12-13, ok. 05:15** (Auris HUD **v3.0.25**, commit `d20f700`).
+Stan na **2026-12-13, ok. 22:20** (Auris HUD **v3.0.27**).
 Co jest ustawione, jak to działa i dlaczego. Stan radia w rozdziale 12 został odczytany z radia przy pisaniu tego pliku.
 
 Oznaczenia: **[auto]** = potwierdzone w samochodzie (odpowiedź sterownika, zrzut ekranu albo relacja kierowcy), **[radio]** = sprawdzone na radiu bez udziału kierowcy, **[nietestowane]** = zrobione, ale bez dowodu.
@@ -295,7 +295,7 @@ Stany: 1 jazda na prądzie, 2 MAX EV, 3 silnik w optimum, 4 rekuperacja, 5 za mo
 
 ## 6. Tryb dzień / noc w Android Auto
 
-*Co odkryliśmy:* `cmd uimode night yes` zmienia tylko motyw Androida — mapa w Android Auto zostaje jasna.
+*Co odkryliśmy:* `cmd uimode night yes` zmienia tylko motyw Androida — mapa w Android Auto zostaje jasna, a na K2401 psuje Androidowe Ustawienia (`com.android.settings` renderuje się jako biała plama, co przeżywa restart). Od **v3.0.27** pastylka nie wywołuje `cmd uimode night`.
 
 Prawdziwy łańcuch w radiu:
 1. włączenie świateł → jądro zmienia `/sys/class/switch/ill_det_switch/state` (0/1),
@@ -307,9 +307,9 @@ Robimy to samo ręcznie. Tryb zapisany jest w `/data/local/tmp/display_mode`:
 
 | Tryb | Co robi pastylka |
 |---|---|
-| `auto` | `uimode night auto`; wygląd według stanu świateł odczytanego z `ill_det_switch` |
-| `day` | `OUT_DARK_STOP`, `rw.out.dark 0`, `uimode night no` |
-| `night` | `OUT_DARK_START`, `rw.out.dark 1`, `uimode night yes` |
+| `auto` | wygląd według stanu świateł odczytanego z `ill_det_switch` (`OUT_DARK_START/STOP` + `rw.out.dark`) |
+| `day` | `OUT_DARK_STOP`, `rw.out.dark 0` |
+| `night` | `OUT_DARK_START`, `rw.out.dark 1` |
 
 `led_keep.sh` pilnuje trybów wymuszonych: gdy radio po przełączeniu świateł zmieni `rw.out.dark`, skrypt w ciągu 2 s wysyła właściwy broadcast ponownie.
 

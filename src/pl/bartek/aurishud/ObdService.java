@@ -115,6 +115,7 @@ public class ObdService extends Service {
             if (ACTION_STOP.equals(act)) {
                 running = false;
                 HudPill.hide();
+                CamOverlay.hide("stop");
                 DATA.connected = false;
                 DATA.reconnecting = false;
                 DATA.canResponding = false;
@@ -207,6 +208,7 @@ public class ObdService extends Service {
     public void onDestroy() {
         running = false;
         HudPill.hide();
+        CamOverlay.hide("stop");
         closeSocketQuietly();
         closeLogQuietly();
         if (elmLogWriter != null) {

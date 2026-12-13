@@ -31,12 +31,13 @@ public final class HudPill extends View {
     private static final String[] MODE_LABEL = {"AUTO", "DZIEŃ", "NOC"};
     private static final int[] MODE_COLOR = {0xFF3DEB7A, 0xFFFFC53D, 0xFF5AA9FF};
     private static final String[] MODE_CMD = {
-        // rw.out.dark + the OUT_DARK broadcasts are what makes Android Auto (ZLINK) switch its day/night look
-        "echo auto > /data/local/tmp/display_mode; cmd uimode night auto; S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
+        // rw.out.dark + the OUT_DARK broadcasts are what makes Android Auto (ZLINK) switch its day/night look.
+        // Never touch `cmd uimode night`: it does not darken AA and breaks K2401 com.android.settings (white-on-white).
+        "echo auto > /data/local/tmp/display_mode; S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
             + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
             + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi",
-        "echo day > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; cmd uimode night no",
-        "echo night > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; cmd uimode night yes"};
+        "echo day > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0",
+        "echo night > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1"};
 
     private static HudPill instance;
     private static View handle;
@@ -76,9 +77,10 @@ public final class HudPill extends View {
         mode = sp.getInt("pill_mode", 0);
     }
 
-    /** Shows the pill when the app may draw over other apps (granted by adb/appops on the radio). */
+    /** Shows the pill on the K2401 head unit when overlay permission is granted. */
     public static void show(Context ctx) {
         if (instance != null) return;
+        if (!new java.io.File("/data/local/tmp/autoha.sh").exists()) return;
         Context app = ctx.getApplicationContext();
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(app)) {
             Log.i(TAG, "no overlay permission - pill not shown");

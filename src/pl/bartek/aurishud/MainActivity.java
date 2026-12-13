@@ -63,15 +63,41 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private boolean showUnsupportedBody = false;
     private TextView tvDriveStatus;
     private long lastOverheatBeepMs = 0L;
+    private int lastHudSig = 0;
+    private long lastHudDrawMs = 0L;
+
+    private static int hudSignature(ObdData d) {
+        int h = d.speedKmh;
+        h = 31 * h + d.iceRpm;
+        h = 31 * h + Math.round(d.hvPowerKw * 10f);
+        h = 31 * h + Math.round(d.icePowerKw * 10f);
+        h = 31 * h + Math.round(d.socPct * 10f);
+        h = 31 * h + d.iceTempC;
+        h = 31 * h + d.hvTempMaxC;
+        h = 31 * h + d.invTempC;
+        h = 31 * h + d.mg2TempC;
+        h = 31 * h + Math.round(d.instantFuelL100 * 10f);
+        h = 31 * h + Math.round(d.avgFuelL100 * 10f);
+        h = 31 * h + Math.round(d.refreshHz * 10f);
+        h = 31 * h + (d.connected ? 1 : 0) + (d.canResponding ? 2 : 0) + (d.loggingEnabled ? 4 : 0);
+        h = 31 * h + d.hvFanSpeed + d.hvFanManual * 8;
+        h = 31 * h + (d.statusText != null ? d.statusText.hashCode() : 0);
+        return h;
+    }
 
     private final Runnable refreshTask = new Runnable() {
         @Override
         public void run() {
+            long now = System.currentTimeMillis();
             if (hudView != null) {
-                hudView.invalidate();
+                int sig = hudSignature(ObdService.DATA);
+                if (sig != lastHudSig || (now - lastHudDrawMs) >= 500L) {
+                    lastHudSig = sig;
+                    lastHudDrawMs = now;
+                    hudView.invalidate();
+                }
             }
             if (ObdService.DATA.iceTempC >= 95) {
-                long now = System.currentTimeMillis();
                 if (now - lastOverheatBeepMs > 10000L) {
                     lastOverheatBeepMs = now;
                     playOverheatBeep();
@@ -95,7 +121,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             if (tripDialog != null && tripDialog.isShowing()) {
                 tripDialog.setMessage(buildTripText());
             }
-            handler.postDelayed(this, 100); // 10 Hz smooth UI redraw
+            handler.postDelayed(this, 150); // ~6.7 Hz poll, redraws only on change or 2 Hz heartbeat
         }
     };
 

@@ -33,6 +33,8 @@ final class HudV3 {
     private static final int CARD_BD = 0xFF1D2833;
 
     private static final int K_HEADROOM = 1, K_METER = 2, K_BRAKE_OK = 3, K_BRAKE_HARD = 4, K_TEXT = 5, K_REGEN = 6;
+    private static final android.graphics.ColorFilter THUMB_TINT =
+        new android.graphics.PorterDuffColorFilter(0xFF3DEB7A, android.graphics.PorterDuff.Mode.SRC_IN);
 
     private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1001,7 +1003,7 @@ final class HudV3 {
         }
         float wordMax = iw - rightW - 8f;
         if ("OPTIMUM".equals(b.word)) {
-            pText.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFF3DEB7A, android.graphics.PorterDuff.Mode.SRC_IN));
+            pText.setColorFilter(THUMB_TINT);
             float ts = fit("👍", wordMax, 44f, Typeface.DEFAULT);
             text(c, "👍", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
