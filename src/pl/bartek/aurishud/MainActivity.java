@@ -289,10 +289,10 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             }
         ));
 
-        // ===== 2b. RESET POŁĄCZENIA ELM =====
+        // ===== 2b. RESET POŁĄCZENIA ELM / STOSU BT =====
         root.addView(makeActionTile(
-            "🔄  Reset połączenia ELM",
-            "Zrywa połączenie, restartuje Bluetooth radia i łączy od nowa",
+            "🔄  Reset stosu BT / ELM",
+            "Restartuje proces gocsdk_8800 radia i łączy ELM od nowa (~15 s)",
             "#2B2112", "#FFD600", "#FFF59D", dp,
             new View.OnClickListener() {
                 @Override

@@ -1597,14 +1597,17 @@ public class ObdService extends Service {
         android.util.Log.i("AurisRAW", "--- batch done, adapter restored ---");
     }
 
-    /** Restarts the K2401 Bluetooth stack process (gocsdk) via the local ADB daemon. No-op on phones. */
+    /** Restarts the K2401 Bluetooth stack child process (gocsdk_8800) via local ADB. No-op on phones. */
     private void restartBtStack(String reason) {
         lastStackResetMs = System.currentTimeMillis();
-        DATA.statusText = "Reset Bluetooth radia...";
+        DATA.statusText = "Reset stosu BT radia...";
         elmLog("Restart stosu BT (" + reason + ")");
-        boolean ok = LocalAdb.runShell("for p in $(pidof gocsdk_8800); do kill -9 $p; done");
-        elmLog(ok ? "Polecenie restartu gocsdk wysłane" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
-        sleepMs(ok ? 6000 : 1500);
+        boolean ok = LocalAdb.runShell(
+            "P=$(ps -ef | grep gocsdk_8800 | grep -v grep | awk '$3 != 1 {print $2}'); "
+            + "[ -z \"$P\" ] && P=$(pidof gocsdk_8800); "
+            + "for p in $P; do kill -9 $p; done");
+        elmLog(ok ? "Restart gocsdk_8800 wysłany (czekam 10s)" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
+        sleepMs(ok ? 10000 : 1500);
     }
 
     private void elmLog(String msg) {
