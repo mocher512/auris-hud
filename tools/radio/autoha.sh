@@ -15,6 +15,11 @@ settings put secure accessibility_enabled 1
 am startservice pl.bartek.autoha/.BubbleService >/dev/null 2>&1
 nohup /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &
 nohup /system/bin/sh /data/local/tmp/split_keep.sh </dev/null >/dev/null 2>&1 &
+# Wi-Fi/hotspot switch log: records who turns Wi-Fi or the hotspot on/off (package + uid) into
+# /data/local/tmp/wifi_who.log, so "something keeps killing my Wi-Fi" can be answered afterwards.
+if ! ps -A -o ARGS | grep -q "[w]ifi_who_marker"; then
+  nohup /system/bin/sh -c 'logcat -v time WifiService:V WifiController:V SoftApManager:V WifiApConfigStore:V hostapd:V Tethering:V "*:S" | grep --line-buffered -v -E "startScan|wifi_who_marker_never" >> /data/local/tmp/wifi_who.log' </dev/null >/dev/null 2>&1 &
+fi
 # OBD link watchdog: start only when not already running (its repair step calls this script)
 OK_PID=$(cat /data/local/tmp/obd_keep.pid 2>/dev/null)
 if [ -z "$OK_PID" ] || [ ! -d "/proc/$OK_PID" ]; then

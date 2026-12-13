@@ -183,7 +183,7 @@ final class HudV3 {
             if (pwr < 12f) {
                 pos = 0.30f * Math.max(0f, pwr / 12f);
                 b.pal = AMBER;
-                b.word = "DODAJ GAZU";
+                b.word = "+ GAZU";
             } else if (pwr <= 24f && d.iceRpm <= 2300) {
                 pos = 0.30f + 0.40f * ((pwr - 12f) / 12f);
                 b.pal = GREEN;
@@ -192,7 +192,7 @@ final class HudV3 {
                 pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 24f) / 26f));
                 if (pwr <= 24f) pos = 0.72f; // high RPM at moderate load
                 b.pal = AMBER;
-                b.word = pwr > 30f ? "ZA DUŻO GAZU" : "UJMIJ GAZU";
+                b.word = pwr > 30f ? "−− GAZU" : "− GAZU";
             }
             b.kind = K_METER;
             b.barFrac = pos;
@@ -591,7 +591,7 @@ final class HudV3 {
         } else {
             bv = "−" + fmtKw(-kw); bc = BLUE[2]; bu = "kW ładuje";
         }
-        drawTile(c, x1, y1, x1 + tw, y2, "BAT HV", tempNum(d.hvTempMaxC), bs, bv, bc, bu, null, 0, null, false, flash);
+        drawTile(c, x1 + tw + 6f, y1, x2, y2, "BAT HV", tempNum(d.hvTempMaxC), bs, bv, bc, bu, null, 0, null, false, flash);
 
         // SILNIK
         int[] es = null;
@@ -606,7 +606,7 @@ final class HudV3 {
         String eu = "trasy na EV";
         int nm = Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
         String nms = nm < 0 ? "−" + (-nm) : String.valueOf(nm);
-        drawTile(c, x1 + tw + 6f, y1, x2, y2, "SILNIK", tempNum(d.iceTempC), es, ev, ec, eu,
+        drawTile(c, x1, y1, x1 + tw, y2, "SILNIK", tempNum(d.iceTempC), es, ev, ec, eu,
             null, 0, null, hot, flash);
         roundBox(c, x1, nmTop, x2, yBot, 10f, CARD, CARD_BD, 1f);
         float nmSize = fit(nms, (x2 - x1) - 12f, 62f, tfBlack);
