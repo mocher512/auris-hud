@@ -82,6 +82,21 @@ while true; do
         am task focus "$LAST" >/dev/null 2>&1
         log -t SplitKeep "focused task $LAST"
       fi
+      # After ignition on the dock comes back from its minimized state and the system shows its
+      # "pick the second app" recents list on the right. If that list is what is visible right after
+      # a width correction, ZLINK is put in front instead. Recents opened by the user's gesture do
+      # not change the dock width, so they are left alone.
+      if [ "$MOVED" != "1" ]; then
+        sleep 0.6
+        SL=$(am stack list 2>/dev/null)
+        if echo "$SL" | grep "recents.RecentsActivity" | grep -q "visible=true"; then
+          ZT=$(echo "$SL" | sed -n 's/.*taskId=\([0-9]*\): com\.zjinnova\.zlink\/.*/\1/p' | head -n 1)
+          if [ -n "$ZT" ]; then
+            am task focus "$ZT" >/dev/null 2>&1
+            log -t SplitKeep "recents picker was on the right - ZLINK $ZT put in front"
+          fi
+        fi
+      fi
     fi
   fi
   sleep 0.7

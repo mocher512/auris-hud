@@ -290,14 +290,13 @@ public class ObdService extends Service {
                 // Socket opened but ELM is silent: typical hung gocsdk SPP channel on K2401.
                 initFailStreak++;
                 elmLog("ELM milczy po otwarciu gniazda (" + initFailStreak + "×)");
-                if (initFailStreak >= 2
-                        && System.currentTimeMillis() - lastStackResetMs > AUTO_STACK_RESET_COOLDOWN_MS) {
-                    restartBtStack("auto: ELM milczy " + initFailStreak + "× po połączeniu");
-                    initFailStreak = 0;
-                } else {
-                    DATA.statusText = "ELM milczy — ponawiam (" + initFailStreak + ")";
-                    sleepMs(1800);
-                }
+                // No automatic restart of the radio Bluetooth stack here any more. The radio accepts the
+                // socket at once and needs 3-20 s to reach the adapter; "silent" during that time is normal.
+                // Restarting the stack then also dropped the phone link, the phone started its wireless
+                // Android Auto handshake again and that knocked the adapter link down - an endless loop.
+                // The manual reset (options) stays.
+                DATA.statusText = "Łączę z ELM... (" + initFailStreak + ")";
+                sleepMs(initFailStreak < 10 ? 1800 : 4000);
                 continue;
             }
             elmLog("ELM gotowy: " + DATA.adapterName + (DATA.isStn ? " (STN)" : ""));

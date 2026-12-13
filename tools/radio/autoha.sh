@@ -68,11 +68,10 @@ nohup /system/bin/sh /data/local/tmp/split_keep.sh </dev/null >/dev/null 2>&1 &
 if ! ps -A -o ARGS | grep -q "[w]ifi_who_marker"; then
   nohup /system/bin/sh -c 'logcat -v time WifiService:V WifiController:V SoftApManager:V WifiApConfigStore:V hostapd:V Tethering:V "*:S" | grep --line-buffered -v -E "startScan|wifi_who_marker_never" >> /data/local/tmp/wifi_who.log' </dev/null >/dev/null 2>&1 &
 fi
-# OBD link watchdog: start only when not already running (its repair step calls this script)
+# The OBD link watchdog (obd_keep.sh) is NOT started any more: restarting the Bluetooth stack while the
+# phone keeps retrying wireless Android Auto only prolonged the outage (see docs/KOMPENDIUM.md).
 OK_PID=$(cat /data/local/tmp/obd_keep.pid 2>/dev/null)
-if [ -z "$OK_PID" ] || [ ! -d "/proc/$OK_PID" ]; then
-  nohup /system/bin/sh /data/local/tmp/obd_keep.sh </dev/null >/dev/null 2>&1 &
-fi
+[ -n "$OK_PID" ] && [ -d "/proc/$OK_PID" ] && kill "$OK_PID" 2>/dev/null
 am startservice com.nwd.audioset/com.nwd.dsp.uitls.DspServices >/dev/null 2>&1
 
 # Ensure Hybrid Assistant is stopped so Bluetooth ELM is free
