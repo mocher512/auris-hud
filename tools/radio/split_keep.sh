@@ -5,7 +5,8 @@
 #   1. the HUD column is exactly HUD_W px wide (Home / app switches make SystemUI snap it to 50% or minimize it),
 #   2. the HUD is the only task in the left window (radio apps started from the launcher, e.g. DSP,
 #      land on top of the HUD - they are moved to the right window instead).
-# When the HUD is not docked (fullscreen use), it does nothing.
+#   3. a HUD opened fullscreen (launcher icon) is put back into the narrow left window with ZLINK on
+#      the right, by running autoha.sh - fullscreen would show the old wide layout.
 #
 # Log: logcat -s SplitKeep
 PIDFILE=/data/local/tmp/split_keep.pid
@@ -18,6 +19,7 @@ if [ -f "$PIDFILE" ]; then
   fi
 fi
 echo $$ > "$PIDFILE"
+FULL=0
 
 while true; do
   HUD_W=$(sed -n 's/^HUD_W=//p' /data/local/tmp/autoha.sh 2>/dev/null | head -n 1)
@@ -36,7 +38,26 @@ while true; do
       t = $1; sub("taskId=", "", t); sub(":", "", t)
       p = $2; sub("/.*", "", p)
       if (mode == "P") print "T", id, t, p
+      if (mode != "P" && $0 ~ /bounds=\[0,0\]\[1280,720\]/ && $0 ~ /visible=true/) print "F", p
     }')
+
+  # HUD visible fullscreen on two checks in a row -> restore the split (at most once per 20 s)
+  if echo "$STATE" | grep -q "^F $HUD_PKG\$"; then
+    FULL=$((FULL + 1))
+    NOW=$(date +%s)
+    # autoha.sh starts a fresh keeper, so the time of the last restore is kept in a file
+    LAST_DOCK=$(cat /data/local/tmp/split_keep.lastdock 2>/dev/null)
+    case "$LAST_DOCK" in ''|*[!0-9]*) LAST_DOCK=0 ;; esac
+    if [ "$FULL" -ge 2 ] && [ $((NOW - LAST_DOCK)) -ge 20 ]; then
+      echo "$NOW" > /data/local/tmp/split_keep.lastdock
+      FULL=0
+      log -t SplitKeep "HUD is fullscreen - restoring split"
+      sh /data/local/tmp/autoha.sh >/dev/null 2>&1
+      continue
+    fi
+  else
+    FULL=0
+  fi
 
   PID_=$(echo "$STATE" | awk '$1=="P"{print $2; exit}')
   if [ -n "$PID_" ] && echo "$STATE" | grep -q "^T $PID_ [0-9]* $HUD_PKG\$"; then
