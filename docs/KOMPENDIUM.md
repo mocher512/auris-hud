@@ -259,6 +259,38 @@ Hybrid Assistant nigdy stosu nie restartował — i z nim Android Auto + ELM dzi
 - Hasło do klucza w zmiennej `AURISHUD_KS_PASS`; klucz `aurishud.jks` i hasło nigdy nie trafiają do gita.
 - Instalacja: `adb install -r AurisHUD.apk`, potem `(nohup sh /data/local/tmp/autoha.sh >/dev/null 2>&1 &)`.
 
+### 5.7 Układ v3 dla szerokiego okna (v3.0.26, 2026-12-13)
+
+Aplikacja ma teraz trzy sposoby rysowania, wybierane z proporcji okna (`HudView.onDraw`):
+
+| Okno | Układ | Kod |
+|---|---|---|
+| wąskie: szerokość < 0,8 × wysokość (kolumna obok Android Auto, telefon pionowo) | v3 kolumna, logiczne 285×720 | `HudV3.draw` |
+| szerokie: szerokość ≥ 1,5 × wysokość (telefon poziomo, radio na pełnym ekranie) | **v3 szeroki**, logiczna wysokość 360 | `HudV3.drawWide` |
+| pośrednie (0,8–1,5) | stary pulpit | reszta `HudView` |
+
+Szeroki układ — makieta `docs/hud_v3_wide_mockup.html`, render z telefonu `docs/img/hud_v3_wide_phone.png`:
+
+- **Lewy pas (36%)**: prędkość (największa liczba), stan ELM w prawym górnym rogu, słowo stanu albo kciuk + obroty / znaczek EV, pasek podpowiedzi z podpisami pod spodem, na dole duże kW, a po prawej jedno nad drugim konie mechaniczne i moment na kołach (Nm).
+- **Środek (27%)**: kafel spalania (chwilowe duże po lewej; średnie i sprawność po prawej; etap rozgrzewania S1–S4 przy napisie „SPALANIE"), kafel baterii (procent po lewej; temperatury falownika INW i silnika MG2 po prawej), pod nimi kafle SILNIK i BAT HV.
+- **Prawa strona (37%)**: kolumny mocy SILNIK i EV na całą wysokość; przy zgaszonym silniku jedna szeroka kolumna EV.
+- **Przyciski** OPCJE / DTC / WENT. / LOG pod lewym pasem i środkiem.
+
+Różnice względem wąskiej kolumny: nie ma pionowego paska poziomu baterii (poniżej 42% liczba robi się żółta), nie ma osobnego pola z momentem (Nm jest w lewym pasie; znika w stanach z samym tekstem i gdy dolny wiersz zajmuje „% w klocki").
+
+Żeby nie dublować kodu, z `drawBand` wydzielono wspólne `drawCoach` (pasek + podpisy), `computeConn` (stan ELM) i `wheelNm`; `drawTile`, `drawTiles`, `drawIceCol`, `drawEvCol` dostały wariant „wide". Wąska kolumna po tej zmianie renderuje się tak samo (zrzut 285×720, stan 3).
+
+**Jak sprawdzano** — rendery poza ekranem na telefonie (OPPO, 2400×1080), dane przykładowe `HudV3.demo(n)`:
+
+```
+adb shell am broadcast -n pl.bartek.aurishud/.ConsoleReceiver -a pl.bartek.aurishud.SNAP --ei w 2400 --ei h 1080 --ei state 3
+adb pull /sdcard/Android/data/pl.bartek.aurishud/files/snap_3_2400x1080.png
+```
+
+Stany: 1 jazda na prądzie, 2 MAX EV, 3 silnik w optimum, 4 rekuperacja, 5 za mocne hamowanie, 6 przegrzanie, 7 czekanie na READY, 8 postój z grzaniem, **9 mocne hamowanie klockami z pracującym silnikiem przy 124 km/h** (najciaśniejszy przypadek — mieści się, słowo „HAMUJ LŻEJ" się zwęża). Obejrzane: 1, 3, 5, 7, 8, 9; po poprawce odstępów ponownie tylko 3 i 9.
+
+**Niesprawdzone**: aplikacja otwarta na ekranie telefonu (dotyk w kafle, obrót), jazda z ELM, radio na pełnym ekranie (1280×720 — węższe proporcje niż telefon, liczby mogą się zwęzić).
+
 ---
 
 ## 6. Tryb dzień / noc w Android Auto
@@ -449,7 +481,7 @@ Zasady:
 
 ## 12. Stan radia (2026-12-13 ok. 05:00)
 
-- Auris HUD **3.0.25**; `HUD_W=195`; tryb `night`; `bright_day=255`, `bright_night=75`.
+- Auris HUD **3.0.25** na radiu (na telefonie od 2026-12-13 po południu **3.0.26**, radio jej jeszcze nie dostało); `HUD_W=195`; tryb `night`; `bright_day=255`, `bright_night=75`.
 - Aplikacja startowa radia: `pl.bartek.aurishud`.
 - Działają: `split_keep.sh`, `led_keep.sh`. `obd_keep.sh` wycofany. Rejestrator Wi‑Fi startuje z pełną ścieżką `autoha.sh`.
 - Skrypty na radiu odpowiadają repo (commit `d20f700`); `autoha.sh` różni się tylko `HUD_W` (195 zamiast 250).
@@ -496,6 +528,6 @@ Gesty Ogesture: pasek u dołu ekranu ma **12 px wysokości** i 1024 px szerokoś
 9. Pastylka zasłania znak ograniczenia prędkości, a prawy pasek gestów (32 px) może zachodzić na pastylkę przy krawędzi — można ją przesunąć.
 10. Obciążenie procesora przez HUD (ok. 18–20% jednego rdzenia).
 11. Liczenie mrugnięć kierunkowskazu po zmianie z aplikacji.
-12. Układ v3 dla szerokiego okna / telefonu poziomo — makieta `docs/hud_v3_wide_mockup.html`, czeka na akceptację.
+12. Układ v3 dla szerokiego okna (rozdz. 5.7) — zrobiony w v3.0.26 i wgrany na telefon; niesprawdzony na żywym ekranie, w aucie i na radiu na pełnym ekranie.
 13. Adapter Vgate iCar Pro 2S z naszą aplikacją (ścieżka zwykłego ELM327) — niesprawdzony w aucie.
 14. Wydanie nowszego APK na GitHubie dla telefonu (jest tylko v3.0.5).
