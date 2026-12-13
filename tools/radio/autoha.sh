@@ -1,5 +1,5 @@
 #!/system/bin/sh
-HUD_W=250
+HUD_W=195
 # One run at a time. The bubble can fire this script several times within a second; parallel runs
 # fight over the windows (launcher ends up on the right) and leave two copies of every keeper.
 LOCK=/data/local/tmp/autoha.lock
@@ -50,6 +50,9 @@ zlink_front() {
 }
 settings put system accelerometer_rotation 0
 setprop persist.adb.tcp.port 5555
+setprop persist.sys.adb.tcp.port 5555
+setprop persist.service.adb.enable 1
+setprop persist.sys.usb.config adb
 settings put global adb_enabled 1
 settings put global enable_non_resizable_multi_window 1
 settings put system user_rotation 1
