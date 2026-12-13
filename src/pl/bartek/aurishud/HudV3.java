@@ -84,8 +84,26 @@ final class HudV3 {
         String line1 = "", line2 = "";
     }
 
+    // Standstill detection with hysteresis: "POSTÓJ" only after 2 s at 0 km/h and until 3 km/h is reached,
+    // so creeping / slowing down never flips between the standstill card and the driving card.
+    private long stillSinceMs = 0L;
+    private boolean everMoved = false;
+
+    private boolean isStanding(ObdData d) {
+        long now = System.currentTimeMillis();
+        if (d.speedKmh >= 3) {
+            everMoved = true;
+            stillSinceMs = 0L;
+            return false;
+        }
+        if (d.speedKmh >= 1) return stillSinceMs != 0L && now - stillSinceMs >= 2000L;
+        if (stillSinceMs == 0L) stillSinceMs = now;
+        return !everMoved || now - stillSinceMs >= 2000L;
+    }
+
     private Band computeBand(ObdData d) {
         Band b = new Band();
+        boolean standing = isStanding(d);
         boolean live = d.connected && d.canResponding;
         boolean iceOn = d.iceRpm >= 100;
         if (!live) {
@@ -156,17 +174,18 @@ final class HudV3 {
                 b.line2 = "Silnik zgaśnie sam za ~10 s.";
                 return b;
             }
-            if (d.speedKmh < 3) {
+            if (standing) {
                 // Standstill with ICE running: warm-up / charging. No "add throttle" advice here.
                 boolean charging = d.hvPowerKw < -0.3f;
                 b.pal = BLUE;
                 b.word = isWarmup(d.warmupStage) ? "ROZGRZEWA" : (charging ? "ŁADUJE" : "POSTÓJ");
                 b.kind = K_TEXT;
                 b.line1 = isWarmup(d.warmupStage)
-                    ? ("Postój: silnik się grzeje (" + d.warmupStage + ").")
-                    : "Postój: silnik pracuje.";
+                    ? ("Silnik się grzeje (" + d.warmupStage + ")")
+                    : "Silnik pracuje";
+                b.line1 = b.line1 + String.format(" · %.1f L/h", d.instantFuelLh);
                 b.line2 = charging ? ("Ładuje baterię " + fmtKw(-d.hvPowerKw) + " kW") : "";
-                b.big = String.format("%.1f L/h", d.instantFuelLh);
+                b.big = fmtKw(Math.max(0f, d.icePowerKw)) + " kW";
                 b.bigCol = BLUE[2];
                 return b;
             }
@@ -231,7 +250,7 @@ final class HudV3 {
             b.bigCol = AMBER[2];
         } else {
             b.pal = GREEN;
-            b.word = d.speedKmh < 3 ? "POSTÓJ" : (used <= 3f ? "GLIDE" : "JAZDA EV");
+            b.word = standing ? "POSTÓJ" : (used <= 3f ? "GLIDE" : "JAZDA EV");
             b.barCol = 0xFF00C853;
             b.bigCol = GREEN[2];
         }
@@ -241,9 +260,9 @@ final class HudV3 {
 
     // ------------------------------------------------------------------ draw
     void draw(Canvas c, int w, int h, ObdData d) {
-        // Height always maps to 720 logical px; the logical width follows the window (225..), so a narrower
+        // Height always maps to 720 logical px; the logical width follows the window (175..), so a narrower
         // column keeps its font sizes and never leaves empty space at the bottom.
-        float s = Math.min(h / BASE_H, w / 225f);
+        float s = Math.min(h / BASE_H, w / 175f);
         scale = s;
         float W = w / s;
         float H = h / s;
@@ -341,7 +360,7 @@ final class HudV3 {
         if (live && b.rpm != null) {
             // No unit: just the number, as big as the row allows, coloured by engine speed:
             // blue = below the efficient range, white = efficient, orange = too high.
-            float rpmSize = 48f;
+            float rpmSize = fit(b.rpm, (ix2 - ix1) * 0.50f, 48f, tfBlack);
             int rpmCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
             text(c, b.rpm, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rpmCol, Paint.Align.RIGHT, tfBlack);
             rightW = pText.measureText(b.rpm);
@@ -355,8 +374,16 @@ final class HudV3 {
             rightW = bw;
         }
         float wordMax = (ix2 - ix1) - rightW - 8f;
-        float wordSize = fit(b.word, wordMax, b.pal == GREY ? 22f : 26f, tfBlack);
-        text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
+        if ("OPTIMUM".equals(b.word)) {
+            // Engine in its efficient zone: a green thumbs-up instead of a word (emoji tinted solid green)
+            pText.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFF3DEB7A, android.graphics.PorterDuff.Mode.SRC_IN));
+            float ts = fit("\uD83D\uDC4D", wordMax, 38f, Typeface.DEFAULT);
+            text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
+            pText.setColorFilter(null);
+        } else {
+            float wordSize = fit(b.word, wordMax, b.pal == GREY ? 22f : 26f, tfBlack);
+            text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
+        }
 
         // Row 3: coach bar
         float barTop = r2Bot + 8f, barBot = barTop + 38f;
@@ -422,8 +449,13 @@ final class HudV3 {
                 c.drawRoundRect(tmp.left - 1.5f, tmp.top - 1f, tmp.right + 1.5f, tmp.bottom + 1f, 4f, 4f, pFill);
                 pFill.setColor(0xFFFFFFFF);
                 c.drawRoundRect(tmp, 3f, 3f, pFill);
+                // Narrow windows: the middle "optimum" label is dropped when the three would collide
+                pText.setTypeface(tfBold);
+                pText.setTextSize(17f);
+                float sideW = pText.measureText("+ gazu") + pText.measureText("− gazu");
+                boolean midFits = sideW + pText.measureText("optimum") + 16f <= (ix2 - ix1);
                 text(c, "+ gazu", ix1, lblBase, 17f, 0xFFD5E0E8, Paint.Align.LEFT, tfBold);
-                text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, 17f, GREEN[2], Paint.Align.CENTER, tfBold);
+                if (midFits) text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, 17f, GREEN[2], Paint.Align.CENTER, tfBold);
                 text(c, "− gazu", ix2, lblBase, 17f, 0xFFD5E0E8, Paint.Align.RIGHT, tfBold);
                 break;
             }
@@ -494,8 +526,9 @@ final class HudV3 {
         // Bottom row: trip average (left) + BIG live engine efficiency (right)
         float r3 = y2 - 19f;
         String avg = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
-        text(c, avg, x1 + 9f, r3, 29f, TXT, Paint.Align.LEFT, tfBlack);
-        text(c, "średnio", x1 + 9f, y2 - 6f, 12f, LBL, Paint.Align.LEFT, tfBold);
+        float iw = (x2 - x1) - 17f;
+        text(c, avg, x1 + 9f, r3, fit(avg, iw * 0.40f, 29f, tfBlack), TXT, Paint.Align.LEFT, tfBlack);
+        text(c, "średnio", x1 + 9f, y2 - 6f, fit("średnio", iw * 0.40f, 12f, tfBold), LBL, Paint.Align.LEFT, tfBold);
         String ef;
         int efCol;
         if (!iceOn) {
@@ -512,9 +545,10 @@ final class HudV3 {
             if (eta > 1f) { ef = Math.round(eta) + "%"; efCol = eta >= 34f ? GREEN[2] : AMBER[2]; }
             else { ef = "--"; efCol = 0xFF9FB2C0; }
         }
-        float efs = fit(ef, (x2 - x1) * 0.50f, 40f, tfBlack);
+        float efs = fit(ef, iw * 0.55f, 40f, tfBlack);
         text(c, ef, x2 - 8f, r3, efs, efCol, Paint.Align.RIGHT, tfBlack);
-        text(c, iceOn ? "sprawność" : "sprawn. EV", x2 - 8f, y2 - 6f, 12f, LBL, Paint.Align.RIGHT, tfBold);
+        String efl = iceOn ? "sprawność" : "sprawn. EV";
+        text(c, efl, x2 - 8f, y2 - 6f, fit(efl, iw * 0.55f, 12f, tfBold), LBL, Paint.Align.RIGHT, tfBold);
     }
 
     /** Estimated efficiency of the electric path vs battery current (A, + = discharge). Heuristic, not measured. */
@@ -632,7 +666,7 @@ final class HudV3 {
         if (pulse && !flash) bd = 0xFF8A1C22;
         roundBox(c, x1, y1, x2, y2, 10f, bg, bd, 2f);
         float lx = x1 + 6f, maxW = (x2 - x1) - 10f;
-        text(c, name, lx, y1 + 6f + 11f, 13f, pulse ? RED[2] : LBL, Paint.Align.LEFT, tfBold);
+        text(c, name, lx, y1 + 6f + 11f, fit(name, maxW, 13f, tfBold), pulse ? RED[2] : LBL, Paint.Align.LEFT, tfBold);
         String t = temp + "°";
         float ts = fit(t, maxW, 42f, tfBlack);
         text(c, t, lx - 1f, y1 + 21f + 34f, ts, st == null ? TXT : st[2], Paint.Align.LEFT, tfBlack);
