@@ -98,7 +98,7 @@ public class HudView extends View {
         ObdData d = dataOverride != null ? dataOverride : ObdService.DATA;
 
         // v3.0: narrow column (radio split-screen, phones in portrait) uses the new layout
-        if (HudV3.wants(w, h)) {
+        if (HudV3.wants(w, h) || HudV3.wantsWide(w, h)) {
             v3.draw(c, w, h, d);
             topStatusRect.set(v3.hitTop);
             cardBrakeRect.set(v3.hitCoach);
