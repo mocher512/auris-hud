@@ -144,9 +144,18 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         }
     }
 
+    private static long lastSplitStart = 0L;
+
     @Override
     protected void onResume() {
         super.onResume();
+        // Radio only: opened fullscreen (ignition start, launcher icon) -> put the HUD and Android Auto
+        // into the split right away. The radio starts this activity as its "navigation app" on ACC on.
+        if (!isInMultiWindowMode() && new java.io.File("/data/local/tmp/autoha.sh").exists()
+                && System.currentTimeMillis() - lastSplitStart > 10000L) {
+            lastSplitStart = System.currentTimeMillis();
+            LocalAdb.runShellAsync("trap '' HUP; setsid /system/bin/sh /data/local/tmp/autoha.sh </dev/null >/dev/null 2>&1 & sleep 1", null);
+        }
         handler.removeCallbacks(refreshTask);
         handler.post(refreshTask);
     }
