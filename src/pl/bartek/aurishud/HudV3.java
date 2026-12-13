@@ -565,7 +565,25 @@ final class HudV3 {
 
     private void drawSoc(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
         roundBox(c, x1, y1, x2, y2, 10f, CARD, CARD_BD, 1f);
-        float barW = 18f;
+        // The SOC number always keeps its full 60 px size. In a narrow window the "%" sign shrinks first,
+        // then the level bar gets thinner - never the number.
+        float lx = x1 + 9f;
+        boolean has = d.socPct > 0.5f;
+        String soc = has ? String.valueOf(Math.round(d.socPct)) : "--";
+        float socSize = 60f;
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(socSize);
+        float sw = pText.measureText(soc);
+        float room = (x2 - 7f) - (lx + sw + 2f);
+        float pctSize = 22f;
+        pText.setTextSize(pctSize);
+        float pctW = pText.measureText("%");
+        if (room < pctW + 4f + 18f) {
+            pctSize = 14f;
+            pText.setTextSize(pctSize);
+            pctW = pText.measureText("%");
+        }
+        float barW = Math.max(5f, Math.min(18f, room - pctW - 4f));
         float bx2 = x2 - 7f, bx1 = bx2 - barW;
         float by1 = y1 + 6f, by2 = y2 - 6f;
         tmp.set(bx1, by1, bx2, by2);
@@ -581,15 +599,10 @@ final class HudV3 {
         pFill.setColor(0xCCE8EEF2);
         c.drawRect(bx1 - 2f, tickY - 1f, bx2 + 2f, tickY + 1f, pFill);
 
-        float lx = x1 + 9f;
         text(c, "BATERIA HV", lx, y1 + 6f + 11f, 13f, LBL, Paint.Align.LEFT, tfBold);
-        boolean has = d.socPct > 0.5f;
-        String soc = has ? String.valueOf(Math.round(d.socPct)) : "--";
         float base = y1 + 21f + 46f;
-        float socSize = fit(soc, (bx1 - 6f) - lx - 22f, 60f, tfBlack);
         text(c, soc, lx - 1f, base, socSize, TXT, Paint.Align.LEFT, tfBlack);
-        float sw = pText.measureText(soc);
-        if (has) text(c, "%", lx + sw + 1f, base, 22f, TXT, Paint.Align.LEFT, tfBlack);
+        if (has) text(c, "%", lx + sw + 1f, base, pctSize, TXT, Paint.Align.LEFT, tfBlack);
 
         float yb = y2 - 8f;
         float colW = (bx1 - 6f) - lx;
