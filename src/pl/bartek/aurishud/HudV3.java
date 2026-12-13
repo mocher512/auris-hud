@@ -1250,6 +1250,12 @@ final class HudV3 {
                 d.socPct = 67f; d.iceTempC = 51; d.warmupStage = "S2"; d.hvTempMaxC = 8; d.invTempC = 16; d.mg2TempC = 1;
                 d.avgFuelL100 = 0f; d.tripEvPct = 0;
                 break;
+            case 9: // hard braking on friction brakes with the engine running, 3-digit speed
+                d.speedKmh = 124; d.isBraking = true; d.isPureRegen = false; d.brakeRegenPct = 38;
+                d.iceRpm = 1450; d.icePowerKw = 0f; d.instantFuelL100 = 0f; d.instantBsfcGkwh = 0f;
+                d.hvPowerKw = -25f; d.socPct = 71f; d.mg2TrqNm = -160f; d.mg1TrqNm = 12f; d.iceTempC = 91; d.hvTempMaxC = 38;
+                d.invTempC = 58; d.mg2TempC = 72; d.avgFuelL100 = 10.4f;
+                break;
             default:
                 break;
         }
