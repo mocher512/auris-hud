@@ -31,9 +31,12 @@ public final class HudPill extends View {
     private static final String[] MODE_LABEL = {"AUTO", "DZIEŃ", "NOC"};
     private static final int[] MODE_COLOR = {0xFF3DEB7A, 0xFFFFC53D, 0xFF5AA9FF};
     private static final String[] MODE_CMD = {
-        "echo auto > /data/local/tmp/display_mode; cmd uimode night auto",
-        "echo day > /data/local/tmp/display_mode; cmd uimode night no",
-        "echo night > /data/local/tmp/display_mode; cmd uimode night yes"};
+        // rw.out.dark + the OUT_DARK broadcasts are what makes Android Auto (ZLINK) switch its day/night look
+        "echo auto > /data/local/tmp/display_mode; cmd uimode night auto; S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
+            + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
+            + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi",
+        "echo day > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; cmd uimode night no",
+        "echo night > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; cmd uimode night yes"};
 
     private static HudPill instance;
     private static View handle;

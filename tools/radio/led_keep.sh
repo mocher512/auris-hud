@@ -32,6 +32,20 @@ while true; do
     # 2. Day/Night brightness with memory: each mode keeps the last brightness the user set in it
     #    (files bright_day / bright_night, raw 0..255). "auto" is left to the radio.
     DMODE=$(cat /data/local/tmp/display_mode 2>/dev/null)
+    # 2a. Android Auto day/night look. ZLINK darkens the map on the broadcast OUT_DARK_START (the radio
+    #     sends it when the headlights go on and notes it in rw.out.dark). In the forced modes the
+    #     chosen look is sent again whenever the radio changed it (headlights switched).
+    WANT=
+    [ "$DMODE" = "night" ] && WANT=1
+    [ "$DMODE" = "day" ] && WANT=0
+    if [ -n "$WANT" ] && [ "$(getprop rw.out.dark)" != "$WANT" ]; then
+      if [ "$WANT" = "1" ]; then
+        am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null 2>&1
+      else
+        am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null 2>&1
+      fi
+      setprop rw.out.dark "$WANT"
+    fi
     if [ "$DMODE" = "day" ] || [ "$DMODE" = "night" ]; then
       if [ "$DMODE" != "$PREV_MODE" ]; then
         TB=$(saved_bright "$DMODE")
