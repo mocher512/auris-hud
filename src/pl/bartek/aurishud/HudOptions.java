@@ -263,8 +263,9 @@ public final class HudOptions {
                     HudSlots.floatingEnabled = false;
                     HudSlots.save(dCtx);
                     HudOverlay.hide();
+                    HudPill.syncSystemBarForMode(dCtx);
                     dismissAll();
-                    Toast.makeText(dCtx, "Pływające okno wyłączone", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(dCtx, "Pływające okno wyłączone (tryb split-screen)", Toast.LENGTH_SHORT).show();
                     if (isOverlay) {
                         Intent mi = new Intent(ctx.getApplicationContext(), MainActivity.class);
                         mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -281,6 +282,7 @@ public final class HudOptions {
                     }
                     HudSlots.floatingEnabled = true;
                     HudSlots.save(dCtx);
+                    HudPill.syncSystemBarForMode(dCtx);
                     dismissAll();
                     if (HudOverlay.show(dCtx)) {
                         Toast.makeText(dCtx, "Pływające okno aktywne", Toast.LENGTH_SHORT).show();
@@ -622,8 +624,8 @@ public final class HudOptions {
         // ==================================================================
         LinearLayout zlinkCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
         zlinkCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
-        final TextView btnAutoZlink = makePillToggle(dCtx, "🚗  Auto-start ZLINK5 (Android Auto)",
-            "Przy uruchomieniu w trybie pływającym od razu otwiera ZLINK5 na radiu", dp, zlinkCard,
+        final TextView btnAutoZlink = makePillToggle(dCtx, "🚗  Auto-start ZLINK (Android Auto)",
+            "Przy uruchomieniu w trybie pływającym od razu otwiera ZLINK na radiu", dp, zlinkCard,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     HudSlots.autoLaunchZlink = !HudSlots.autoLaunchZlink;
@@ -681,6 +683,24 @@ public final class HudOptions {
             widthCard.addView(wRow);
         }
         tabRadio.addView(widthCard);
+
+        tabRadio.addView(makeActionTile(dCtx,
+            "🛠  Opcje programisty (włącz ADB)",
+            "Otwiera bezpośrednio ekran Opcji programisty Androida (1 klik do przełącznika ADB)",
+            "#152434", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    try {
+                        Intent di = new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+                        di.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.getApplicationContext().startActivity(di);
+                    } catch (Exception e) {
+                        Toast.makeText(dCtx, "Nie udało się otworzyć Opcji programisty", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+        ));
 
         tabRadio.addView(makeActionTile(dCtx,
             "↩  Uruchom stary Auto + HA (Hybrid Assistant)",

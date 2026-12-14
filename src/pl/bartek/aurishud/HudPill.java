@@ -98,7 +98,7 @@ public final class HudPill extends View {
             lp.y = v.sp.getInt("pill_y", 250);
             wm.addView(v, lp);
             instance = v;
-            showHandle(app);
+            syncSystemBarForMode(app);
             // the mode chosen on the old bubble lives in a file the app cannot read; ask the shell for it
             LocalAdb.runShellAsync("M=$(cat /data/local/tmp/display_mode); am broadcast -n pl.bartek.aurishud/.ConsoleReceiver"
                 + " -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null", null);
@@ -106,6 +106,26 @@ public final class HudPill extends View {
         } catch (Exception e) {
             Log.e(TAG, "pill failed", e);
             instance = null;
+        }
+    }
+
+    /**
+     * Ties the factory radio bar vs our custom top grip handle to the HUD mode:
+     * - Floating mode: restores factory bar (wm overscan 0,0,0,0) and hides our custom grip handle.
+     * - Split-screen mode: hides factory bar (wm overscan 0,0,-48,0) and shows our custom grip handle.
+     */
+    public static void syncSystemBarForMode(Context ctx) {
+        if (!new java.io.File("/data/local/tmp/autoha.sh").exists()) return;
+        Context app = ctx.getApplicationContext();
+        if (HudSlots.floatingEnabled) {
+            if (handle != null && wm != null) {
+                try { wm.removeView(handle); } catch (Exception ignored) {}
+                handle = null;
+            }
+            LocalAdb.runShellAsync("wm overscan 0,0,0,0", null);
+        } else {
+            if (handle == null && wm != null) showHandle(app);
+            LocalAdb.runShellAsync("wm overscan 0,0,-48,0", null);
         }
     }
 
