@@ -29,14 +29,15 @@ public final class HudOverlay extends View {
     private static WindowManager.LayoutParams lp;
 
     private final HudV3 v3 = new HudV3();
+    private final android.graphics.Paint gripPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private final Handler h = new Handler(Looper.getMainLooper());
     private final SharedPreferences sp;
     private int lastSig = 0;
     private long lastDrawMs = 0L;
 
     private float downX, downY;
-    private int startX, startY;
-    private boolean moved;
+    private int startX, startY, startW, startH;
+    private boolean moved, resizing;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -64,11 +65,11 @@ public final class HudOverlay extends View {
 
     public static int getScalePct(Context ctx) {
         SharedPreferences p = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return Math.max(70, Math.min(160, p.getInt("scale_pct", 100)));
+        return Math.max(60, Math.min(180, p.getInt("scale_pct", 100)));
     }
 
     public static void setScalePct(Context ctx, int pct) {
-        pct = Math.max(70, Math.min(160, pct));
+        pct = Math.max(60, Math.min(180, pct));
         ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putInt("scale_pct", pct).apply();
         if (instance != null && wm != null && lp != null) {
@@ -144,7 +145,15 @@ public final class HudOverlay extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        v3.drawCompact(c, getWidth(), getHeight(), ObdService.DATA, true);
+        int w = getWidth(), h = getHeight();
+        v3.drawCompact(c, w, h, ObdService.DATA, true);
+        // Subtle diagonal resize grip lines in the bottom-right corner
+        gripPaint.setColor(resizing ? 0xFF38BDF8 : 0x8894A3B8);
+        gripPaint.setStrokeWidth(Math.max(2f, w * 0.012f));
+        gripPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        float g1 = Math.max(8f, w * 0.055f), g2 = Math.max(15f, w * 0.105f);
+        c.drawLine(w - g1, h - 4f, w - 4f, h - g1, gripPaint);
+        c.drawLine(w - g2, h - 4f, w - 4f, h - g2, gripPaint);
     }
 
     @Override
@@ -155,20 +164,44 @@ public final class HudOverlay extends View {
                 downY = e.getRawY();
                 startX = lp.x;
                 startY = lp.y;
+                startW = lp.width;
+                startH = lp.height;
                 moved = false;
+                float corner = Math.max(28f, getWidth() * 0.18f);
+                resizing = (e.getX() >= getWidth() - corner && e.getY() >= getHeight() - corner);
+                if (resizing) invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 int dx = (int) (e.getRawX() - downX);
                 int dy = (int) (e.getRawY() - downY);
-                if (!moved && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) moved = true;
+                if (!moved && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) moved = true;
                 if (moved) {
-                    lp.x = startX + dx;
-                    lp.y = startY + dy;
-                    try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+                    if (resizing) {
+                        int[] base = computeSizePx(getContext(), 100);
+                        int newW = Math.max(Math.round(base[0] * 0.60f), Math.min(Math.round(base[0] * 1.80f), startW + dx));
+                        int newH = Math.round(newW * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+                        lp.width = newW;
+                        lp.height = newH;
+                        try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+                        invalidate();
+                    } else {
+                        lp.x = startX + dx;
+                        lp.y = startY + dy;
+                        try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+                    }
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (resizing) {
+                    resizing = false;
+                    int[] base = computeSizePx(getContext(), 100);
+                    int pct = Math.max(60, Math.min(180, Math.round(100f * lp.width / Math.max(1, base[0]))));
+                    sp.edit().putInt("scale_pct", pct).apply();
+                    invalidate();
+                    return true;
+                }
                 if (moved) {
                     sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
                     return true;

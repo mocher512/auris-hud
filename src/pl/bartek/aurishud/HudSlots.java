@@ -57,7 +57,7 @@ public final class HudSlots {
     public static volatile int pwrSource = PWR_BAT_KW;
     public static volatile int fuelSource = FUEL_INST;
     public static volatile int tempSource = TEMP_ICE;
-    public static volatile boolean floatingEnabled = false;
+    public static volatile boolean floatingEnabled = true;
 
     private static volatile boolean loaded = false;
 
@@ -70,7 +70,7 @@ public final class HudSlots {
         pwrSource = sp.getInt("pwr", PWR_BAT_KW);
         fuelSource = sp.getInt("fuel", FUEL_INST);
         tempSource = sp.getInt("temp", TEMP_ICE);
-        floatingEnabled = sp.getBoolean("floating", false);
+        floatingEnabled = sp.getBoolean("floating", true);
         loaded = true;
     }
 

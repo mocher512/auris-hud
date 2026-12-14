@@ -152,7 +152,16 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
         ensureRuntimePermissions();
         startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_START));
-        handlePopupIntent(getIntent());
+        String popup = getIntent() != null ? getIntent().getStringExtra(EXTRA_POPUP) : null;
+        if (popup != null && !popup.isEmpty()) {
+            handlePopupIntent(getIntent());
+        } else if (HudSlots.floatingEnabled
+                && (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this))) {
+            // Default launch as floating window (over ZLINK on radio / maps on phone)
+            if (HudOverlay.show(this)) {
+                moveTaskToBack(true);
+            }
+        }
     }
 
     @Override
@@ -1164,30 +1173,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onDtcButtonClick() {
-        // Trigger immediate scan when opening DTC dialog
         if (ObdService.DATA.connected && !ObdService.DATA.dtcBusy) {
             startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
         }
-
-        dtcDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Diagnostyka OBD-II (DTC)")
-            .setMessage(buildDtcText())
-            .setPositiveButton("Skanuj ponownie", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
-                    onDtcButtonClick();
+        HudPopups.showDtc(this, new Runnable() {
+            @Override public void run() {
+                if (!ObdService.DATA.connected) {
+                    Toast.makeText(MainActivity.this, "Brak połączenia z ELM327", Toast.LENGTH_SHORT).show();
+                    return;
                 }
-            })
-            .setNeutralButton("WYCZYŚĆ BŁĘDY", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    confirmClearDtc();
-                }
-            })
-            .setNegativeButton("Zamknij", null)
-            .create();
-        dtcDialog.show();
+                startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC));
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                confirmClearDtc();
+            }
+        });
     }
 
     private void confirmClearDtc() {

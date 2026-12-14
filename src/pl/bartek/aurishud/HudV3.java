@@ -569,53 +569,67 @@ final class HudV3 {
         int col = GREEN[2];
         boolean useEngSvg = false;
 
-        if (live) {
-            switch (src) {
-                case HudSlots.PWR_VEH_KW:
-                    val = HudSlots.wheelKw(d); ico = "🚗"; unit = "kW"; col = val < -0.2f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_VEH_NM:
-                    val = HudSlots.wheelNm(d); ico = "🚗"; unit = "Nm"; isDec = false; col = val < 0f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_VEH_HP:
-                    val = HudSlots.hp(HudSlots.wheelKw(d)); ico = "🚗"; unit = "KM"; isDec = false; col = val < 0f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_ICE_NM:
-                    val = HudSlots.iceNm(d); useEngSvg = true; unit = "Nm"; isDec = false; col = AMBER[2]; break;
-                case HudSlots.PWR_ICE_KW:
-                    val = d.icePowerKw; useEngSvg = true; unit = "kW"; col = AMBER[2]; break;
-                case HudSlots.PWR_ICE_HP:
-                    val = HudSlots.hp(d.icePowerKw); useEngSvg = true; unit = "KM"; isDec = false; col = AMBER[2]; break;
-                case HudSlots.PWR_MG1_NM:
-                    val = d.mg1TrqNm; ico = "⚡1"; unit = "Nm"; isDec = false; col = BLUE[2]; break;
-                case HudSlots.PWR_MG1_KW:
-                    val = HudSlots.mg1Kw(d); ico = "⚡1"; unit = "kW"; col = BLUE[2]; break;
-                case HudSlots.PWR_MG1_HP:
-                    val = HudSlots.hp(HudSlots.mg1Kw(d)); ico = "⚡1"; unit = "KM"; isDec = false; col = BLUE[2]; break;
-                case HudSlots.PWR_MG2_NM:
-                    val = d.mg2TrqNm; ico = "⚡2"; unit = "Nm"; isDec = false; col = val < 0f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_MG2_KW:
-                    val = HudSlots.mg2Kw(d); ico = "⚡2"; unit = "kW"; col = val < 0f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_MG2_HP:
-                    val = HudSlots.hp(HudSlots.mg2Kw(d)); ico = "⚡2"; unit = "KM"; isDec = false; col = val < 0f ? BLUE[2] : GREEN[2]; break;
-                case HudSlots.PWR_WHL_NM:
-                    val = HudSlots.wheelNm(d); ico = "🛞"; unit = "Nm"; isDec = false; col = val < 0f ? BLUE[2] : TXT; break;
-                case HudSlots.PWR_WHL_KW:
-                    val = HudSlots.wheelKw(d); ico = "🛞"; unit = "kW"; col = val < 0f ? BLUE[2] : TXT; break;
-                case HudSlots.PWR_WHL_HP:
-                    val = HudSlots.hp(HudSlots.wheelKw(d)); ico = "🛞"; unit = "KM"; isDec = false; col = val < 0f ? BLUE[2] : TXT; break;
-                default: // PWR_BAT_KW: + = charging, - = discharging
-                    val = -d.hvPowerKw; ico = "🔋"; unit = "kW";
-                    col = val > 0.05f ? BLUE[2] : (val < -0.05f ? GREEN[2] : TXT);
-                    break;
-            }
+        switch (src) {
+            case HudSlots.PWR_VEH_KW:
+                ico = "🚗"; unit = "kW";
+                if (live) { val = HudSlots.wheelKw(d); col = val < -0.2f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_VEH_NM:
+                ico = "🚗"; unit = "Nm"; isDec = false;
+                if (live) { val = HudSlots.wheelNm(d); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_VEH_HP:
+                ico = "🚗"; unit = "KM"; isDec = false;
+                if (live) { val = HudSlots.hp(HudSlots.wheelKw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_ICE_NM:
+                useEngSvg = true; unit = "Nm"; isDec = false; col = AMBER[2];
+                if (live) val = HudSlots.iceNm(d); break;
+            case HudSlots.PWR_ICE_KW:
+                useEngSvg = true; unit = "kW"; col = AMBER[2];
+                if (live) val = d.icePowerKw; break;
+            case HudSlots.PWR_ICE_HP:
+                useEngSvg = true; unit = "KM"; isDec = false; col = AMBER[2];
+                if (live) val = HudSlots.hp(d.icePowerKw); break;
+            case HudSlots.PWR_MG1_NM:
+                ico = "⚡1"; unit = "Nm"; isDec = false; col = BLUE[2];
+                if (live) val = d.mg1TrqNm; break;
+            case HudSlots.PWR_MG1_KW:
+                ico = "⚡1"; unit = "kW"; col = BLUE[2];
+                if (live) val = HudSlots.mg1Kw(d); break;
+            case HudSlots.PWR_MG1_HP:
+                ico = "⚡1"; unit = "KM"; isDec = false; col = BLUE[2];
+                if (live) val = HudSlots.hp(HudSlots.mg1Kw(d)); break;
+            case HudSlots.PWR_MG2_NM:
+                ico = "⚡2"; unit = "Nm"; isDec = false;
+                if (live) { val = d.mg2TrqNm; col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_MG2_KW:
+                ico = "⚡2"; unit = "kW";
+                if (live) { val = HudSlots.mg2Kw(d); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_MG2_HP:
+                ico = "⚡2"; unit = "KM"; isDec = false;
+                if (live) { val = HudSlots.hp(HudSlots.mg2Kw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_WHL_NM:
+                ico = "🛞"; unit = "Nm"; isDec = false; col = TXT;
+                if (live) { val = HudSlots.wheelNm(d); col = val < 0f ? BLUE[2] : TXT; } break;
+            case HudSlots.PWR_WHL_KW:
+                ico = "🛞"; unit = "kW"; col = TXT;
+                if (live) { val = HudSlots.wheelKw(d); col = val < 0f ? BLUE[2] : TXT; } break;
+            case HudSlots.PWR_WHL_HP:
+                ico = "🛞"; unit = "KM"; isDec = false; col = TXT;
+                if (live) { val = HudSlots.hp(HudSlots.wheelKw(d)); col = val < 0f ? BLUE[2] : TXT; } break;
+            default: // PWR_BAT_KW: + = charging, - = discharging
+                ico = "🔋"; unit = "kW";
+                if (live) { val = -d.hvPowerKw; col = val > 0.05f ? BLUE[2] : (val < -0.05f ? GREEN[2] : TXT); }
+                break;
         }
         String sign = !live ? "" : (val > 0.05f ? "+" : (val < -0.05f ? "−" : ""));
         String numStr = !live ? "--" : (isDec ? fmtKw(Math.abs(val)) : String.valueOf(Math.round(Math.abs(val))));
 
         // Prefix mini-column on the left: icon (top), sign +/- (mid), unit (bottom)
         float metaCx = x1 + 10f;
+        int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 2f, y1 + 1f, 15f, 11f, col);
+            drawEngineIcon(c, x1 + 2f, y1 + 1f, 15f, 11f, icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 10f, 10f, col, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 10f, 10f, icoCol, Paint.Align.CENTER, tfBold);
         }
         if (!sign.isEmpty()) {
             text(c, sign, metaCx, y1 + 21f, 12f, col, Paint.Align.CENTER, tfBlack);
@@ -634,40 +648,39 @@ final class HudV3 {
         String valStr = "--";
         int col = TXT;
         boolean iceOn = d.iceRpm >= 100;
-        if (live) {
-            switch (src) {
-                case HudSlots.FUEL_AVG:
-                    ico = "📊";
-                    valStr = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
-                    col = GREEN[2];
-                    break;
-                case HudSlots.FUEL_LKWH:
-                    ico = "⚡";
-                    valStr = d.avgFuelLkwh > 0.05f ? String.format("%.2f", d.avgFuelLkwh) : "--";
-                    col = AMBER[2];
-                    break;
-                case HudSlots.FUEL_ETA:
-                    ico = "📈";
+        switch (src) {
+            case HudSlots.FUEL_AVG:
+                ico = "📊"; col = GREEN[2];
+                if (live) valStr = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
+                break;
+            case HudSlots.FUEL_LKWH:
+                ico = "⚡"; col = AMBER[2];
+                if (live) valStr = d.avgFuelLkwh > 0.05f ? String.format("%.2f", d.avgFuelLkwh) : "--";
+                break;
+            case HudSlots.FUEL_ETA:
+                ico = "📈"; col = GREEN[2];
+                if (live) {
                     float eta = HudSlots.avgEtaPct(d);
                     valStr = eta > 1f ? (Math.round(eta) + "%") : "--";
                     col = eta >= 34f ? GREEN[2] : AMBER[2];
-                    break;
-                case HudSlots.FUEL_EV_TIME:
-                    ico = "🔋";
-                    valStr = HudSlots.evTimePct(d) + "%";
-                    col = BLUE[2];
-                    break;
-                default: // FUEL_INST
-                    ico = "⛽";
+                }
+                break;
+            case HudSlots.FUEL_EV_TIME:
+                ico = "🔋"; col = BLUE[2];
+                if (live) valStr = HudSlots.evTimePct(d) + "%";
+                break;
+            default: // FUEL_INST
+                ico = "⛽";
+                if (live) {
                     boolean perKm = d.speedKmh >= 3 || !iceOn;
                     float f = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
                     valStr = String.format("%.1f", f);
                     col = iceOn ? TXT : GREEN[2];
-                    break;
-            }
+                }
+                break;
         }
         float cy = (y1 + y2) * 0.5f;
-        text(c, ico, x1 + 1f, cy + 5f, 14f, col, Paint.Align.LEFT, tfBold);
+        text(c, ico, x1 + 1f, cy + 5f, 14f, live ? col : LBL, Paint.Align.LEFT, tfBold);
         float numSz = fit(valStr, (x2 - x1) - 19f, 32f, tfBlack);
         text(c, valStr, x2, cy + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
@@ -677,30 +690,28 @@ final class HudV3 {
         int t = -99;
         String ico = null;
         int col = TXT;
-        if (live) {
-            switch (src) {
-                case HudSlots.TEMP_BAT:
-                    t = d.hvTempMaxC; ico = "🔋";
-                    col = t >= 42 ? 0xFFFF6B6B : (t >= 36 ? AMBER[2] : (t < 10 ? BLUE[2] : GREEN[2])); break;
-                case HudSlots.TEMP_INTAKE:
-                    t = d.hvIntakeTempC; ico = "🌬";
-                    col = t >= 35 ? AMBER[2] : (t < 10 ? BLUE[2] : TXT); break;
-                case HudSlots.TEMP_INV:
-                    t = d.invTempC; ico = "⚡";
-                    col = t >= 70 ? 0xFFFF6B6B : (t >= 55 ? AMBER[2] : TXT); break;
-                case HudSlots.TEMP_MG1:
-                    t = d.mg1TempC; ico = "⚡1";
-                    col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); break;
-                case HudSlots.TEMP_MG2:
-                    t = d.mg2TempC; ico = "⚡2";
-                    col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); break;
-                case HudSlots.TEMP_AMB:
-                    t = d.ambTempC; ico = "🌤";
-                    col = t < 4 ? BLUE[2] : TXT; break;
-                default: // TEMP_ICE -> vector engine silhouette
-                    t = d.iceTempC; ico = null;
-                    col = t >= 95 ? 0xFFFF6B6B : (t < 40 ? BLUE[2] : TXT); break;
-            }
+        switch (src) {
+            case HudSlots.TEMP_BAT:
+                ico = "🔋";
+                if (live) { t = d.hvTempMaxC; col = t >= 42 ? 0xFFFF6B6B : (t >= 36 ? AMBER[2] : (t < 10 ? BLUE[2] : GREEN[2])); } break;
+            case HudSlots.TEMP_INTAKE:
+                ico = "🌬";
+                if (live) { t = d.hvIntakeTempC; col = t >= 35 ? AMBER[2] : (t < 10 ? BLUE[2] : TXT); } break;
+            case HudSlots.TEMP_INV:
+                ico = "⚡";
+                if (live) { t = d.invTempC; col = t >= 70 ? 0xFFFF6B6B : (t >= 55 ? AMBER[2] : TXT); } break;
+            case HudSlots.TEMP_MG1:
+                ico = "⚡1";
+                if (live) { t = d.mg1TempC; col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); } break;
+            case HudSlots.TEMP_MG2:
+                ico = "⚡2";
+                if (live) { t = d.mg2TempC; col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); } break;
+            case HudSlots.TEMP_AMB:
+                ico = "🌤";
+                if (live) { t = d.ambTempC; col = t < 4 ? BLUE[2] : TXT; } break;
+            default: // TEMP_ICE -> vector engine silhouette
+                ico = null;
+                if (live) { t = d.iceTempC; col = t >= 95 ? 0xFFFF6B6B : (t < 40 ? BLUE[2] : TXT); } break;
         }
         float cy = (y1 + y2) * 0.5f;
         if (ico == null) {

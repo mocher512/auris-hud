@@ -535,6 +535,154 @@ public final class HudPopups {
         showCardDialog(act, root, updater);
     }
 
+    // =========================================================================
+    // 4. CLEAN CARD-BASED DTC READER POPUP
+    // =========================================================================
+    public static void showDtc(final Activity act, final Runnable onScan, final Runnable onClear) {
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(act, 12);
+        root.setPadding(p, p, p, p);
+
+        final TextView head = new TextView(act);
+        head.setText("🔍 Diagnostyka błędów (DTC)");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(15f);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 6));
+        root.addView(head);
+
+        final TextView statusBanner = new TextView(act);
+        statusBanner.setTextSize(12.5f);
+        statusBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        statusBanner.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sblp.bottomMargin = dp(act, 8);
+        statusBanner.setLayoutParams(sblp);
+        root.addView(statusBanner);
+
+        final LinearLayout listBox = new LinearLayout(act);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listBox);
+
+        // Action row: Scan + Clear + Close
+        LinearLayout btns = new LinearLayout(act);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(act, 8);
+        btns.setLayoutParams(blp);
+
+        TextView btnScan = new TextView(act);
+        btnScan.setText("🔍 Skanuj");
+        btnScan.setTextColor(0xFF8CCBFF);
+        btnScan.setTextSize(13f);
+        btnScan.setTypeface(Typeface.DEFAULT_BOLD);
+        btnScan.setGravity(Gravity.CENTER);
+        btnScan.setPadding(dp(act, 8), dp(act, 10), dp(act, 8), dp(act, 10));
+        btnScan.setBackground(box(0xFF0E2438, 0xFF38BDF8, dp(act, 9), dp(act, 1)));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = dp(act, 6);
+        btnScan.setLayoutParams(lp1);
+        btnScan.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (onScan != null) onScan.run(); }
+        });
+        btns.addView(btnScan);
+
+        TextView btnClr = new TextView(act);
+        btnClr.setText("🗑 Kasuj");
+        btnClr.setTextColor(0xFFFF8A8A);
+        btnClr.setTextSize(13f);
+        btnClr.setTypeface(Typeface.DEFAULT_BOLD);
+        btnClr.setGravity(Gravity.CENTER);
+        btnClr.setPadding(dp(act, 8), dp(act, 10), dp(act, 8), dp(act, 10));
+        btnClr.setBackground(box(0xFF331114, 0xFFFF5252, dp(act, 9), dp(act, 1)));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp2.rightMargin = dp(act, 6);
+        btnClr.setLayoutParams(lp2);
+        btnClr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (onClear != null) onClear.run(); }
+        });
+        btns.addView(btnClr);
+
+        TextView btnClose = new TextView(act);
+        btnClose.setText("Zamknij");
+        btnClose.setTextColor(Color.WHITE);
+        btnClose.setTextSize(13f);
+        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
+        btnClose.setGravity(Gravity.CENTER);
+        btnClose.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
+        btnClose.setBackground(box(0xFF1E293B, 0xFF3B4D63, dp(act, 9), dp(act, 1)));
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissActive(); }
+        });
+        btns.addView(btnClose);
+        root.addView(btns);
+
+        final int[] lastHash = { Integer.MIN_VALUE };
+        Runnable updater = new Runnable() {
+            @Override public void run() {
+                ObdData d = ObdService.DATA;
+                java.util.List<String> codes = d.getDtcCopy();
+                int h = (d.dtcBusy ? 1 : 0) + 31 * codes.hashCode() + 97 * (d.dtcStatus != null ? d.dtcStatus.hashCode() : 0);
+                if (h == lastHash[0]) return;
+                lastHash[0] = h;
+
+                if (d.dtcBusy) {
+                    statusBanner.setText("⏳ " + (d.dtcStatus != null ? d.dtcStatus : "Skanowanie ECU..."));
+                    statusBanner.setTextColor(0xFFFFD966);
+                    statusBanner.setBackground(box(0xFF2B210B, 0xFFFFC400, dp(act, 9), dp(act, 1)));
+                } else if (!codes.isEmpty()) {
+                    statusBanner.setText("⚠ Wykryto błędów: " + codes.size() + " (" + d.dtcStatus + ")");
+                    statusBanner.setTextColor(0xFFFF8A8A);
+                    statusBanner.setBackground(box(0xFF361013, 0xFFFF5252, dp(act, 9), dp(act, 1)));
+                } else {
+                    statusBanner.setText("✅ " + (d.dtcStatus != null && !d.dtcStatus.isEmpty() ? d.dtcStatus : "Brak błędów — kliknij Skanuj"));
+                    statusBanner.setTextColor(0xFF7CFFB2);
+                    statusBanner.setBackground(box(0xFF0E2B1B, 0xFF00E676, dp(act, 9), dp(act, 1)));
+                }
+
+                listBox.removeAllViews();
+                for (String raw : codes) {
+                    LinearLayout card = new LinearLayout(act);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
+                    card.setBackground(box(0xFF261013, 0xFFB83232, dp(act, 9), dp(act, 1)));
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    clp.bottomMargin = dp(act, 6);
+                    card.setLayoutParams(clp);
+
+                    String line = raw == null ? "" : raw.trim();
+                    int sep = line.indexOf(" - ");
+                    if (sep < 0) sep = line.indexOf(" — ");
+                    if (sep < 0) sep = line.indexOf(' ');
+                    String code = sep > 0 ? line.substring(0, sep).trim() : line;
+                    String desc = sep > 0 ? line.substring(sep).replaceFirst("^[\\s\\-—:]+", "").trim() : "";
+
+                    TextView tvCode = new TextView(act);
+                    tvCode.setText(code);
+                    tvCode.setTextColor(0xFFFF6B6B);
+                    tvCode.setTextSize(17f);
+                    tvCode.setTypeface(Typeface.DEFAULT_BOLD);
+                    card.addView(tvCode);
+
+                    if (!desc.isEmpty()) {
+                        TextView tvDesc = new TextView(act);
+                        tvDesc.setText(desc);
+                        tvDesc.setTextColor(0xFFE2ECF4);
+                        tvDesc.setTextSize(12.5f);
+                        tvDesc.setPadding(0, dp(act, 2), 0, 0);
+                        card.addView(tvDesc);
+                    }
+                    listBox.addView(card);
+                }
+            }
+        };
+        showCardDialog(act, root, updater);
+    }
+
     private static TextView addCloseBtn(Activity act, LinearLayout root, String leftText, final Runnable leftAction) {
         LinearLayout foot = new LinearLayout(act);
         foot.setOrientation(LinearLayout.HORIZONTAL);
