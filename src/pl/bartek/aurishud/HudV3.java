@@ -294,10 +294,11 @@ final class HudV3 {
      * Right: battery icon (SOC%, temp, fan) + 3 clickable telemetry slots (power, fuel, temp).
      */
     void drawCompactLandscape(Canvas c, int w, int h, ObdData d, boolean transparentOuter) {
-        final float landH = 175f;
+        final float baseH = 175f;
         float aspect = (float) w / (float) h;
-        final float landW = Math.max(380f, Math.min(460f, landH * aspect));
-        float s = Math.min(w / landW, h / landH);
+        final float landW = Math.max(380f, Math.min(460f, baseH * aspect));
+        float s = Math.min(w / landW, h / baseH);
+        final float landH = transparentOuter ? baseH : Math.max(baseH, Math.min(280f, h / s));
         scale = s;
         float drawW = landW * s;
         float drawH = landH * s;
@@ -307,14 +308,17 @@ final class HudV3 {
         boolean flash = ((now / 500L) % 2L) == 0L;
 
         if (!transparentOuter) {
-            c.drawColor(0xFF0A0E14);
+            c.drawColor(HudSlots.oledProtect ? 0xFF000000 : 0xFF0A0E14);
         }
+        float shiftX = HudSlots.oledProtect ? (float) (Math.sin(now / 19000.0) * 2.2) : 0f;
+        float shiftY = HudSlots.oledProtect ? (float) (Math.cos(now / 23000.0) * 2.2) : 0f;
         c.save();
-        c.translate(ox, oy);
+        c.translate(ox + shiftX * s, oy + shiftY * s);
         c.scale(s, s);
 
         if (transparentOuter) {
-            roundBox(c, 0.5f, 0.5f, landW - 0.5f, landH - 0.5f, 14f, 0xEE0A0E14, 0xFF2B3A4D, 1.5f);
+            int outerBg = HudSlots.oledProtect ? 0xF4000000 : 0xEE0A0E14;
+            roundBox(c, 0.5f, 0.5f, landW - 0.5f, landH - 0.5f, 14f, outerBg, 0xFF2B3A4D, 1.5f);
         }
 
         float pad = 5f, gap = 5f;
@@ -538,40 +542,69 @@ final class HudV3 {
         drawTempSlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn2, d, live);
         setHitC(hitTemps, sx1, ryIn1 + 2f * slotH, sx2, ryIn2 + 4f);
 
+        if (HudSlots.oledProtect) {
+            drawOledDots(c, landW, landH, now);
+        }
         c.restore();
     }
 
-    /** Compact v4 cockpit (logical 195 x 330): top band + 3 buttons (OPCJE | DTC | LOG). */
+    /** Compact v4 cockpit (logical 195 x 330+, stretches coach bar to fill full screen height in normal mode). */
     void drawCompact(Canvas c, int w, int h, ObdData d, boolean transparentOuter) {
         float s = Math.min(w / COMPACT_W, h / COMPACT_H);
+        float effH = transparentOuter ? COMPACT_H : Math.max(COMPACT_H, Math.min(540f, h / s));
         scale = s;
         float drawW = COMPACT_W * s;
-        float drawH = COMPACT_H * s;
+        float drawH = effH * s;
         ox = (w - drawW) * 0.5f;
         oy = (h - drawH) * 0.5f;
         long now = System.currentTimeMillis();
         boolean flash = ((now / 500L) % 2L) == 0L;
 
         if (!transparentOuter) {
-            c.drawColor(0xFF0A0E14);
+            c.drawColor(HudSlots.oledProtect ? 0xFF000000 : 0xFF0A0E14);
         }
+        float shiftX = HudSlots.oledProtect ? (float) (Math.sin(now / 19000.0) * 2.2) : 0f;
+        float shiftY = HudSlots.oledProtect ? (float) (Math.cos(now / 23000.0) * 2.2) : 0f;
         c.save();
-        c.translate(ox, oy);
+        c.translate(ox + shiftX * s, oy + shiftY * s);
         c.scale(s, s);
 
         // Rounded outer frame for floating overlay crispness
         if (transparentOuter) {
-            roundBox(c, 0.5f, 0.5f, COMPACT_W - 0.5f, COMPACT_H - 0.5f, 14f, 0xEE0A0E14, 0xFF2B3A4D, 1.5f);
+            int outerBg = HudSlots.oledProtect ? 0xF4000000 : 0xEE0A0E14;
+            roundBox(c, 0.5f, 0.5f, COMPACT_W - 0.5f, effH - 0.5f, 14f, outerBg, 0xFF2B3A4D, 1.5f);
         }
 
-        float pad = 5f, gap = 5f;
-        float bandTop = pad, bandBot = pad + 272f;
-        float botTop = bandBot + gap, botBot = COMPACT_H - pad;
+        float pad = 5f, gap = 5f, btnH = 43f;
+        float bandTop = pad, bandBot = effH - pad - gap - btnH;
+        float botTop = bandBot + gap, botBot = effH - pad;
 
         Band b = computeBand(d);
         drawBandCompact(c, pad, bandTop, COMPACT_W - pad, bandBot, d, b, flash);
         drawButtons3(c, pad, botTop, COMPACT_W - pad, botBot, d);
+        if (HudSlots.oledProtect) {
+            drawOledDots(c, COMPACT_W, effH, now);
+        }
         c.restore();
+    }
+
+    /**
+     * OLED burn-in protection: subtle drifting black micro-dots across bright elements
+     * so physical subpixels continuously take micro-breaks without hurting legibility.
+     */
+    private void drawOledDots(Canvas c, float w, float h, long now) {
+        final float step = 9.5f;
+        final float r = 1.35f;
+        float dx = (float) ((now / 280.0) % step);
+        float dy = (float) ((now / 460.0) % step);
+        pFill.setColor(0xD4000000);
+        int row = 0;
+        for (float y = dy - step; y < h + step; y += step, row++) {
+            float xOff = (row & 1) == 0 ? 0f : (step * 0.5f);
+            for (float x = dx + xOff - step; x < w + step; x += step) {
+                c.drawCircle(x, y, r, pFill);
+            }
+        }
     }
 
     private void setHitC(RectF dst, float x1, float y1, float x2, float y2) {
@@ -672,8 +705,9 @@ final class HudV3 {
         }
         setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
-        // ===== ROW 3: Thick Coach Bar (with "27% w klocki" or "36° -> 40°" drawn INSIDE bar!) =====
-        float barTop = r2Bot + 4f, barBot = barTop + 32f;
+        // ===== ROW 3: Thick Coach Bar (stretches taller on tall fullscreen displays!) =====
+        float extraH = Math.max(0f, (y2 - y1) - 272f);
+        float barTop = r2Bot + 4f, barBot = barTop + 32f + extraH;
         boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
         if (warmBar) {
             int targetC = d.iceTempC < 40 ? 40 : 70;

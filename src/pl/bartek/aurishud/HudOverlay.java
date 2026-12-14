@@ -57,8 +57,10 @@ public final class HudOverlay extends View {
             if (getVisibility() == View.VISIBLE) {
                 long now = System.currentTimeMillis();
                 int sig = MainActivity.hudSignature(ObdService.DATA) ^ (HudSlots.rpmSource * 7)
-                    ^ (HudSlots.pwrSource * 31) ^ (HudSlots.fuelSource * 131) ^ (HudSlots.tempSource * 521);
-                if (sig != lastSig || (now - lastDrawMs) >= 500L) {
+                    ^ (HudSlots.pwrSource * 31) ^ (HudSlots.fuelSource * 131) ^ (HudSlots.tempSource * 521)
+                    ^ (HudSlots.oledProtect ? 1021 : 0);
+                long minInterval = HudSlots.oledProtect ? 320L : 500L;
+                if (sig != lastSig || (now - lastDrawMs) >= minInterval) {
                     lastSig = sig;
                     lastDrawMs = now;
                     invalidate();
@@ -378,7 +380,10 @@ public final class HudOverlay extends View {
     }
 
     private void handleTap(float x, float y) {
-        Context app = getContext().getApplicationContext();
+        final Context app = getContext().getApplicationContext();
+        final Runnable redraw = new Runnable() {
+            @Override public void run() { postInvalidate(); }
+        };
         if (v3.hitLog.contains(x, y)) {
             Intent i = new Intent(app, ObdService.class);
             i.setAction(ObdService.ACTION_TOGGLE_LOG);
@@ -396,20 +401,58 @@ public final class HudOverlay extends View {
             postInvalidate();
             return;
         }
-        String popup = null;
-        if (v3.hitTemps.contains(x, y)) popup = "temps";
-        else if (v3.hitFuel.contains(x, y)) popup = "fuel";
-        else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) popup = "ecvt";
-        else if (v3.hitOpt.contains(x, y)) popup = "options";
-        else if (v3.hitDtc.contains(x, y)) popup = "dtc";
-        else if (v3.hitTop.contains(x, y)) popup = "bt";
-        if (popup != null) {
-            // Hide the floating window immediately so it NEVER covers the opened popup/options!
+        // Open ALL popups & options directly as TYPE_APPLICATION_OVERLAY windows over Android Auto / Maps
+        // without EVER launching MainActivity!
+        if (v3.hitTemps.contains(x, y)) {
             setTemporarilyHidden(true);
-            Intent mi = new Intent(app, MainActivity.class);
-            mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            mi.putExtra(MainActivity.EXTRA_POPUP, popup);
-            try { app.startActivity(mi); } catch (Exception ignored) {}
+            HudPopups.showTemps(app, redraw);
+        } else if (v3.hitFuel.contains(x, y)) {
+            setTemporarilyHidden(true);
+            HudPopups.showFuel(app, new Runnable() {
+                @Override public void run() {
+                    ObdService.DATA.resetTrip();
+                    android.widget.Toast.makeText(app, "Statystyki trasy wyzerowane", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }, redraw);
+        } else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) {
+            setTemporarilyHidden(true);
+            HudPopups.showEcvt(app, redraw);
+        } else if (v3.hitOpt.contains(x, y)) {
+            setTemporarilyHidden(true);
+            HudOptions.show(app, redraw);
+        } else if (v3.hitDtc.contains(x, y)) {
+            setTemporarilyHidden(true);
+            if (ObdService.DATA.connected && !ObdService.DATA.dtcBusy) {
+                try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC)); } catch (Exception ignored) {}
+            }
+            HudPopups.showDtc(app, new Runnable() {
+                @Override public void run() {
+                    if (!ObdService.DATA.connected) {
+                        android.widget.Toast.makeText(app, "Brak połączenia z ELM327", android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC)); } catch (Exception ignored) {}
+                }
+            }, new Runnable() {
+                @Override public void run() {
+                    Context dCtx = HudPopups.dialogContext(app);
+                    android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Wyczyścić błędy OBD-II?")
+                        .setMessage("Wyśle polecenie OBD Mode 04 do sterowników silnika (7E0) i układu hybrydowego (7E2).")
+                        .setPositiveButton("Tak, wyczyść", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_CLEAR_DTC)); } catch (Exception ignored) {}
+                            }
+                        })
+                        .setNegativeButton("Anuluj", null)
+                        .create();
+                    HudPopups.applyOverlayTypeIfNeeded(app, dlg);
+                    dlg.show();
+                }
+            });
+        } else if (v3.hitTop.contains(x, y)) {
+            setTemporarilyHidden(true);
+            HudOptions.showBtPicker(app);
         }
     }
 }

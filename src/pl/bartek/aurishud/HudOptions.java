@@ -1,0 +1,1154 @@
+package pl.bartek.aurishud;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Thematic 4-tab Options dialog (HUD | OBD | RADIO | AUTO) + BT Picker + HV Battery Test.
+ * Works both inside MainActivity AND directly as a TYPE_APPLICATION_OVERLAY window over
+ * Android Auto / ZLINK / Maps without ever bringing MainActivity to the foreground.
+ */
+public final class HudOptions {
+    private static AlertDialog activeOptionsDlg;
+    private static AlertDialog activeSubDlg;
+    private static final Handler handler = new Handler(Looper.getMainLooper());
+    private static Runnable activeSync;
+    private static boolean showUnsupportedBody = false;
+
+    private static final Runnable syncTicker = new Runnable() {
+        @Override public void run() {
+            if (activeOptionsDlg != null && activeOptionsDlg.isShowing() && activeSync != null) {
+                try { activeSync.run(); } catch (Exception ignored) {}
+                handler.postDelayed(this, 250);
+            }
+        }
+    };
+
+    private HudOptions() {}
+
+    public static void dismissAll() {
+        handler.removeCallbacks(syncTicker);
+        activeSync = null;
+        if (activeSubDlg != null) {
+            try { activeSubDlg.dismiss(); } catch (Exception ignored) {}
+            activeSubDlg = null;
+        }
+        if (activeOptionsDlg != null) {
+            try { activeOptionsDlg.dismiss(); } catch (Exception ignored) {}
+            activeOptionsDlg = null;
+        }
+    }
+
+    private static void startSvc(Context ctx, Intent i) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) ctx.getApplicationContext().startForegroundService(i);
+            else ctx.getApplicationContext().startService(i);
+        } catch (Exception ignored) {}
+    }
+
+    private static void sendComfortSilent(Context ctx, String code) {
+        Intent i = new Intent(ctx.getApplicationContext(), ObdService.class);
+        i.setAction(ObdService.ACTION_CUSTOM_CMD);
+        i.putExtra(ObdService.EXTRA_CUSTOM, code);
+        startSvc(ctx, i);
+    }
+
+    private static void restoreFloatingIfOverlay(Context ctx) {
+        if (!(ctx instanceof Activity) && HudSlots.floatingEnabled && HudOverlay.isActive()) {
+            HudOverlay.setTemporarilyHidden(false);
+        }
+    }
+
+    // ------------------------------------------------------------------ BT Picker (overlay-safe)
+    public static void showBtPicker(final Context ctx) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        final List<String> labels = new ArrayList<String>();
+        final List<String> macs = new ArrayList<String>();
+        final List<String> names = new ArrayList<String>();
+
+        labels.add("↻ Ponów połączenie teraz");
+        macs.add("");
+        names.add("");
+
+        if (bt != null) {
+            try {
+                Set<BluetoothDevice> bonded = bt.getBondedDevices();
+                if (bonded != null) {
+                    for (BluetoothDevice d : bonded) {
+                        String n = d.getName();
+                        if (n == null || n.isEmpty()) n = d.getAddress();
+                        labels.add(n + " (" + d.getAddress() + ")");
+                        macs.add(d.getAddress());
+                        names.add(n);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Adapter OBD-II (Bluetooth)")
+            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    Intent i = new Intent(ctx.getApplicationContext(), ObdService.class);
+                    i.setAction(ObdService.ACTION_RECONNECT);
+                    if (!macs.get(which).isEmpty()) {
+                        i.putExtra(ObdService.EXTRA_MAC, macs.get(which));
+                        i.putExtra(ObdService.EXTRA_NAME, names.get(which));
+                    }
+                    startSvc(ctx, i);
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                restoreFloatingIfOverlay(ctx);
+            }
+        });
+        dlg.show();
+    }
+
+    // ------------------------------------------------------------------ 4-Tab Options Dialog
+    public static void show(final Context ctx, final Runnable onRedraw) {
+        dismissAll();
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        final float dp = dCtx.getResources().getDisplayMetrics().density;
+        final boolean isOverlay = !(ctx instanceof Activity);
+
+        LinearLayout outer = new LinearLayout(dCtx);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(Color.parseColor("#0D1520"));
+
+        // ===== Header + 4 Thematic Tabs (HUD | OBD | RADIO | AUTO) =====
+        LinearLayout tabBar = new LinearLayout(dCtx);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(8 * dp));
+        tabBar.setBackgroundColor(Color.parseColor("#0A1018"));
+        outer.addView(tabBar);
+
+        ScrollView scroll = new ScrollView(dCtx);
+        scroll.setBackgroundColor(Color.parseColor("#0D1520"));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        scroll.setLayoutParams(slp);
+        outer.addView(scroll);
+
+        int pad = Math.round(12 * dp);
+        final LinearLayout tabHud = makeTabContainer(dCtx, pad);
+        final LinearLayout tabObd = makeTabContainer(dCtx, pad);
+        final LinearLayout tabRadio = makeTabContainer(dCtx, pad);
+        final LinearLayout tabAuto = makeTabContainer(dCtx, pad);
+
+        LinearLayout tabHost = new LinearLayout(dCtx);
+        tabHost.setOrientation(LinearLayout.VERTICAL);
+        tabHost.addView(tabHud);
+        tabHost.addView(tabObd);
+        tabHost.addView(tabRadio);
+        tabHost.addView(tabAuto);
+        scroll.addView(tabHost);
+
+        final LinearLayout[] pages = {tabHud, tabObd, tabRadio, tabAuto};
+        final String[] tabNames = {"HUD", "OBD", "RADIO", "AUTO"};
+        final TextView[] tabBtns = new TextView[4];
+        final int[] curTab = {0};
+
+        final Runnable updateTabs = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 4; i++) {
+                    boolean sel = (i == curTab[0]);
+                    pages[i].setVisibility(sel ? View.VISIBLE : View.GONE);
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setCornerRadius(8 * dp);
+                    gd.setColor(Color.parseColor(sel ? "#0E3B25" : "#152030"));
+                    gd.setStroke(Math.max(1, Math.round(1.3f * dp)),
+                        Color.parseColor(sel ? "#00E676" : "#263547"));
+                    tabBtns[i].setBackground(gd);
+                    tabBtns[i].setTextColor(sel ? Color.parseColor("#7CFFB2") : Color.parseColor("#94A3B8"));
+                }
+            }
+        };
+
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView tb = new TextView(dCtx);
+            tb.setText(tabNames[i]);
+            tb.setTextSize(13f);
+            tb.setTypeface(Typeface.DEFAULT_BOLD);
+            tb.setGravity(Gravity.CENTER);
+            tb.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) tlp.leftMargin = Math.round(6 * dp);
+            tb.setLayoutParams(tlp);
+            tb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    curTab[0] = idx;
+                    updateTabs.run();
+                }
+            });
+            tabBtns[i] = tb;
+            tabBar.addView(tb);
+        }
+
+        // ==================================================================
+        // TAB 1: HUD (Unified Green Floating Palette + OLED + CSV + Exit)
+        // ==================================================================
+        final boolean floatOn = HudOverlay.isActive() || HudSlots.floatingEnabled;
+        final LinearLayout hudPalette = makeDarkCard(
+            dCtx, floatOn ? "#0E2E1D" : "#162232", floatOn ? "#00E676" : "#64748B", dp);
+        hudPalette.setPadding(Math.round(14 * dp), Math.round(12 * dp), Math.round(14 * dp), Math.round(12 * dp));
+
+        // Top row inside palette: Toggle floating HUD ON/OFF
+        LinearLayout floatHdr = new LinearLayout(dCtx);
+        floatHdr.setOrientation(LinearLayout.VERTICAL);
+        floatHdr.setClickable(true);
+        final TextView tvFloatTitle = new TextView(dCtx);
+        tvFloatTitle.setText(floatOn ? "🪟  Pływające okno HUD: WŁĄCZONE" : "🪟  Pływające okno HUD: WYŁĄCZONE");
+        tvFloatTitle.setTextSize(15f);
+        tvFloatTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvFloatTitle.setTextColor(Color.WHITE);
+        floatHdr.addView(tvFloatTitle);
+
+        TextView tvFloatSub = new TextView(dCtx);
+        tvFloatSub.setText("Kliknij tutaj, aby włączyć/wyłączyć okno nad Android Auto / mapami");
+        tvFloatSub.setTextSize(11.5f);
+        tvFloatSub.setTextColor(Color.parseColor(floatOn ? "#A7F3D0" : "#CBD5E1"));
+        tvFloatSub.setPadding(0, Math.round(2 * dp), 0, Math.round(6 * dp));
+        floatHdr.addView(tvFloatSub);
+        floatHdr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (HudOverlay.isActive() || HudSlots.floatingEnabled) {
+                    HudSlots.floatingEnabled = false;
+                    HudSlots.save(dCtx);
+                    HudOverlay.hide();
+                    dismissAll();
+                    Toast.makeText(dCtx, "Pływające okno wyłączone", Toast.LENGTH_SHORT).show();
+                    if (isOverlay) {
+                        Intent mi = new Intent(ctx.getApplicationContext(), MainActivity.class);
+                        mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        try { ctx.getApplicationContext().startActivity(mi); } catch (Exception ignored) {}
+                    }
+                } else {
+                    if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(dCtx)) {
+                        Toast.makeText(dCtx, "Zezwól na wyświetlanie nad innymi aplikacjami", Toast.LENGTH_LONG).show();
+                        Intent pi = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + dCtx.getPackageName()));
+                        pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { dCtx.startActivity(pi); } catch (Exception ignored) {}
+                        return;
+                    }
+                    HudSlots.floatingEnabled = true;
+                    HudSlots.save(dCtx);
+                    dismissAll();
+                    if (HudOverlay.show(dCtx)) {
+                        Toast.makeText(dCtx, "Pływające okno aktywne", Toast.LENGTH_SHORT).show();
+                        if (ctx instanceof Activity) ((Activity) ctx).moveTaskToBack(true);
+                    }
+                }
+            }
+        });
+        hudPalette.addView(floatHdr);
+        hudPalette.addView(makeDivider(dCtx, dp));
+
+        // Orientation row ABOVE size stepper (inside the same green palette!)
+        LinearLayout orientRow = new LinearLayout(dCtx);
+        orientRow.setOrientation(LinearLayout.HORIZONTAL);
+        orientRow.setGravity(Gravity.CENTER_VERTICAL);
+        orientRow.setPadding(0, Math.round(4 * dp), 0, Math.round(6 * dp));
+
+        TextView tvOrient = new TextView(dCtx);
+        tvOrient.setText("Układ okna:");
+        tvOrient.setTextColor(Color.parseColor("#E2F7EC"));
+        tvOrient.setTextSize(13.5f);
+        tvOrient.setTypeface(Typeface.DEFAULT_BOLD);
+        tvOrient.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        orientRow.addView(tvOrient);
+
+        final TextView tvScale = new TextView(dCtx);
+        final TextView btnPort = new TextView(dCtx);
+        final TextView btnLand = new TextView(dCtx);
+        final Runnable syncOrientBtns = new Runnable() {
+            @Override public void run() {
+                boolean land = HudSlots.floatingLandscape;
+                btnPort.setText("↕ Pion");
+                btnPort.setTextColor(land ? Color.parseColor("#94A3B8") : Color.WHITE);
+                btnPort.setBackground(makeRoundedBg(land ? "#1A2937" : "#00A854", land ? "#334155" : "#69F0AE", 7 * dp, dp));
+                btnLand.setText("↔ Poziom");
+                btnLand.setTextColor(land ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnLand.setBackground(makeRoundedBg(land ? "#00A854" : "#1A2937", land ? "#69F0AE" : "#334155", 7 * dp, dp));
+                tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
+            }
+        };
+        btnPort.setTextSize(13f);
+        btnPort.setTypeface(Typeface.DEFAULT_BOLD);
+        btnPort.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        btnPort.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setLandscape(dCtx, false);
+                syncOrientBtns.run();
+            }
+        });
+        orientRow.addView(btnPort);
+
+        btnLand.setTextSize(13f);
+        btnLand.setTypeface(Typeface.DEFAULT_BOLD);
+        btnLand.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        llp.leftMargin = Math.round(8 * dp);
+        btnLand.setLayoutParams(llp);
+        btnLand.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setLandscape(dCtx, true);
+                syncOrientBtns.run();
+            }
+        });
+        orientRow.addView(btnLand);
+        hudPalette.addView(orientRow);
+
+        // Size stepper BELOW orientation (inside the same green palette!)
+        LinearLayout scaleRow = new LinearLayout(dCtx);
+        scaleRow.setOrientation(LinearLayout.HORIZONTAL);
+        scaleRow.setGravity(Gravity.CENTER_VERTICAL);
+        scaleRow.setPadding(0, Math.round(4 * dp), 0, Math.round(2 * dp));
+
+        tvScale.setTextColor(Color.parseColor("#E2F7EC"));
+        tvScale.setTextSize(13.5f);
+        tvScale.setTypeface(Typeface.DEFAULT_BOLD);
+        tvScale.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        scaleRow.addView(tvScale);
+
+        TextView btnMinus = new TextView(dCtx);
+        btnMinus.setText("  −  ");
+        btnMinus.setTextColor(Color.WHITE);
+        btnMinus.setTextSize(18f);
+        btnMinus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnMinus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        btnMinus.setPadding(Math.round(12 * dp), Math.round(5 * dp), Math.round(12 * dp), Math.round(5 * dp));
+        btnMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setScalePct(dCtx, HudOverlay.getScalePct(dCtx) - 10);
+                tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
+            }
+        });
+        scaleRow.addView(btnMinus);
+
+        TextView btnPlus = new TextView(dCtx);
+        btnPlus.setText("  +  ");
+        btnPlus.setTextColor(Color.WHITE);
+        btnPlus.setTextSize(18f);
+        btnPlus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnPlus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        btnPlus.setPadding(Math.round(12 * dp), Math.round(5 * dp), Math.round(12 * dp), Math.round(5 * dp));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = Math.round(8 * dp);
+        btnPlus.setLayoutParams(plp);
+        btnPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setScalePct(dCtx, HudOverlay.getScalePct(dCtx) + 10);
+                tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
+            }
+        });
+        scaleRow.addView(btnPlus);
+        syncOrientBtns.run();
+        hudPalette.addView(scaleRow);
+        tabHud.addView(hudPalette);
+
+        // OLED Protection + CSV Logger card
+        LinearLayout dispCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
+        dispCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        final TextView btnOled = makePillToggle(dCtx, "🌑  Ochrona ekranu OLED",
+            "Czarne tło + pływające czarne punkty na jasnych elementach", dp, dispCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.oledProtect = !HudSlots.oledProtect;
+                    HudSlots.save(dCtx);
+                    if (onRedraw != null) onRedraw.run();
+                    HudOverlay.forceRedraw();
+                    if (activeSync != null) activeSync.run();
+                }
+            });
+        dispCard.addView(makeDivider(dCtx, dp));
+        final TextView btnCsvLog = makePillToggle(dCtx, "📝  Zapis logu CSV",
+            "Zapamiętuje stan po restarcie aplikacji", dp, dispCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_TOGGLE_LOG));
+                    if (activeSync != null) activeSync.run();
+                }
+            });
+        tabHud.addView(dispCard);
+
+        // Close & release ELM button
+        tabHud.addView(makeActionTile(dCtx,
+            "⏻  Zamknij aplikację i zwolnij ELM",
+            "Zamyka Bluetooth i zatrzymuje usługę w tle",
+            "#3B1216", "#FF5252", "#FFCDD2", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    HudOverlay.hide();
+                    HudPill.hide();
+                    CamOverlay.hide("exit");
+                    try {
+                        Intent stop = new Intent(ctx.getApplicationContext(), ObdService.class);
+                        stop.setAction(ObdService.ACTION_STOP);
+                        ctx.getApplicationContext().startService(stop);
+                    } catch (Exception ignored) {}
+                    if (ctx instanceof Activity) ((Activity) ctx).finishAndRemoveTask();
+                }
+            }
+        ));
+
+        // ==================================================================
+        // TAB 2: OBD (Adapter Bluetooth + Reset BT + Battery Test + Probe)
+        // ==================================================================
+        String btSub = ObdService.DATA.connected
+            ? ("Połączono: " + ObdService.DATA.statusText + " · kliknij, aby zmienić")
+            : "Wybierz sparowany adapter lub ponów połączenie";
+        tabObd.addView(makeActionTile(dCtx,
+            "🔌  Adapter OBD-II (Bluetooth)",
+            btSub,
+            "#162232", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    showBtPicker(ctx);
+                }
+            }
+        ));
+
+        tabObd.addView(makeActionTile(dCtx,
+            "🔄  Reset stosu BT / ELM",
+            "Restartuje proces gocsdk_8800 radia i łączy ELM od nowa (~15 s)",
+            "#2B2112", "#FFD600", "#FFF59D", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_RESET_ELM));
+                    restoreFloatingIfOverlay(ctx);
+                }
+            }
+        ));
+
+        tabObd.addView(makeActionTile(dCtx,
+            "🔋  Test baterii HV (14 bloków)",
+            "Napięcia wszystkich bloków, rozjazd ΔV i rezystancja mΩ",
+            "#11281E", "#00E676", "#B9F6CA", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    showBatteryDialog(ctx);
+                }
+            }
+        ));
+
+        tabObd.addView(makeActionTile(dCtx,
+            "🔍  Sonda odczytu ECU 750 + klima 7C4",
+            "Bezpieczny skan tylko do odczytu → Pobrane/AurisHUD",
+            "#142334", "#40C4FF", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    showCustomCmdDialog(ctx, "BODY_PROBE", "Sonda ECU 750 + A/C 7C4 (tylko odczyt)");
+                }
+            }
+        ));
+
+        // ==================================================================
+        // TAB 3: RADIO (Split-screen width chips + Old Hybrid Assistant)
+        // ==================================================================
+        LinearLayout widthCard = makeDarkCard(dCtx, "#132030", "#29B6F6", dp);
+        widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
+        TextView wTitle = new TextView(dCtx);
+        wTitle.setText("Szerokość panelu split-screen na radiu (px):");
+        wTitle.setTextSize(12.5f);
+        wTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        wTitle.setTextColor(Color.WHITE);
+        wTitle.setPadding(0, 0, 0, Math.round(8 * dp));
+        widthCard.addView(wTitle);
+
+        int[][] widthRows = {
+            {175, 180, 185, 190, 195, 200},
+            {205, 210, 215, 220, 225, 230},
+            {235, 240, 245, 250, 270, 285},
+            {300, 340}
+        };
+        for (int r = 0; r < widthRows.length; r++) {
+            LinearLayout wRow = new LinearLayout(dCtx);
+            wRow.setOrientation(LinearLayout.HORIZONTAL);
+            if (r > 0) {
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.topMargin = Math.round(6 * dp);
+                wRow.setLayoutParams(rlp);
+            }
+            for (int idx = 0; idx < widthRows[r].length; idx++) {
+                final int px = widthRows[r][idx];
+                TextView chip = new TextView(dCtx);
+                chip.setText(String.valueOf(px));
+                chip.setTextSize(13f);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setTextColor(Color.WHITE);
+                chip.setGravity(Gravity.CENTER);
+                chip.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
+                chip.setBackground(makeRoundedBg("#1D3550", "#40C4FF", 7 * dp, dp));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (idx > 0) clp.leftMargin = Math.round(5 * dp);
+                chip.setLayoutParams(clp);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        applyRadioSplitWidth(dCtx, px);
+                    }
+                });
+                wRow.addView(chip);
+            }
+            widthCard.addView(wRow);
+        }
+        tabRadio.addView(widthCard);
+
+        tabRadio.addView(makeActionTile(dCtx,
+            "↩  Uruchom stary Auto + HA (Hybrid Assistant)",
+            "Zwalnia ELM i uruchamia starego Hybrid Assistanta w split-screenie",
+            "#1B2430", "#78909C", "#CFD8DC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    switchToOldHybridAssistant(ctx);
+                }
+            }
+        ));
+
+        // ==================================================================
+        // TAB 4: AUTO (Funkcje zaawansowane: ESP / Komfort 7C0 / Nadwozie 750)
+        // ==================================================================
+        tabAuto.addView(makeSectionHeader(dCtx, "NAPĘD I ESP (ECU 7E2 · WYMAGA IG-ON, NIE READY)", "#FFAB40", dp));
+        tabAuto.addView(makeActionTile(dCtx,
+            "⚠  Wyłącz ESP / kontrolę trakcji",
+            "Wysyła 30610040 → 7E2 (włącz w IG-ON, potem Hamulec + POWER)",
+            "#2A1F14", "#FF9100", "#FFCC80", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    confirmInline(ctx, "Wyłączyć ESP / kontrolę trakcji?",
+                        "Wysyła 30610040 do 7E2.\nUWAGA: auto MUSI być w IG-ON (2× POWER bez hamulca), NIE w READY!",
+                        "TRACTION_OFF");
+                }
+            }
+        ));
+        tabAuto.addView(makeActionTile(dCtx,
+            "🔧  Tryb serwisowy (Maintenance Mode)",
+            "Wysyła 30610080 → 7E2 (stała praca ICE · włącz w IG-ON)",
+            "#241C14", "#FB8C00", "#FFE0B2", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    confirmInline(ctx, "Włączyć tryb serwisowy?",
+                        "Wysyła 30610080 do 7E2 (wymusza ciągłą pracę silnika ICE).\nUWAGA: auto MUSI być w IG-ON, NIE w READY!",
+                        "MAINT_MODE");
+                }
+            }
+        ));
+        final TextView tvDriveStatus = makeInlineStatusView(dCtx, dp);
+        tabAuto.addView(tvDriveStatus);
+
+        tabAuto.addView(makeSectionHeader(dCtx, "KOMFORT I KIERUNKOWSKAZY (ECU 7C0)", "#4FC3F7", dp));
+        LinearLayout laneTile = makeActionTile(dCtx,
+            "↔  Kierunkowskaz autostradowy (liczba mrugnięć)",
+            "Kliknij, aby wybrać: OFF / 3 / 5 / 7",
+            "#142530", "#29B6F6", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) { openLaneFlashPicker(ctx); }
+            }
+        );
+        final TextView tvLaneFlashVal = (TextView) laneTile.getChildAt(1);
+        tabAuto.addView(laneTile);
+
+        LinearLayout lightTile = makeActionTile(dCtx,
+            "💡  Czas wygaszania lampki wnętrza (2112)",
+            "Odczytywanie...",
+            "#142530", "#29B6F6", "#B3E5FC", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) { openLightTimePicker(ctx); }
+            }
+        );
+        final TextView tvLightTimeVal = (TextView) lightTile.getChildAt(1);
+        tabAuto.addView(lightTile);
+
+        LinearLayout comfortCard = makeDarkCard(dCtx, "#152233", "#2A3F59", dp);
+        comfortCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        final TextView tvComfortStatus = makeInlineStatusView(dCtx, dp);
+        comfortCard.addView(tvComfortStatus);
+        comfortCard.addView(makeDivider(dCtx, dp));
+
+        final TextView btnRevSingle = makePillToggle(dCtx, "Wsteczny (R): tylko 1 pik", "WŁ = 1 krótki pik · WYŁ = ciągły pisk", dp, comfortCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!ObdService.DATA.connected) { Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show(); return; }
+                    sendComfortSilent(ctx, ObdService.DATA.revSingleBeep != 1 ? "REV_SINGLE" : "REV_CONT");
+                }
+            });
+        comfortCard.addView(makeDivider(dCtx, dp));
+        final TextView btnSeatBelt = makePillToggle(dCtx, "Piszczenie pasów", "WŁ = fabryczne · WYŁ = wyciszone", dp, comfortCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!ObdService.DATA.connected) { Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show(); return; }
+                    sendComfortSilent(ctx, ObdService.DATA.seatBeltBeep != 1 ? "BELT_ON" : "BELT_OFF");
+                }
+            });
+        tabAuto.addView(comfortCard);
+
+        tabAuto.addView(makeSectionHeader(dCtx, "SZYBY Z PILOTA I NADWOZIE (ECU 750/40)", "#00E676", dp));
+        LinearLayout bodyCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
+        bodyCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        final TextView tvBodyStatus = makeInlineStatusView(dCtx, dp);
+        bodyCard.addView(tvBodyStatus);
+        tvBodyStatus.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                showUnsupportedBody = !showUnsupportedBody;
+                if (activeSync != null) activeSync.run();
+                return true;
+            }
+        });
+        bodyCard.addView(makeDivider(dCtx, dp));
+
+        final TextView btnPwUpRemote = makeBodyPillToggle(ctx, dCtx, "Domykanie szyb z pilota", "Przytrzymaj ZAMKNIJ (2113 bit 2)", "13", 0, "20", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnPwDownRemote = makeBodyPillToggle(ctx, dCtx, "Otwieranie szyb z pilota", "Przytrzymaj OTWÓRZ (2113 bit 3)", "13", 0, "10", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnPwUpKey = makeBodyPillToggle(ctx, dCtx, "Domykanie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 0)", "13", 0, "80", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnPwDownKey = makeBodyPillToggle(ctx, dCtx, "Otwieranie szyb z kluczyka", "Przekręć kluczyk w zamku (2113 bit 1)", "13", 0, "40", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnHazardAns = makeBodyPillToggle(ctx, dCtx, "Awaryjne przy zamykaniu z pilota", "Mrugnięcie kierunkami (2114 B0 bit 4)", "14", 0, "08", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnWirelessBuzz = makeBodyPillToggle(ctx, dCtx, "Pikanie przy zamykaniu z pilota", "Sygnał dźwiękowy zamka (2114 B0 bit 5)", "14", 0, "04", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnWirelessAutoLock = makeBodyPillToggle(ctx, dCtx, "Auto-ponowne zamknięcie z pilota", "Zamyka po 30-60s bez otwarcia drzwi (2114)", "14", 1, "04", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnAutoLockSpd = makeBodyPillToggle(ctx, dCtx, "Auto-ryglowanie od prędkości", "Ryglowanie po ruszeniu (2111 B1 bit 0)", "11", 1, "80", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnAutoLockShift = makeBodyPillToggle(ctx, dCtx, "Auto-ryglowanie przy wyjściu z P", "Ryglowanie po wrzuceniu D/R (2111 B1 bit 1)", "11", 1, "40", dp, bodyCard);
+        bodyCard.addView(makeDivider(dCtx, dp));
+        final TextView btnAutoUnlockShift = makeBodyPillToggle(ctx, dCtx, "Auto-odryglowanie przy P", "Odryglowanie po wrzuceniu P (2111 B1 bit 2)", "11", 1, "20", dp, bodyCard);
+        tabAuto.addView(bodyCard);
+
+        // Footer Close button
+        LinearLayout foot = new LinearLayout(dCtx);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.RIGHT);
+        foot.setPadding(Math.round(12 * dp), Math.round(8 * dp), Math.round(12 * dp), Math.round(10 * dp));
+        foot.setBackgroundColor(Color.parseColor("#0A1018"));
+        TextView btnClose = new TextView(dCtx);
+        btnClose.setText("Zamknij");
+        btnClose.setTextColor(Color.WHITE);
+        btnClose.setTextSize(14f);
+        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
+        btnClose.setPadding(Math.round(22 * dp), Math.round(9 * dp), Math.round(22 * dp), Math.round(9 * dp));
+        btnClose.setBackground(makeRoundedBg("#1E293B", "#3B4D63", 8 * dp, dp));
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissAll(); }
+        });
+        foot.addView(btnClose);
+        outer.addView(foot);
+
+        activeSync = new Runnable() {
+            @Override public void run() {
+                ObdData d = ObdService.DATA;
+                stylePill(btnOled, HudSlots.oledProtect ? 1 : 0, false, dp);
+                stylePill(btnCsvLog, d.loggingEnabled ? 1 : 0, false, dp);
+                stylePill(btnRevSingle, d.revSingleBeep, d.customBusy || !d.connected, dp);
+                stylePill(btnSeatBelt, d.seatBeltBeep, d.customBusy || !d.connected, dp);
+                stylePill(btnPwUpRemote, d.bodyPwUpRemote, d.customBusy || !d.connected, dp);
+                stylePill(btnPwDownRemote, d.bodyPwDownRemote, d.customBusy || !d.connected, dp);
+                stylePill(btnPwUpKey, d.bodyPwUpKey, d.customBusy || !d.connected, dp);
+                stylePill(btnPwDownKey, d.bodyPwDownKey, d.customBusy || !d.connected, dp);
+                stylePill(btnAutoLockSpd, d.bodyAutoLockSpd, d.customBusy || !d.connected, dp);
+                stylePill(btnAutoLockShift, d.bodyAutoLockShift, d.customBusy || !d.connected, dp);
+                stylePill(btnAutoUnlockShift, d.bodyAutoUnlockShift, d.customBusy || !d.connected, dp);
+                stylePill(btnHazardAns, d.bodyHazardAns, d.customBusy || !d.connected, dp);
+                stylePill(btnWirelessBuzz, d.bodyWirelessBuzz, d.customBusy || !d.connected, dp);
+                stylePill(btnWirelessAutoLock, d.bodyWirelessAutoLock, d.customBusy || !d.connected, dp);
+
+                int bodyHidden = 0;
+                bodyHidden += syncBodyRow(btnPwUpRemote, d.bodyPwUpRemote);
+                bodyHidden += syncBodyRow(btnPwDownRemote, d.bodyPwDownRemote);
+                bodyHidden += syncBodyRow(btnPwUpKey, d.bodyPwUpKey);
+                bodyHidden += syncBodyRow(btnPwDownKey, d.bodyPwDownKey);
+                bodyHidden += syncBodyRow(btnAutoLockSpd, d.bodyAutoLockSpd);
+                bodyHidden += syncBodyRow(btnAutoLockShift, d.bodyAutoLockShift);
+                bodyHidden += syncBodyRow(btnAutoUnlockShift, d.bodyAutoUnlockShift);
+                bodyHidden += syncBodyRow(btnHazardAns, d.bodyHazardAns);
+                bodyHidden += syncBodyRow(btnWirelessBuzz, d.bodyWirelessBuzz);
+                bodyHidden += syncBodyRow(btnWirelessAutoLock, d.bodyWirelessAutoLock);
+
+                if (d.driveStatus.isEmpty()) {
+                    tvDriveStatus.setText("Status 7E2: gotowe (dla ESP OFF i Maintenance auto musi być w IG-ON, nie READY).");
+                    tvDriveStatus.setTextColor(Color.parseColor("#90A4AE"));
+                } else {
+                    tvDriveStatus.setText(d.driveStatus);
+                    tvDriveStatus.setTextColor(d.driveStatus.startsWith("✓")
+                        ? Color.parseColor("#00E676")
+                        : (d.driveStatus.startsWith("✗") ? Color.parseColor("#FF5252") : Color.parseColor("#FFCC80")));
+                }
+                if (!d.connected) {
+                    tvComfortStatus.setText("Połącz się z OBD-II, aby odczytać i zmieniać opcje 7C0.");
+                    tvComfortStatus.setTextColor(Color.parseColor("#90A4AE"));
+                } else if (!d.comfortStatus.isEmpty()) {
+                    tvComfortStatus.setText(d.comfortStatus);
+                    tvComfortStatus.setTextColor(d.comfortStatus.contains("✓") ? Color.parseColor("#00E676") : Color.parseColor("#80CBC4"));
+                } else {
+                    tvComfortStatus.setText("Gotowe (ECU 7C0).");
+                    tvComfortStatus.setTextColor(Color.parseColor("#80CBC4"));
+                }
+                if (!d.connected) {
+                    tvBodyStatus.setText("Połącz się z OBD-II, aby odczytać i zmieniać opcje 750/40.");
+                    tvBodyStatus.setTextColor(Color.parseColor("#90A4AE"));
+                } else if (bodyHidden > 0 && !d.bodyStatus.startsWith("Zapis") && !d.bodyStatus.startsWith("Odczyt")) {
+                    tvBodyStatus.setText("Ukryto " + bodyHidden + " nieobsługiwanych funkcji. Przytrzymaj tutaj, aby pokazać.");
+                    tvBodyStatus.setTextColor(Color.parseColor("#90A4AE"));
+                } else if (!d.bodyStatus.isEmpty()) {
+                    tvBodyStatus.setText(d.bodyStatus);
+                    tvBodyStatus.setTextColor(d.bodyStatus.contains("✓") ? Color.parseColor("#00E676")
+                        : (d.bodyStatus.startsWith("✗") ? Color.parseColor("#FF5252") : Color.parseColor("#80CBC4")));
+                } else {
+                    tvBodyStatus.setText("Gotowe (ECU 750/40).");
+                    tvBodyStatus.setTextColor(Color.parseColor("#80CBC4"));
+                }
+                if (d.meterLaneFlashRaw >= 0) {
+                    int c = (d.meterLaneFlashRaw >> 6) & 0x03;
+                    String lbl = c == 0 ? "OFF" : (c == 1 ? "3 mrugnięcia" : (c == 2 ? "5 mrugnięć" : "7 mrugnięć"));
+                    tvLaneFlashVal.setText("Ostatnio zapisane: " + lbl + " (kliknij, aby zmienić)");
+                }
+                if (d.bodyLightTime == -2) tvLightTimeVal.setText("Nieobsługiwane w tej wersji ECU (2112)");
+                else if (d.bodyLightTime < 0) tvLightTimeVal.setText("Kliknij, aby wybrać: 7.5 s / 15 s / 30 s");
+                else {
+                    String ll = d.bodyLightTime == 0 ? "15 s" : (d.bodyLightTime == 1 ? "7.5 s" : "30 s");
+                    tvLightTimeVal.setText("Aktualnie: " + ll + " (kliknij, aby zmienić)");
+                }
+            }
+        };
+
+        updateTabs.run();
+        if (ObdService.DATA.connected && !ObdService.DATA.customBusy) {
+            sendComfortSilent(ctx, "READ_COMFORT");
+        }
+        activeSync.run();
+
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+            .setView(outer)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                handler.removeCallbacks(syncTicker);
+                activeSync = null;
+                if (activeOptionsDlg == dlg) activeOptionsDlg = null;
+                restoreFloatingIfOverlay(ctx);
+                if (!isOverlay && !HudSlots.floatingEnabled) {
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            LocalAdb.runShellAsync("W=$(sed -n 's/^HUD_W=//p' /data/local/tmp/autoha.sh 2>/dev/null | head -n 1); [ -n \"$W\" ] && am stack resize-docked-stack 0 0 $W 720 0 0 $W 720", null);
+                        }
+                    }, 180);
+                }
+            }
+        });
+        dlg.show();
+        Window w = dlg.getWindow();
+        if (w != null) {
+            int sw = dCtx.getResources().getDisplayMetrics().widthPixels;
+            int sh = dCtx.getResources().getDisplayMetrics().heightPixels;
+            int targetW = Math.min(sw - Math.round(16 * dp), Math.round(500 * dp));
+            int targetH = Math.min(sh - Math.round(48 * dp), Math.round(580 * dp));
+            w.setLayout(targetW, targetH);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFF0D1520);
+            bg.setCornerRadius(14 * dp);
+            bg.setStroke(Math.round(1.8f * dp), 0xFF2B3A4E);
+            w.setBackgroundDrawable(bg);
+        }
+        activeOptionsDlg = dlg;
+        handler.postDelayed(syncTicker, 250);
+    }
+
+    // ------------------------------------------------------------------ Sub-dialogs (overlay-safe)
+    private static void showBatteryDialog(final Context ctx) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        if (ObdService.DATA.connected) {
+            startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
+        }
+        final AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Bateria HV — 14 bloków")
+            .setMessage(buildBatteryText())
+            .setPositiveButton("Odśwież", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
+                    showBatteryDialog(ctx);
+                }
+            })
+            .setNegativeButton("Zamknij", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        final Runnable batTick = new Runnable() {
+            @Override public void run() {
+                if (dlg.isShowing()) {
+                    dlg.setMessage(buildBatteryText());
+                    handler.postDelayed(this, 350);
+                }
+            }
+        };
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                handler.removeCallbacks(batTick);
+                restoreFloatingIfOverlay(ctx);
+            }
+        });
+        dlg.show();
+        activeSubDlg = dlg;
+        handler.postDelayed(batTick, 350);
+    }
+
+    private static String buildBatteryText() {
+        ObdData d = ObdService.DATA;
+        if (!d.connected) return "Brak połączenia z adapterem OBD-II.\nPołącz się z autem w trybie READY.";
+        StringBuilder sb = new StringBuilder();
+        sb.append(d.batCheckStatus.isEmpty() ? "Odczyt..." : d.batCheckStatus).append("\n");
+        sb.append(String.format("SOC: %.1f%% · %.1f V · %+.1f A\n\n", d.socPct, d.hvVoltageV, -d.hvCurrentA));
+        if (d.batMinIdx >= 0) {
+            for (int i = 0; i < 14; i += 2) {
+                String r1 = d.batBlockMohm[i] > 0 ? (" " + d.batBlockMohm[i] + "mΩ") : "";
+                String r2 = d.batBlockMohm[i + 1] > 0 ? (" " + d.batBlockMohm[i + 1] + "mΩ") : "";
+                String m1 = (i == d.batMinIdx) ? "▼" : ((i == d.batMaxIdx) ? "▲" : " ");
+                String m2 = (i + 1 == d.batMinIdx) ? "▼" : ((i + 1 == d.batMaxIdx) ? "▲" : " ");
+                sb.append(String.format("B%02d%s %.2fV%s   |   B%02d%s %.2fV%s\n",
+                    i + 1, m1, d.batBlockV[i], r1,
+                    i + 2, m2, d.batBlockV[i + 1], r2));
+            }
+            sb.append("\nNorma ΔV: ≤0.20 V (idealna), ≤0.35 V (ok).");
+        }
+        return sb.toString();
+    }
+
+    private static void showCustomCmdDialog(final Context ctx, String code, String title) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(dCtx, "Brak połączenia z OBD-II (auto musi być w READY)", Toast.LENGTH_SHORT).show();
+            restoreFloatingIfOverlay(ctx);
+            return;
+        }
+        sendComfortSilent(ctx, code);
+        final AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setMessage("Wysyłanie polecenia...")
+            .setNegativeButton("Zamknij", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (dlg.isShowing()) {
+                    dlg.setMessage(ObdService.DATA.customResult);
+                    handler.postDelayed(this, 300);
+                }
+            }
+        };
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                handler.removeCallbacks(tick);
+                restoreFloatingIfOverlay(ctx);
+            }
+        });
+        dlg.show();
+        activeSubDlg = dlg;
+        handler.postDelayed(tick, 300);
+    }
+
+    private static void confirmInline(final Context ctx, String title, String msg, final String code) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        if (!ObdService.DATA.connected) {
+            Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setMessage(msg)
+            .setPositiveButton("Wyślij", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    sendComfortSilent(ctx, code);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        dlg.show();
+    }
+
+    private static void openLaneFlashPicker(final Context ctx) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        if (!ObdService.DATA.connected) { Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show(); return; }
+        final String[] labels = {"Wyłączony (OFF)", "3 mrugnięcia", "5 mrugnięć", "7 mrugnięć"};
+        final int[] blinks = {0, 3, 5, 7};
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Kierunkowskaz autostradowy")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    sendComfortSilent(ctx, "METER_LANE:" + blinks[w]);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        dlg.show();
+    }
+
+    private static void openLightTimePicker(final Context ctx) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        if (!ObdService.DATA.connected) { Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show(); return; }
+        final String[] labels = {"7.5 sekundy", "15 sekund", "30 sekund"};
+        final String[] vals = {"40", "00", "80"};
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Czas wygaszania lampki wnętrza (750/40)")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    sendComfortSilent(ctx, "BODY_SET:12:0:C0:" + vals[w] + ":Lampka " + labels[w]);
+                }
+            })
+            .setNegativeButton("Anuluj", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
+        dlg.show();
+    }
+
+    private static void applyRadioSplitWidth(final Context dCtx, final int px) {
+        Toast.makeText(dCtx, "Ustawiam szerokość " + px + " px...", Toast.LENGTH_SHORT).show();
+        String cmd = "if [ -f /data/local/tmp/autoha.sh ]; then "
+            + "sed -i 's/^HUD_W=.*/HUD_W=" + px + "/' /data/local/tmp/autoha.sh; "
+            + "am stack resize-docked-stack 0 0 " + px + " 720 0 0 " + px + " 720; "
+            + "fi";
+        LocalAdb.runShellAsync(cmd, null);
+    }
+
+    private static void switchToOldHybridAssistant(final Context ctx) {
+        HudOverlay.hide();
+        try {
+            Intent stop = new Intent(ctx.getApplicationContext(), ObdService.class);
+            stop.setAction(ObdService.ACTION_STOP);
+            ctx.getApplicationContext().startService(stop);
+        } catch (Exception ignored) {}
+        LocalAdb.runShellAsync("/system/bin/sh /data/local/tmp/autoha_ha.sh", null);
+        if (ctx instanceof Activity) ((Activity) ctx).finishAndRemoveTask();
+    }
+
+    // ------------------------------------------------------------------ UI Builders
+    private static LinearLayout makeTabContainer(Context c, int pad) {
+        LinearLayout ll = new LinearLayout(c);
+        ll.setOrientation(LinearLayout.VERTICAL);
+        ll.setPadding(pad, Math.round(pad * 0.7f), pad, pad);
+        return ll;
+    }
+
+    private static GradientDrawable makeRoundedBg(String fillHex, String strokeHex, float radPx, float dp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor(fillHex));
+        gd.setCornerRadius(radPx);
+        gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor(strokeHex));
+        return gd;
+    }
+
+    private static TextView makeSectionHeader(Context c, String title, String hexColor, float dp) {
+        TextView tv = new TextView(c);
+        tv.setText(title);
+        tv.setTextSize(11.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(Color.parseColor(hexColor));
+        tv.setPadding(Math.round(4 * dp), Math.round(8 * dp), 0, Math.round(5 * dp));
+        return tv;
+    }
+
+    private static LinearLayout makeDarkCard(Context c, String bgHex, String strokeHex, float dp) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(makeRoundedBg(bgHex, strokeHex, 10 * dp, dp));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(8 * dp);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private static View makeDivider(Context c, float dp) {
+        View v = new View(c);
+        v.setBackgroundColor(Color.parseColor("#24354A"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * dp)));
+        lp.topMargin = Math.round(6 * dp);
+        lp.bottomMargin = Math.round(6 * dp);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private static TextView makeInlineStatusView(Context c, float dp) {
+        TextView tv = new TextView(c);
+        tv.setTextSize(12f);
+        tv.setTextColor(Color.parseColor("#80CBC4"));
+        tv.setPadding(Math.round(4 * dp), Math.round(4 * dp), Math.round(4 * dp), Math.round(6 * dp));
+        return tv;
+    }
+
+    private static LinearLayout makeActionTile(Context c, String title, String subtitle, String bgHex, String strokeHex, String subHex, float dp, View.OnClickListener listener) {
+        LinearLayout tile = makeDarkCard(c, bgHex, strokeHex, dp);
+        tile.setPadding(Math.round(14 * dp), Math.round(11 * dp), Math.round(14 * dp), Math.round(11 * dp));
+        tile.setClickable(true);
+        TextView t1 = new TextView(c);
+        t1.setText(title);
+        t1.setTextSize(14.5f);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextColor(Color.WHITE);
+        tile.addView(t1);
+        TextView t2 = new TextView(c);
+        t2.setText(subtitle);
+        t2.setTextSize(11.8f);
+        t2.setTextColor(Color.parseColor(subHex));
+        t2.setPadding(0, Math.round(2 * dp), 0, 0);
+        tile.addView(t2);
+        tile.setOnClickListener(listener);
+        return tile;
+    }
+
+    private static TextView makePillToggle(Context c, String title, String subtitle, float dp, LinearLayout parent, View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Math.round(4 * dp), 0, Math.round(4 * dp));
+        row.setClickable(true);
+        row.setOnClickListener(listener);
+
+        LinearLayout texts = new LinearLayout(c);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.rightMargin = Math.round(8 * dp);
+        texts.setLayoutParams(tlp);
+
+        TextView t1 = new TextView(c);
+        t1.setText(title);
+        t1.setTextSize(14f);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextColor(Color.WHITE);
+        texts.addView(t1);
+
+        TextView t2 = new TextView(c);
+        t2.setText(subtitle);
+        t2.setTextSize(11f);
+        t2.setTextColor(Color.parseColor("#90A4AE"));
+        texts.addView(t2);
+        row.addView(texts);
+
+        TextView pill = new TextView(c);
+        pill.setText("...");
+        pill.setTextSize(12.5f);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinWidth(Math.round(54 * dp));
+        pill.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        row.addView(pill);
+        parent.addView(row);
+        return pill;
+    }
+
+    private static TextView makeBodyPillToggle(final Context ctx, final Context dCtx, final String title, String subtitle,
+                                               final String pidHex, final int byteIdx, final String maskHex,
+                                               float dp, LinearLayout parent) {
+        return makePillToggle(dCtx, title, subtitle, dp, parent, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!ObdService.DATA.connected) {
+                    Toast.makeText(dCtx, "Brak połączenia z OBD-II", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int cur = readBodyFlag(pidHex, byteIdx, maskHex);
+                String valHex = (cur == 1) ? "00" : maskHex;
+                sendComfortSilent(ctx, "BODY_SET:" + pidHex + ":" + byteIdx + ":" + maskHex + ":" + valHex + ":" + title);
+            }
+        });
+    }
+
+    private static int readBodyFlag(String pid, int bIdx, String mask) {
+        ObdData d = ObdService.DATA;
+        if ("13".equals(pid)) {
+            if ("20".equals(mask)) return d.bodyPwUpRemote;
+            if ("10".equals(mask)) return d.bodyPwDownRemote;
+            if ("80".equals(mask)) return d.bodyPwUpKey;
+            if ("40".equals(mask)) return d.bodyPwDownKey;
+        } else if ("14".equals(pid)) {
+            if (bIdx == 0 && "08".equals(mask)) return d.bodyHazardAns;
+            if (bIdx == 0 && "04".equals(mask)) return d.bodyWirelessBuzz;
+            if (bIdx == 1 && "04".equals(mask)) return d.bodyWirelessAutoLock;
+        } else if ("11".equals(pid)) {
+            if ("80".equals(mask)) return d.bodyAutoLockSpd;
+            if ("40".equals(mask)) return d.bodyAutoLockShift;
+            if ("20".equals(mask)) return d.bodyAutoUnlockShift;
+        }
+        return -1;
+    }
+
+    private static int syncBodyRow(TextView pill, int state) {
+        if (pill == null || !(pill.getParent() instanceof View)) return 0;
+        boolean hide = !showUnsupportedBody && state == -2;
+        ((View) pill.getParent()).setVisibility(hide ? View.GONE : View.VISIBLE);
+        return hide ? 1 : 0;
+    }
+
+    private static void stylePill(TextView pill, int state, boolean busy, float dp) {
+        if (pill == null) return;
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(14 * dp);
+        if (state == -2) {
+            gd.setColor(Color.parseColor("#182028"));
+            gd.setStroke(Math.max(1, Math.round(1 * dp)), Color.parseColor("#37474F"));
+            pill.setText("N/D");
+            pill.setTextColor(Color.parseColor("#607D8B"));
+            pill.setAlpha(0.55f);
+        } else if (state == 1) {
+            gd.setColor(Color.parseColor("#00C853"));
+            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#69F0AE"));
+            pill.setText("WŁ");
+            pill.setTextColor(Color.parseColor("#061A0E"));
+            pill.setAlpha(busy ? 0.6f : 1.0f);
+        } else if (state == 0) {
+            gd.setColor(Color.parseColor("#263238"));
+            gd.setStroke(Math.max(1, Math.round(1.2f * dp)), Color.parseColor("#607D8B"));
+            pill.setText("WYŁ");
+            pill.setTextColor(Color.parseColor("#ECEFF1"));
+            pill.setAlpha(busy ? 0.6f : 1.0f);
+        } else {
+            gd.setColor(Color.parseColor("#1B2836"));
+            gd.setStroke(Math.max(1, Math.round(1 * dp)), Color.parseColor("#455A64"));
+            pill.setText("...");
+            pill.setTextColor(Color.parseColor("#90A4AE"));
+            pill.setAlpha(0.75f);
+        }
+        pill.setBackground(gd);
+    }
+}

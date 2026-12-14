@@ -59,6 +59,7 @@ public final class HudSlots {
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
     public static volatile boolean floatingLandscape = false;
+    public static volatile boolean oledProtect = false;
 
     private static volatile boolean loaded = false;
 
@@ -73,6 +74,7 @@ public final class HudSlots {
         tempSource = sp.getInt("temp", TEMP_ICE);
         floatingEnabled = sp.getBoolean("floating", true);
         floatingLandscape = sp.getBoolean("floating_land", false);
+        oledProtect = sp.getBoolean("oled_protect", false);
         loaded = true;
     }
 
@@ -86,6 +88,7 @@ public final class HudSlots {
             .putInt("temp", tempSource)
             .putBoolean("floating", floatingEnabled)
             .putBoolean("floating_land", floatingLandscape)
+            .putBoolean("oled_protect", oledProtect)
             .apply();
     }
 

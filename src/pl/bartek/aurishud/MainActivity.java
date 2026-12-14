@@ -92,8 +92,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         public void run() {
             long now = System.currentTimeMillis();
             if (hudView != null) {
-                int sig = hudSignature(ObdService.DATA);
-                if (sig != lastHudSig || (now - lastHudDrawMs) >= 500L) {
+                int sig = hudSignature(ObdService.DATA) ^ (HudSlots.oledProtect ? 1021 : 0);
+                long minInterval = HudSlots.oledProtect ? 320L : 500L;
+                if (sig != lastHudSig || (now - lastHudDrawMs) >= minInterval) {
                     lastHudSig = sig;
                     lastHudDrawMs = now;
                     hudView.invalidate();
@@ -146,8 +147,16 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         super.onCreate(savedInstanceState);
         HudSlots.load(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 21) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            int barCol = HudSlots.oledProtect ? 0xFF000000 : 0xFF0A0E14;
+            getWindow().setStatusBarColor(barCol);
+            getWindow().setNavigationBarColor(barCol);
+        }
 
         hudView = new HudView(this);
+        hudView.setFitsSystemWindows(true);
         hudView.setOnActionListener(this);
         setContentView(hudView);
         HudPopups.setOnDismissListener(new Runnable() {
@@ -262,54 +271,25 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onBtButtonClick() {
-        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
-        final List<String> labels = new ArrayList<String>();
-        final List<String> macs = new ArrayList<String>();
-        final List<String> names = new ArrayList<String>();
-
-        labels.add("↻ Ponów połączenie teraz");
-        macs.add("");
-        names.add("");
-
-        if (bt != null) {
-            try {
-                Set<BluetoothDevice> bonded = bt.getBondedDevices();
-                if (bonded != null) {
-                    for (BluetoothDevice d : bonded) {
-                        String n = d.getName();
-                        if (n == null || n.isEmpty()) n = d.getAddress();
-                        labels.add(n + " (" + d.getAddress() + ")");
-                        macs.add(d.getAddress());
-                        names.add(n);
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-
-        AlertDialog btDlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Adapter OBD-II (Bluetooth)")
-            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    Intent i = new Intent(MainActivity.this, ObdService.class);
-                    i.setAction(ObdService.ACTION_RECONNECT);
-                    if (!macs.get(which).isEmpty()) {
-                        i.putExtra(ObdService.EXTRA_MAC, macs.get(which));
-                        i.putExtra(ObdService.EXTRA_NAME, names.get(which));
-                    }
-                    startObdService(i);
-                }
-            })
-            .setNegativeButton("Zamknij", null)
-            .create();
-        btDlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface dialog) { finishFloatingPopupIfNeeded(); }
-        });
-        btDlg.show();
+        HudOptions.showBtPicker(this);
     }
 
     @Override
     public void onOptionsButtonClick() {
+        HudOptions.show(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                if (Build.VERSION.SDK_INT >= 21) {
+                    int barCol = HudSlots.oledProtect ? 0xFF000000 : 0xFF0A0E14;
+                    getWindow().setStatusBarColor(barCol);
+                    getWindow().setNavigationBarColor(barCol);
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    private void onOptionsButtonClickLegacy() {
         final float dp = getResources().getDisplayMetrics().density;
         int pad = Math.round(14 * dp);
 

@@ -9,6 +9,10 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -27,6 +31,32 @@ public final class HudPopups {
     private static AlertDialog activeDialog;
     private static Runnable activeUpdater;
     private static Runnable onAnyDismiss;
+    private static final Handler popupHandler = new Handler(Looper.getMainLooper());
+    private static final Runnable popupTicker = new Runnable() {
+        @Override public void run() {
+            if (activeDialog != null && activeDialog.isShowing()) {
+                refreshActive();
+                popupHandler.postDelayed(this, 220);
+            }
+        }
+    };
+
+    static Context dialogContext(Context ctx) {
+        if (ctx instanceof Activity) return ctx;
+        return new ContextThemeWrapper(ctx.getApplicationContext(),
+            android.R.style.Theme_DeviceDefault_Dialog_Alert);
+    }
+
+    static void applyOverlayTypeIfNeeded(Context ctx, AlertDialog dlg) {
+        if (!(ctx instanceof Activity)) {
+            Window w = dlg.getWindow();
+            if (w != null) {
+                w.setType(Build.VERSION.SDK_INT >= 26
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE);
+            }
+        }
+    }
 
     private HudPopups() {}
 
@@ -41,6 +71,7 @@ public final class HudPopups {
     }
 
     public static void dismissActive() {
+        popupHandler.removeCallbacks(popupTicker);
         if (activeDialog != null) {
             try { activeDialog.dismiss(); } catch (Exception ignored) {}
             activeDialog = null;
@@ -87,19 +118,28 @@ public final class HudPopups {
         return v;
     }
 
-    private static void showCardDialog(Activity act, View content, Runnable updater) {
+    private static void showCardDialog(final Context act, View content, Runnable updater) {
         dismissActive();
-        ScrollView sv = new ScrollView(act);
+        final boolean isOverlay = !(act instanceof Activity);
+        Context dlgCtx = isOverlay
+            ? new ContextThemeWrapper(act.getApplicationContext(), android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+            : act;
+        ScrollView sv = new ScrollView(dlgCtx);
         sv.setBackgroundColor(0xFF0E141D);
         sv.addView(content);
-        AlertDialog dlg = new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+        final AlertDialog dlg = new AlertDialog.Builder(dlgCtx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
             .setView(sv)
             .create();
+        applyOverlayTypeIfNeeded(act, dlg);
         dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override public void onDismiss(android.content.DialogInterface dialog) {
+                popupHandler.removeCallbacks(popupTicker);
                 if (activeDialog == dlg) {
                     activeDialog = null;
                     activeUpdater = null;
+                }
+                if (isOverlay && HudSlots.floatingEnabled && HudOverlay.isActive()) {
+                    HudOverlay.setTemporarilyHidden(false);
                 }
                 if (onAnyDismiss != null) onAnyDismiss.run();
             }
@@ -116,12 +156,14 @@ public final class HudPopups {
         activeDialog = dlg;
         activeUpdater = updater;
         if (updater != null) updater.run();
+        popupHandler.removeCallbacks(popupTicker);
+        popupHandler.postDelayed(popupTicker, 220);
     }
 
     // =========================================================================
     // 1. TEMPERATURES POPUP (click any tile to pin into HUD temp slot)
     // =========================================================================
-    public static void showTemps(final Activity act, final Runnable onChanged) {
+    public static void showTemps(final Context act, final Runnable onChanged) {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(act, 10);
@@ -259,7 +301,7 @@ public final class HudPopups {
     // =========================================================================
     // 2. FUEL & EFFICIENCY POPUP (includes Instant fuel as default!)
     // =========================================================================
-    public static void showFuel(final Activity act, final Runnable onResetTrip, final Runnable onChanged) {
+    public static void showFuel(final Context act, final Runnable onResetTrip, final Runnable onChanged) {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(act, 10);
@@ -380,7 +422,7 @@ public final class HudPopups {
     // =========================================================================
     // 3. eCVT MATRIX POPUP (5 rows x 4 clickable cols: RPM | Nm | kW | KM)
     // =========================================================================
-    public static void showEcvt(final Activity act, final Runnable onChanged) {
+    public static void showEcvt(final Context act, final Runnable onChanged) {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(act, 9);
@@ -552,7 +594,7 @@ public final class HudPopups {
     // =========================================================================
     // 4. CLEAN CARD-BASED DTC READER POPUP
     // =========================================================================
-    public static void showDtc(final Activity act, final Runnable onScan, final Runnable onClear) {
+    public static void showDtc(final Context act, final Runnable onScan, final Runnable onClear) {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(act, 12);
@@ -697,7 +739,7 @@ public final class HudPopups {
         showCardDialog(act, root, updater);
     }
 
-    private static TextView addCloseBtn(Activity act, LinearLayout root, String leftText, final Runnable leftAction) {
+    private static TextView addCloseBtn(Context act, LinearLayout root, String leftText, final Runnable leftAction) {
         LinearLayout foot = new LinearLayout(act);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.CENTER_VERTICAL);
