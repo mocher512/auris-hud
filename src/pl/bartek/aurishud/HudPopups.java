@@ -26,8 +26,13 @@ import android.widget.TextView;
 public final class HudPopups {
     private static AlertDialog activeDialog;
     private static Runnable activeUpdater;
+    private static Runnable onAnyDismiss;
 
     private HudPopups() {}
+
+    public static void setOnDismissListener(Runnable r) {
+        onAnyDismiss = r;
+    }
 
     public static void refreshActive() {
         if (activeDialog != null && activeDialog.isShowing() && activeUpdater != null) {
@@ -90,6 +95,15 @@ public final class HudPopups {
         AlertDialog dlg = new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
             .setView(sv)
             .create();
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                if (activeDialog == dlg) {
+                    activeDialog = null;
+                    activeUpdater = null;
+                }
+                if (onAnyDismiss != null) onAnyDismiss.run();
+            }
+        });
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) {

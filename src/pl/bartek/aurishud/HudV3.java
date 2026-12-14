@@ -280,7 +280,265 @@ final class HudV3 {
 
     // ------------------------------------------------------------------ draw (compact v4)
     void draw(Canvas c, int w, int h, ObdData d) {
-        drawCompact(c, w, h, d, false);
+        if (w >= h * 1.25f) {
+            drawCompactLandscape(c, w, h, d, false);
+        } else {
+            drawCompact(c, w, h, d, false);
+        }
+    }
+
+    /**
+     * Landscape v4 cockpit (when window is a horizontal rectangle, w >= h * 1.25):
+     * Far-left: vertical OPCJE / DTC / LOG buttons.
+     * Middle-left: colored coaching frame (speed, ELM/S4, state, RPM/EV, thick coach bar).
+     * Right: battery icon (SOC%, temp, fan) + 3 clickable telemetry slots (power, fuel, temp).
+     */
+    void drawCompactLandscape(Canvas c, int w, int h, ObdData d, boolean transparentOuter) {
+        final float landH = 175f;
+        float aspect = (float) w / (float) h;
+        final float landW = Math.max(380f, Math.min(460f, landH * aspect));
+        float s = Math.min(w / landW, h / landH);
+        scale = s;
+        float drawW = landW * s;
+        float drawH = landH * s;
+        ox = (w - drawW) * 0.5f;
+        oy = (h - drawH) * 0.5f;
+        long now = System.currentTimeMillis();
+        boolean flash = ((now / 500L) % 2L) == 0L;
+
+        if (!transparentOuter) {
+            c.drawColor(0xFF0A0E14);
+        }
+        c.save();
+        c.translate(ox, oy);
+        c.scale(s, s);
+
+        if (transparentOuter) {
+            roundBox(c, 0.5f, 0.5f, landW - 0.5f, landH - 0.5f, 14f, 0xEE0A0E14, 0xFF2B3A4D, 1.5f);
+        }
+
+        float pad = 5f, gap = 5f;
+        float topY = pad, botY = landH - pad;
+
+        // 1. Far-left vertical control buttons: OPCJE / DTC / LOG
+        float btnX1 = pad, btnX2 = pad + 48f;
+        drawButtons3Vertical(c, btnX1, topY, btnX2, botY, d);
+
+        // Split remaining width: 50% colored coaching frame (left), 50% telemetry panel (right)
+        float remX1 = btnX2 + gap;
+        float remW = (landW - pad) - remX1 - gap;
+        float frameW = remW * 0.50f;
+        float frameX1 = remX1, frameX2 = frameX1 + frameW;
+        float rightX1 = frameX2 + gap, rightX2 = landW - pad;
+
+        Band b = computeBand(d);
+        boolean live = d.connected && d.canResponding;
+
+        // 2. Middle-left colored coaching frame
+        int bd = b.pal[1];
+        if (b.pulse && !flash) bd = 0xFF8A1C22;
+        roundBox(c, frameX1, topY, frameX2, botY, 12f, b.pal[0], bd, 2f);
+        if (b.pulse && flash) {
+            pStroke.setColor(0x66FF5252);
+            pStroke.setStrokeWidth(5f);
+            tmp.set(frameX1 - 2f, topY - 2f, frameX2 + 2f, botY + 2f);
+            c.drawRoundRect(tmp, 14f, 14f, pStroke);
+        }
+
+        float ix1 = frameX1 + 8f, ix2 = frameX2 - 8f;
+        computeConn(d, live);
+        text(c, connTxt, ix2, topY + 13f, 11f, connDot == 0xFF00E676 ? 0xFF7CFFB2 : connDot, Paint.Align.RIGHT, tfBold);
+        float connW = pText.measureText(connTxt);
+        pFill.setColor(connDot);
+        c.drawCircle(ix2 - connW - 7f, topY + 9.5f, 3.8f, pFill);
+
+        String stage = d.warmupStage;
+        if (live && stage != null && !stage.isEmpty() && !"--".equals(stage)) {
+            boolean s4 = "S4".equals(stage);
+            int[] spal = s4 ? GREEN : ("S3".equals(stage) ? AMBER : BLUE);
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(14f);
+            float sw = pText.measureText(stage) + 12f, sh = 20f;
+            float sy1 = topY + 19f;
+            roundBox(c, ix2 - sw, sy1, ix2, sy1 + sh, 5f, spal[0], spal[1], 1.6f);
+            text(c, stage, ix2 - sw / 2f, sy1 + 15f, 14f, spal[2], Paint.Align.CENTER, tfBlack);
+        }
+
+        String spd = live ? String.valueOf(d.speedKmh) : "--";
+        float spdBase = topY + 58f;
+        float spdSize = fit(spd, (ix2 - ix1) - 24f, 70f, tfBlack);
+        text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
+        float spdW = pText.measureText(spd);
+        text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
+        setHitC(hitTop, frameX1, topY, frameX2, topY + 62f);
+
+        // Row 2: State word | Clickable RPM/EV
+        float r2Top = topY + 67f, r2Bot = r2Top + 36f;
+        float r2Cy = (r2Top + r2Bot) * 0.5f;
+        float rightW = 0f;
+        int rpmSrc = HudSlots.rpmSource;
+        if (live) {
+            if (rpmSrc == HudSlots.RPM_ICE && b.rpm == null && b.evBadge) {
+                pText.setTypeface(tfBlack);
+                pText.setTextSize(20f);
+                float bw = pText.measureText("EV") + 20f, bh = 28f;
+                roundBox(c, ix2 - bw, r2Cy - bh / 2f, ix2, r2Cy + bh / 2f, 7f, GREEN[0], GREEN[1], 2f);
+                text(c, "EV", ix2 - bw / 2f, r2Cy + 7.5f, 20f, GREEN[2], Paint.Align.CENTER, tfBlack);
+                rightW = bw;
+            } else {
+                int rVal, rCol;
+                String rPref = "";
+                if (rpmSrc == HudSlots.RPM_MG1) {
+                    rVal = d.mg1Rpm; rCol = BLUE[2]; rPref = "⚡1 ";
+                } else if (rpmSrc == HudSlots.RPM_MG2) {
+                    rVal = d.mg2Rpm; rCol = GREEN[2]; rPref = "⚡2 ";
+                } else if (rpmSrc == HudSlots.RPM_WHEELS) {
+                    rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "🛞 ";
+                } else {
+                    rVal = d.iceRpm;
+                    rCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
+                }
+                String rTxt = (rVal < 0 ? "−" + (-rVal) : String.valueOf(rVal));
+                float rpmSize = fit(rTxt, (ix2 - ix1) * 0.46f, 34f, tfBlack);
+                text(c, rTxt, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rCol, Paint.Align.RIGHT, tfBlack);
+                rightW = pText.measureText(rTxt);
+                if (!rPref.isEmpty()) {
+                    text(c, rPref, ix2 - rightW - 2f, r2Cy + 4f, 11f, rCol, Paint.Align.RIGHT, tfBold);
+                    rightW += pText.measureText(rPref) + 2f;
+                }
+            }
+        }
+        setHitC(hitRpm, ix2 - Math.max(rightW + 8f, 62f), r2Top - 2f, frameX2, r2Bot + 2f);
+
+        float wordMax = (ix2 - ix1) - rightW - 6f;
+        if ("OPTIMUM".equals(b.word)) {
+            pText.setColorFilter(THUMB_TINT);
+            float ts = fit("\uD83D\uDC4D", wordMax, 32f, Typeface.DEFAULT);
+            text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
+            pText.setColorFilter(null);
+        } else {
+            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100) ? "WARM UP" : b.word;
+            float wordSize = fit(wStr, wordMax, b.pal == GREY ? 18f : 22f, tfBlack);
+            text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
+        }
+        setHitC(hitCoach, frameX1, r2Top, ix2 - Math.max(rightW + 8f, 62f), r2Bot);
+
+        // Row 3: Thick Coach Bar filling bottom of frame
+        float barTop = r2Bot + 8f, barBot = botY - 10f;
+        boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
+        if (warmBar) {
+            int targetC = d.iceTempC < 40 ? 40 : 70;
+            float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
+            tmp.set(ix1, barTop, ix2, barBot);
+            pFill.setColor(0xFF10202E);
+            c.drawRoundRect(tmp, 8f, 8f, pFill);
+            float fw = (ix2 - ix1) * frac;
+            if (fw > 2f) {
+                tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
+                pFill.setColor(0xFF40A9FF);
+                c.drawRoundRect(tmp, 8f, 8f, pFill);
+            }
+            drawBarCenterText(c, ix1, ix2, barTop, barBot, d.iceTempC + "° → " + targetC + "°");
+        } else {
+            drawCoach(c, ix1, ix2, barTop, barBot, barBot + 10f, 13f, b);
+            if (b.kind == K_BRAKE_HARD) {
+                drawBarCenterText(c, ix1, ix2, barTop, barBot, (100 - d.brakeRegenPct) + "% w klocki");
+            }
+        }
+
+        // 3. Right telemetry panel (Battery icon + 3 clickable slots)
+        roundBox(c, rightX1, topY, rightX2, botY, 12f, CARD, CARD_BD, 1.5f);
+        float rxIn1 = rightX1 + 8f, rxIn2 = rightX2 - 8f;
+        float ryIn1 = topY + 8f, ryIn2 = botY - 8f;
+        float batW = Math.min(82f, (rxIn2 - rxIn1) * 0.47f);
+        float bx1 = rxIn1, bx2 = rxIn1 + batW;
+
+        float capW = 26f, capH = 6f;
+        float bBodyTop = ryIn1 + capH;
+        int socCol = !live ? LBL : (d.socPct < 45f ? 0xFFFF6B6B
+            : (d.socPct < 50f ? AMBER[2]
+            : (d.socPct <= 72f ? GREEN[2]
+            : (d.socPct <= 76f ? AMBER[2] : 0xFF60A5FA))));
+        int socBorder = !live ? 0xFF3A4958 : (d.socPct < 45f ? 0xFFFF5252
+            : (d.socPct < 50f ? 0xFFFFC400
+            : (d.socPct <= 72f ? 0xFF00E676
+            : (d.socPct <= 76f ? 0xFFFFC400 : 0xFF60A5FA))));
+
+        float capX = (bx1 + bx2 - capW) * 0.5f;
+        tmp.set(capX, ryIn1, capX + capW, bBodyTop + 1f);
+        pFill.setColor(socBorder);
+        c.drawRoundRect(tmp, 3f, 3f, pFill);
+        roundBox(c, bx1, bBodyTop, bx2, ryIn2, 9f, 0x48000000, socBorder, 2.2f);
+
+        float divY = bBodyTop + (ryIn2 - bBodyTop) * 0.62f;
+        String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
+        float socSize = fit(socNum, (bx2 - bx1) - 18f, 54f, tfBlack);
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(socSize);
+        float snW = pText.measureText(socNum);
+        float pctW = (live && d.socPct > 0.5f) ? 11f : 0f;
+        float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
+        float socBase = (bBodyTop + divY) * 0.5f + socSize * 0.36f;
+        text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
+        if (live && d.socPct > 0.5f) {
+            text(c, "%", sx + snW + 1f, socBase, 13f, socCol, Paint.Align.LEFT, tfBlack);
+        }
+
+        pFill.setColor(0x28FFFFFF);
+        c.drawRect(bx1 + 6f, divY, bx2 - 6f, divY + 1f, pFill);
+
+        float btCy = (divY + ryIn2) * 0.5f;
+        String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
+        int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
+            : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 10 ? BLUE[2] : TXT)));
+        float btSz = fit(btStr, 34f, 24f, tfBlack);
+        text(c, btStr, bx1 + 7f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
+        float btW = pText.measureText(btStr);
+        if (live && d.hvTempMaxC > -90) {
+            text(c, "°", bx1 + 7f + btW, btCy - btSz * 0.12f, 11f, LBL, Paint.Align.LEFT, tfBlack);
+        }
+
+        float fcR = 13f;
+        float fcX = bx2 - 17f, fcY = btCy;
+        String fanTxt;
+        int fanBd, fanBg;
+        if (d.hvFanManual == -2) {
+            fanTxt = "T"; fanBd = 0xFF40A9FF; fanBg = 0x3840A9FF;
+        } else if (d.hvFanManual >= 0) {
+            fanTxt = String.valueOf(d.hvFanManual);
+            fanBd = d.hvFanManual >= 5 ? 0xFFFFC400 : 0xFF38BDF8;
+            fanBg = d.hvFanManual >= 5 ? 0x34FFC400 : 0x2C38BDF8;
+        } else {
+            fanTxt = d.hvFanSpeed > 0 ? String.valueOf(d.hvFanSpeed) : "A";
+            fanBd = d.hvFanSpeed > 0 ? 0xFF38BDF8 : 0xFF64748B;
+            fanBg = d.hvFanSpeed > 0 ? 0x2838BDF8 : 0x2864748B;
+        }
+        pFill.setColor(fanBg);
+        c.drawCircle(fcX, fcY, fcR, pFill);
+        pStroke.setColor(fanBd);
+        pStroke.setStrokeWidth(1.6f);
+        c.drawCircle(fcX, fcY, fcR, pStroke);
+        pStroke.setColor(0x44FFFFFF);
+        pStroke.setStrokeWidth(1.5f);
+        for (int k = 0; k < 3; k++) {
+            double ang = k * (Math.PI * 2.0 / 3.0) - Math.PI / 6.0;
+            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 9f, fcY + (float) Math.sin(ang) * 9f, pStroke);
+        }
+        text(c, fanTxt, fcX, fcY + 4.5f, 13f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+
+        setHitC(hitSoc, bx1, ryIn1, bx2, divY);
+        setHitC(hitFan, bx1, divY, bx2, ryIn2 + 4f);
+
+        float sx1 = bx2 + 6f, sx2 = rxIn2;
+        float slotH = (ryIn2 - ryIn1) / 3f;
+        drawPowerSlot(c, sx1, ryIn1, sx2, ryIn1 + slotH, d, live);
+        setHitC(hitPower, sx1, ryIn1, sx2, ryIn1 + slotH);
+        drawFuelSlot(c, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH, d, live);
+        setHitC(hitFuel, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH);
+        drawTempSlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn2, d, live);
+        setHitC(hitTemps, sx1, ryIn1 + 2f * slotH, sx2, ryIn2 + 4f);
+
+        c.restore();
     }
 
     /** Compact v4 cockpit (logical 195 x 330): top band + 3 buttons (OPCJE | DTC | LOG). */
@@ -789,6 +1047,45 @@ final class HudV3 {
                 float tw = pText.measureText(l1);
                 pFill.setColor(0xFFFF5252);
                 c.drawCircle(cx - 4f + tw * 0.5f + 6f, cy, 3.2f, pFill);
+            }
+        }
+    }
+
+    /** Vertical left-column buttons for landscape mode: OPCJE / DTC / LOG. */
+    private void drawButtons3Vertical(Canvas c, float x1, float y1, float x2, float y2, ObdData d) {
+        float g = 5f;
+        float bh = (y2 - y1 - 2 * g) / 3f;
+        float bw = x2 - x1;
+        RectF[] hits = {hitOpt, hitDtc, hitLog};
+        for (int i = 0; i < 3; i++) {
+            float by1 = y1 + i * (bh + g), by2 = by1 + bh;
+            setHitC(hits[i], x1, by1, x2, by2);
+            int bg = 0xFF141C26, bd = 0xFF26323F, tc = 0xFFCFDAE2;
+            String l1;
+            boolean redDot = false;
+            if (i == 0) {
+                l1 = "OPCJE";
+            } else if (i == 1) {
+                int n = d.getDtcCopy().size();
+                l1 = n > 0 ? "DTC " + n : "DTC";
+                if (n > 0) { bg = 0xFF3A0D10; bd = 0xFFFF5252; tc = 0xFFFF8A8A; }
+            } else {
+                l1 = d.loggingEnabled ? "LOG" : "OFF";
+                if (d.loggingEnabled) redDot = true;
+                else tc = 0xFF6B7E8F;
+            }
+            roundBox(c, x1, by1, x2, by2, 8f, bg, bd, 1.2f);
+            float cx = (x1 + x2) * 0.5f, cy = (by1 + by2) * 0.5f;
+            float sz = fit(l1, bw - 8f, 11.5f, tfBold);
+            if (redDot) {
+                text(c, l1, cx, cy - 1f, sz, tc, Paint.Align.CENTER, tfBold);
+                pFill.setColor(0xFFFF5252);
+                c.drawCircle(cx, cy + 11f, 3.5f, pFill);
+            } else if (i == 2 && !d.loggingEnabled) {
+                text(c, "LOG", cx, cy - 1f, 10.5f, tc, Paint.Align.CENTER, tfBold);
+                text(c, "OFF", cx, cy + 11f, 9.5f, tc, Paint.Align.CENTER, tfBold);
+            } else {
+                text(c, l1, cx, cy + sz * 0.36f, sz, tc, Paint.Align.CENTER, tfBold);
             }
         }
     }

@@ -37,6 +37,7 @@ import java.util.Set;
 public class MainActivity extends Activity implements HudView.OnActionListener {
     public static final String EXTRA_POPUP = "popup";
     private HudView hudView;
+    private boolean openedFromFloating = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AlertDialog dtcDialog;
     private AlertDialog batDialog;
@@ -149,6 +150,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         hudView = new HudView(this);
         hudView.setOnActionListener(this);
         setContentView(hudView);
+        HudPopups.setOnDismissListener(new Runnable() {
+            @Override public void run() { finishFloatingPopupIfNeeded(); }
+        });
 
         ensureRuntimePermissions();
         startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_START));
@@ -176,6 +180,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         final String popup = intent.getStringExtra(EXTRA_POPUP);
         if (popup == null || popup.isEmpty()) return;
         intent.removeExtra(EXTRA_POPUP);
+        openedFromFloating = HudSlots.floatingEnabled;
+        HudOverlay.setTemporarilyHidden(true);
         handler.post(new Runnable() {
             @Override public void run() {
                 if ("temps".equals(popup)) onTempsCardClick();
@@ -186,6 +192,14 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 else if ("bt".equals(popup)) onBtButtonClick();
             }
         });
+    }
+
+    private void finishFloatingPopupIfNeeded() {
+        if (openedFromFloating && HudSlots.floatingEnabled) {
+            openedFromFloating = false;
+            HudOverlay.setTemporarilyHidden(false);
+            moveTaskToBack(true);
+        }
     }
 
     private void ensureRuntimePermissions() {
@@ -212,6 +226,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     @Override
     protected void onResume() {
         super.onResume();
+        if (HudOverlay.isActive()) {
+            HudOverlay.setTemporarilyHidden(true);
+        }
         // Radio only: opened fullscreen (ignition start, launcher icon) -> put the HUD and Android Auto
         // into the split right away. The radio starts this activity as its "navigation app" on ACC on.
         if (!HudSlots.floatingEnabled && !isInMultiWindowMode()
@@ -228,6 +245,9 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(refreshTask);
+        if (HudSlots.floatingEnabled && HudOverlay.isActive()) {
+            HudOverlay.setTemporarilyHidden(false);
+        }
     }
 
     private void startObdService(Intent i) {
@@ -266,7 +286,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             } catch (Exception ignored) {}
         }
 
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog btDlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Adapter OBD-II (Bluetooth)")
             .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override
@@ -281,7 +301,11 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 }
             })
             .setNegativeButton("Zamknij", null)
-            .show();
+            .create();
+        btDlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) { finishFloatingPopupIfNeeded(); }
+        });
+        btDlg.show();
     }
 
     @Override
@@ -320,7 +344,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 @Override
                 public void onClick(View v) {
                     if (optionsDialog != null) optionsDialog.dismiss();
-                    if (HudOverlay.isActive()) {
+                    if (HudOverlay.isActive() || HudSlots.floatingEnabled) {
+                        openedFromFloating = false;
                         HudSlots.floatingEnabled = false;
                         HudSlots.save(MainActivity.this);
                         HudOverlay.hide();
@@ -697,6 +722,10 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         optionsDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface dialog) {
+                if (openedFromFloating && HudSlots.floatingEnabled) {
+                    finishFloatingPopupIfNeeded();
+                    return;
+                }
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {

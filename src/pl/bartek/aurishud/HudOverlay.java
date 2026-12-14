@@ -4,11 +4,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -16,9 +18,12 @@ import android.view.View;
 import android.view.WindowManager;
 
 /**
- * Draggable, scalable floating compact v4 HUD overlay (TYPE_APPLICATION_OVERLAY).
- * Works on BOTH the K2401 car head unit (over fullscreen Android Auto, no split-screen/ADB needed!)
- * and on Android phones (over Google Maps / Waze / Yanosik).
+ * Draggable, full-range scalable floating compact v4 HUD overlay (TYPE_APPLICATION_OVERLAY).
+ * Features:
+ *   - Drag anywhere to move (saved in SharedPreferences)
+ *   - Drag bottom-right corner grip to resize freely from compact up to full screen height/width
+ *   - Double-tap on the upper band/coach area to toggle instant full-height <-> user-saved size
+ *   - Automatically hides while a popup/options dialog is open in MainActivity, then reappears
  */
 public final class HudOverlay extends View {
     private static final String TAG = "AurisFloat";
@@ -29,7 +34,7 @@ public final class HudOverlay extends View {
     private static WindowManager.LayoutParams lp;
 
     private final HudV3 v3 = new HudV3();
-    private final android.graphics.Paint gripPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final Paint gripPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler h = new Handler(Looper.getMainLooper());
     private final SharedPreferences sp;
     private int lastSig = 0;
@@ -39,16 +44,25 @@ public final class HudOverlay extends View {
     private int startX, startY, startW, startH;
     private boolean moved, resizing;
 
+    // Double-tap full-height toggle state
+    private boolean maximized = false;
+    private int savedX, savedY, savedW, savedH;
+    private long lastTapMs = 0L;
+    private float lastTapX = 0f, lastTapY = 0f;
+    private Runnable pendingSingleTap = null;
+
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (instance != HudOverlay.this) return;
-            long now = System.currentTimeMillis();
-            int sig = MainActivity.hudSignature(ObdService.DATA) ^ (HudSlots.rpmSource * 7)
-                ^ (HudSlots.pwrSource * 31) ^ (HudSlots.fuelSource * 131) ^ (HudSlots.tempSource * 521);
-            if (sig != lastSig || (now - lastDrawMs) >= 500L) {
-                lastSig = sig;
-                lastDrawMs = now;
-                invalidate();
+            if (getVisibility() == View.VISIBLE) {
+                long now = System.currentTimeMillis();
+                int sig = MainActivity.hudSignature(ObdService.DATA) ^ (HudSlots.rpmSource * 7)
+                    ^ (HudSlots.pwrSource * 31) ^ (HudSlots.fuelSource * 131) ^ (HudSlots.tempSource * 521);
+                if (sig != lastSig || (now - lastDrawMs) >= 500L) {
+                    lastSig = sig;
+                    lastDrawMs = now;
+                    invalidate();
+                }
             }
             h.postDelayed(this, 180);
         }
@@ -63,38 +77,84 @@ public final class HudOverlay extends View {
         return instance != null;
     }
 
+    public static boolean isVisibleNow() {
+        return instance != null && instance.getVisibility() == View.VISIBLE;
+    }
+
+    /** Temporarily hides/restores the floating window while MainActivity popups/options are open. */
+    public static void setTemporarilyHidden(boolean hidden) {
+        final HudOverlay v = instance;
+        if (v == null) return;
+        v.h.post(new Runnable() {
+            @Override public void run() {
+                v.setVisibility(hidden ? View.GONE : View.VISIBLE);
+                if (!hidden) v.invalidate();
+            }
+        });
+    }
+
+    /** Toggles visibility (minimize / restore on top in last position & size). */
+    public static void toggleVisible(Context ctx) {
+        if (instance == null) {
+            show(ctx);
+        } else {
+            boolean showNow = (instance.getVisibility() != View.VISIBLE);
+            setTemporarilyHidden(!showNow);
+        }
+    }
+
+    private static int maxWidthPx(Context ctx) {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int maxByW = dm.widthPixels;
+        int maxByH = Math.round(dm.heightPixels * (HudV3.COMPACT_W / HudV3.COMPACT_H));
+        return Math.max(160, Math.min(maxByW, maxByH));
+    }
+
+    private static int minWidthPx(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        return Math.max(120, Math.round(115f * Math.min(d, 2.0f)));
+    }
+
+    private static int defaultWidthPx(Context ctx) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+        float baseScale = d <= 1.25f ? 1.0f : (d * 0.65f);
+        return Math.min(maxWidthPx(ctx), Math.round(HudV3.COMPACT_W * baseScale));
+    }
+
     public static int getScalePct(Context ctx) {
         SharedPreferences p = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return Math.max(60, Math.min(180, p.getInt("scale_pct", 100)));
+        int defW = defaultWidthPx(ctx);
+        int w = p.getInt("w_px", defW);
+        return Math.max(50, Math.round(100f * w / Math.max(1, defW)));
     }
 
     public static void setScalePct(Context ctx, int pct) {
-        pct = Math.max(60, Math.min(180, pct));
+        int defW = defaultWidthPx(ctx);
+        int targetW = Math.round(defW * (pct / 100f));
+        setWidthPx(ctx, targetW);
+    }
+
+    public static void setWidthPx(Context ctx, int targetW) {
+        int minW = minWidthPx(ctx);
+        int maxW = maxWidthPx(ctx);
+        int w = Math.max(minW, Math.min(maxW, targetW));
+        int hPx = Math.round(w * (HudV3.COMPACT_H / HudV3.COMPACT_W));
         ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt("scale_pct", pct).apply();
+            .edit().putInt("w_px", w).apply();
         if (instance != null && wm != null && lp != null) {
-            int[] sz = computeSizePx(ctx, pct);
-            lp.width = sz[0];
-            lp.height = sz[1];
+            instance.maximized = false;
+            lp.width = w;
+            lp.height = hPx;
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
             instance.invalidate();
         }
     }
 
-    private static int[] computeSizePx(Context ctx, int pct) {
-        // On K2401 (1280x720, density ~1.0): 100% = 195x330 px.
-        // On phones (high density): scale gently with density (~0.62 * density) so 100% is ~185dp wide.
-        float d = ctx.getResources().getDisplayMetrics().density;
-        float baseScale = d <= 1.25f ? 1.0f : (d * 0.62f);
-        float f = baseScale * (pct / 100f);
-        return new int[] {
-            Math.round(HudV3.COMPACT_W * f),
-            Math.round(HudV3.COMPACT_H * f)
-        };
-    }
-
     public static boolean show(Context ctx) {
-        if (instance != null) return true;
+        if (instance != null) {
+            setTemporarilyHidden(false);
+            return true;
+        }
         Context app = ctx.getApplicationContext();
         HudSlots.load(app);
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(app)) {
@@ -104,9 +164,11 @@ public final class HudOverlay extends View {
         try {
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
             HudOverlay v = new HudOverlay(app);
-            int[] sz = computeSizePx(app, getScalePct(app));
+            int w = v.sp.getInt("w_px", defaultWidthPx(app));
+            w = Math.max(minWidthPx(app), Math.min(maxWidthPx(app), w));
+            int hPx = Math.round(w * (HudV3.COMPACT_H / HudV3.COMPACT_W));
             lp = new WindowManager.LayoutParams(
-                sz[0], sz[1],
+                w, hPx,
                 Build.VERSION.SDK_INT >= 26
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : WindowManager.LayoutParams.TYPE_PHONE,
@@ -114,12 +176,12 @@ public final class HudOverlay extends View {
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
-            lp.x = v.sp.getInt("x", 12);
-            lp.y = v.sp.getInt("y", 40);
+            lp.x = v.sp.getInt("x", 10);
+            lp.y = v.sp.getInt("y", 24);
             wm.addView(v, lp);
             instance = v;
             v.h.post(v.ticker);
-            Log.i(TAG, "floating HUD shown " + sz[0] + "x" + sz[1] + " at " + lp.x + "," + lp.y);
+            Log.i(TAG, "floating HUD shown " + w + "x" + hPx + " at " + lp.x + "," + lp.y);
             return true;
         } catch (Exception e) {
             Log.e(TAG, "floating HUD failed", e);
@@ -133,6 +195,7 @@ public final class HudOverlay extends View {
         instance = null;
         if (v != null) {
             v.h.removeCallbacks(v.ticker);
+            if (v.pendingSingleTap != null) v.h.removeCallbacks(v.pendingSingleTap);
             try { if (wm != null) wm.removeView(v); } catch (Exception ignored) {}
             Log.i(TAG, "floating HUD hidden");
         }
@@ -143,15 +206,42 @@ public final class HudOverlay extends View {
         if (v != null) v.postInvalidate();
     }
 
+    private void toggleMaximize() {
+        Context app = getContext().getApplicationContext();
+        DisplayMetrics dm = app.getResources().getDisplayMetrics();
+        if (!maximized) {
+            savedX = lp.x;
+            savedY = lp.y;
+            savedW = lp.width;
+            savedH = lp.height;
+            int maxW = maxWidthPx(app);
+            int maxH = Math.round(maxW * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+            lp.width = maxW;
+            lp.height = maxH;
+            // On landscape (car radio), keep it flush left; on portrait phone, center it
+            lp.x = dm.widthPixels > dm.heightPixels ? 0 : Math.max(0, (dm.widthPixels - maxW) / 2);
+            lp.y = Math.max(0, (dm.heightPixels - maxH) / 2);
+            maximized = true;
+        } else {
+            lp.x = savedX;
+            lp.y = savedY;
+            lp.width = savedW;
+            lp.height = savedH;
+            maximized = false;
+        }
+        try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+        invalidate();
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         v3.drawCompact(c, w, h, ObdService.DATA, true);
-        // Subtle diagonal resize grip lines in the bottom-right corner
-        gripPaint.setColor(resizing ? 0xFF38BDF8 : 0x8894A3B8);
+        // Diagonal resize grip lines in the bottom-right corner
+        gripPaint.setColor(resizing ? 0xFF38BDF8 : 0xAA94A3B8);
         gripPaint.setStrokeWidth(Math.max(2f, w * 0.012f));
-        gripPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-        float g1 = Math.max(8f, w * 0.055f), g2 = Math.max(15f, w * 0.105f);
+        gripPaint.setStrokeCap(Paint.Cap.ROUND);
+        float g1 = Math.max(9f, w * 0.055f), g2 = Math.max(17f, w * 0.105f);
         c.drawLine(w - g1, h - 4f, w - 4f, h - g1, gripPaint);
         c.drawLine(w - g2, h - 4f, w - 4f, h - g2, gripPaint);
     }
@@ -167,7 +257,7 @@ public final class HudOverlay extends View {
                 startW = lp.width;
                 startH = lp.height;
                 moved = false;
-                float corner = Math.max(28f, getWidth() * 0.18f);
+                float corner = Math.max(32f, getWidth() * 0.20f);
                 resizing = (e.getX() >= getWidth() - corner && e.getY() >= getHeight() - corner);
                 if (resizing) invalidate();
                 return true;
@@ -177,11 +267,15 @@ public final class HudOverlay extends View {
                 if (!moved && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) moved = true;
                 if (moved) {
                     if (resizing) {
-                        int[] base = computeSizePx(getContext(), 100);
-                        int newW = Math.max(Math.round(base[0] * 0.60f), Math.min(Math.round(base[0] * 1.80f), startW + dx));
+                        int minW = minWidthPx(getContext());
+                        int maxW = maxWidthPx(getContext());
+                        // Use whichever drag axis is larger so diagonal/vertical drags feel natural
+                        int delta = Math.abs(dx) >= Math.abs(dy) ? dx : Math.round(dy * (HudV3.COMPACT_W / HudV3.COMPACT_H));
+                        int newW = Math.max(minW, Math.min(maxW, startW + delta));
                         int newH = Math.round(newW * (HudV3.COMPACT_H / HudV3.COMPACT_W));
                         lp.width = newW;
                         lp.height = newH;
+                        maximized = false;
                         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
                         invalidate();
                     } else {
@@ -196,20 +290,50 @@ public final class HudOverlay extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (resizing) {
                     resizing = false;
-                    int[] base = computeSizePx(getContext(), 100);
-                    int pct = Math.max(60, Math.min(180, Math.round(100f * lp.width / Math.max(1, base[0]))));
-                    sp.edit().putInt("scale_pct", pct).apply();
+                    sp.edit().putInt("w_px", lp.width).apply();
                     invalidate();
                     return true;
                 }
                 if (moved) {
-                    sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
+                    if (!maximized) {
+                        sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
+                    }
                     return true;
                 }
-                handleTap(e.getX(), e.getY());
+                handleTapOrDoubleTap(e.getX(), e.getY());
                 return true;
             default:
                 return false;
+        }
+    }
+
+    private void handleTapOrDoubleTap(final float x, final float y) {
+        // Double-tap on speed/coach area toggles instant full-height <-> user-saved size!
+        boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitCoach.contains(x, y);
+        long now = System.currentTimeMillis();
+        if (isZoomZone && (now - lastTapMs) < 320L
+                && Math.hypot(x - lastTapX, y - lastTapY) < 80f) {
+            if (pendingSingleTap != null) {
+                h.removeCallbacks(pendingSingleTap);
+                pendingSingleTap = null;
+            }
+            lastTapMs = 0L;
+            toggleMaximize();
+            return;
+        }
+        if (isZoomZone) {
+            lastTapMs = now;
+            lastTapX = x;
+            lastTapY = y;
+            pendingSingleTap = new Runnable() {
+                @Override public void run() {
+                    pendingSingleTap = null;
+                    handleTap(x, y);
+                }
+            };
+            h.postDelayed(pendingSingleTap, 280L);
+        } else {
+            handleTap(x, y);
         }
     }
 
@@ -240,6 +364,8 @@ public final class HudOverlay extends View {
         else if (v3.hitDtc.contains(x, y)) popup = "dtc";
         else if (v3.hitTop.contains(x, y)) popup = "bt";
         if (popup != null) {
+            // Hide the floating window immediately so it NEVER covers the opened popup/options!
+            setTemporarilyHidden(true);
             Intent mi = new Intent(app, MainActivity.class);
             mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             mi.putExtra(MainActivity.EXTRA_POPUP, popup);

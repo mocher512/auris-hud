@@ -243,11 +243,13 @@ public final class HudPill extends View {
                     sp.edit().putInt("pill_x", lp.x).putInt("pill_y", lp.y).apply();
                 } else if (!longFired && e.getAction() == MotionEvent.ACTION_UP) {
                     if (downTop) {
-                        Log.i(TAG, "tap HUD - restoring the split");
-                        // The script runs in its own session (setsid) and the calling shell stays alive for a
-                        // second. A plain "nohup ... &" was killed together with the calling shell whenever the
-                        // shell exited before the script had detached - measured on the radio: 8 taps of 10 lost.
-                        LocalAdb.runShellAsync("trap '' HUP; setsid /system/bin/sh /data/local/tmp/autoha.sh </dev/null >/dev/null 2>&1 & sleep 1", null);
+                        if (HudSlots.floatingEnabled) {
+                            Log.i(TAG, "tap HUD - toggle floating HUD");
+                            HudOverlay.toggleVisible(getContext());
+                        } else {
+                            Log.i(TAG, "tap HUD - restoring the split");
+                            LocalAdb.runShellAsync("trap '' HUP; setsid /system/bin/sh /data/local/tmp/autoha.sh </dev/null >/dev/null 2>&1 & sleep 1", null);
+                        }
                     } else if (CamOverlay.isShown()) {
                         CamOverlay.hide("pill");
                     } else {
