@@ -50,14 +50,16 @@ final class DemoSim {
         d.instantFuelLkwh = 0f;
 
         switch (phase) {
-            case 0: // ROZGRZEWANIE (S1b -> S2)
-                d.warmupStage = u < 0.5f ? "S1b" : "S2";
+            case 0: // S1a KATALIZATOR -> S1b ROZGRZEWANIE
+                boolean s1a = u < 0.5f;
+                d.warmupStage = s1a ? "S1a" : "S1b";
                 d.speedKmh = 0;
-                d.iceTempC = Math.round(33 + u * 11f);
+                d.iceTempC = Math.round(30 + u * 9f);
                 d.iceRpm = 1310 + Math.round(wave * 30);
-                d.icePowerKw = 3.2f;
-                d.hvPowerKw = -2.4f;
-                d.instantFuelLh = 1.4f;
+                d.icePowerKw = s1a ? 1.8f : 3.4f;
+                d.hvPowerKw = s1a ? -0.9f : -2.6f;
+                d.instantFuelLh = s1a ? 1.6f : 1.3f;
+                d.instantFuelLkwh = s1a ? 0.78f : 0.36f;
                 d.instantFuelL100 = 0f;
                 d.socPct = 53.5f + u * 1.2f;
                 d.mg1Rpm = 4720; d.mg1TrqNm = -8f;

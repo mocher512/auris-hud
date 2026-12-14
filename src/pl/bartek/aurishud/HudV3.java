@@ -191,13 +191,15 @@ final class HudV3 {
             if (standing) {
                 boolean charging = d.hvPowerKw < -0.3f;
                 boolean warm = isWarmup(d.warmupStage);
-                b.pal = BLUE;
-                b.word = warm ? (en ? "WARM UP" : "ROZGRZEWANIE") : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ"));
+                boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
+                b.pal = isS1a ? AMBER : BLUE;
+                b.word = isS1a
+                    ? (en ? "CAT HEAT" : "KATALIZATOR")
+                    : (warm ? (en ? "WARM UP" : "ROZGRZEWANIE") : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ")));
                 if (warm && d.iceTempC > -90) {
                     b.kind = K_REGEN;
                     b.barFrac = clamp01((d.iceTempC - 10f) / 60f);
-                    b.barCol = 0xFF40A9FF;
-                    b.word = d.iceTempC + "°C → 70°";
+                    b.barCol = isS1a ? 0xFFFF9100 : 0xFF40A9FF;
                 } else {
                     b.kind = K_TEXT;
                     b.line1 = (d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C · ") : "")
@@ -207,7 +209,7 @@ final class HudV3 {
                 b.big = charging
                     ? ("+" + fmtKw(-d.hvPowerKw) + " kW")
                     : (fmtKw(Math.max(0f, d.icePowerKw)) + " kW");
-                b.bigCol = BLUE[2];
+                b.bigCol = b.pal[2];
                 return b;
             }
             if (engineBraking) {
@@ -432,8 +434,11 @@ final class HudV3 {
             text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
         } else {
+            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
-                ? (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE") : b.word;
+                ? (isS1a ? (HudSlots.hudLang == 2 ? "CAT HEAT" : "KATALIZATOR")
+                         : (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE"))
+                : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 18f : 22f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
@@ -443,18 +448,21 @@ final class HudV3 {
         float barTop = r2Bot + 8f, barBot = botY - 10f;
         boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
         if (warmBar) {
+            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             int targetC = d.iceTempC < 40 ? 40 : 70;
             float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
             tmp.set(ix1, barTop, ix2, barBot);
-            pFill.setColor(0xFF10202E);
+            pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
             c.drawRoundRect(tmp, 8f, 8f, pFill);
             float fw = (ix2 - ix1) * frac;
             if (fw > 2f) {
                 tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
-                pFill.setColor(0xFF40A9FF);
+                pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
                 c.drawRoundRect(tmp, 8f, 8f, pFill);
             }
-            drawBarCenterText(c, ix1, ix2, barTop, barBot, d.iceTempC + "° → " + targetC + "°");
+            int etaW = computeWarmupEtaPct(d, isS1a);
+            String barLbl = d.iceTempC + "° → " + targetC + "°" + (etaW > 0 ? (" · η " + etaW + "%") : "");
+            drawBarCenterText(c, ix1, ix2, barTop, barBot, barLbl);
         } else {
             drawCoach(c, ix1, ix2, barTop, barBot, barBot + 10f, 13f, b);
             if (b.kind == K_BRAKE_HARD) {
@@ -519,33 +527,8 @@ final class HudV3 {
             text(c, "°", bx1 + 7f + btW, btCy - btSz * 0.12f, 11f, LBL, Paint.Align.LEFT, tfBlack);
         }
 
-        float fcR = 11.5f;
-        float fcX = bx2 - 16f, fcY = btCy;
-        String fanTxt;
-        int fanBd, fanBg;
-        if (d.hvFanManual == -2) {
-            fanTxt = "T"; fanBd = 0xFF40A9FF; fanBg = 0x3840A9FF;
-        } else if (d.hvFanManual >= 0) {
-            fanTxt = String.valueOf(d.hvFanManual);
-            fanBd = d.hvFanManual >= 5 ? 0xFFFFC400 : 0xFF38BDF8;
-            fanBg = d.hvFanManual >= 5 ? 0x34FFC400 : 0x2C38BDF8;
-        } else {
-            fanTxt = d.hvFanSpeed > 0 ? String.valueOf(d.hvFanSpeed) : "A";
-            fanBd = d.hvFanSpeed > 0 ? 0xFF38BDF8 : 0xFF64748B;
-            fanBg = d.hvFanSpeed > 0 ? 0x2838BDF8 : 0x2864748B;
-        }
-        pFill.setColor(fanBg);
-        c.drawCircle(fcX, fcY, fcR, pFill);
-        pStroke.setColor(fanBd);
-        pStroke.setStrokeWidth(1.5f);
-        c.drawCircle(fcX, fcY, fcR, pStroke);
-        pStroke.setColor(0x44FFFFFF);
-        pStroke.setStrokeWidth(1.4f);
-        for (int k = 0; k < 3; k++) {
-            double ang = k * (Math.PI * 2.0 / 3.0) - Math.PI / 6.0;
-            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 8f, fcY + (float) Math.sin(ang) * 8f, pStroke);
-        }
-        text(c, fanTxt, fcX, fcY + 4f, 12f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+        // Swept 6-blade turbine fan icon (number of lit blades = current fan speed 0..6, hub shows A0..A6 / M3 / M6 / T)
+        drawTurbineFan(c, bx2 - 18f, btCy, 13.5f, d);
 
         // Bottom mini-row inside battery: Ambient (outside) + Intake (cabin)
         pFill.setColor(0x20FFFFFF);
@@ -737,8 +720,11 @@ final class HudV3 {
             text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
         } else {
+            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
-                ? (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE") : b.word;
+                ? (isS1a ? (HudSlots.hudLang == 2 ? "CAT HEAT" : "KATALIZATOR")
+                         : (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE"))
+                : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 19f : 23f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
@@ -749,18 +735,21 @@ final class HudV3 {
         float barTop = r2Bot + 4f, barBot = barTop + 32f + extraH;
         boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
         if (warmBar) {
+            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             int targetC = d.iceTempC < 40 ? 40 : 70;
             float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
             tmp.set(ix1, barTop, ix2, barBot);
-            pFill.setColor(0xFF10202E);
+            pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
             c.drawRoundRect(tmp, 8f, 8f, pFill);
             float fw = (ix2 - ix1) * frac;
             if (fw > 2f) {
                 tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
-                pFill.setColor(0xFF40A9FF);
+                pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
                 c.drawRoundRect(tmp, 8f, 8f, pFill);
             }
-            drawBarCenterText(c, ix1, ix2, barTop, barBot, d.iceTempC + "° → " + targetC + "°");
+            int etaW = computeWarmupEtaPct(d, isS1a);
+            String barLbl = d.iceTempC + "° → " + targetC + "°" + (etaW > 0 ? (" · η " + etaW + "%") : "");
+            drawBarCenterText(c, ix1, ix2, barTop, barBot, barLbl);
         } else {
             drawCoach(c, ix1, ix2, barTop, barBot, barBot + 12f, 13f, b);
             if (b.kind == K_BRAKE_HARD) {
@@ -829,35 +818,8 @@ final class HudV3 {
             text(c, "°", bx1 + 7f + btW, btCy - btSz * 0.12f, 11f, LBL, Paint.Align.LEFT, tfBlack);
         }
 
-        // Clickable Fan Circle with speed/mode badge (A / T / 0..6)
-        float fcR = 11.5f;
-        float fcX = bx2 - 17f, fcY = btCy;
-        String fanTxt;
-        int fanBd, fanBg;
-        if (d.hvFanManual == -2) {
-            fanTxt = "T"; fanBd = 0xFF40A9FF; fanBg = 0x3840A9FF;
-        } else if (d.hvFanManual >= 0) {
-            fanTxt = String.valueOf(d.hvFanManual);
-            fanBd = d.hvFanManual >= 5 ? 0xFFFFC400 : 0xFF38BDF8;
-            fanBg = d.hvFanManual >= 5 ? 0x34FFC400 : 0x2C38BDF8;
-        } else {
-            fanTxt = d.hvFanSpeed > 0 ? String.valueOf(d.hvFanSpeed) : "A";
-            fanBd = d.hvFanSpeed > 0 ? 0xFF38BDF8 : 0xFF64748B;
-            fanBg = d.hvFanSpeed > 0 ? 0x2838BDF8 : 0x2864748B;
-        }
-        pFill.setColor(fanBg);
-        c.drawCircle(fcX, fcY, fcR, pFill);
-        pStroke.setColor(fanBd);
-        pStroke.setStrokeWidth(1.5f);
-        c.drawCircle(fcX, fcY, fcR, pStroke);
-        // Subtle 3-blade fan hint behind letter
-        pStroke.setColor(0x44FFFFFF);
-        pStroke.setStrokeWidth(1.4f);
-        for (int k = 0; k < 3; k++) {
-            double ang = k * (Math.PI * 2.0 / 3.0) - Math.PI / 6.0;
-            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 8f, fcY + (float) Math.sin(ang) * 8f, pStroke);
-        }
-        text(c, fanTxt, fcX, fcY + 4f, 12f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+        // Swept 6-blade turbine fan icon (number of lit blades = current fan speed 0..6, hub shows A0..A6 / M3 / M6 / T)
+        drawTurbineFan(c, bx2 - 18f, btCy, 13.5f, d);
 
         // Bottom strip inside battery shell: Ambient (outside) + Intake (cabin) side-by-side
         pFill.setColor(0x20FFFFFF);
@@ -1140,23 +1102,78 @@ final class HudV3 {
         }
     }
 
-    /** Crisp vector car-cabin silhouette (car roof + seat inside) for cabin / HV battery intake temperature. */
+    /** Crisp vector passenger-seat icon (like car A/C button) for cabin / HV battery intake temperature. */
     private void drawCabinIcon(Canvas c, float x, float y, float w, float h, int color) {
-        engPath.reset();
-        // Car cabin outline (automotive A/C interior symbol)
-        engPath.moveTo(x + w * 0.06f, y + h * 0.78f);
-        engPath.lineTo(x + w * 0.14f, y + h * 0.42f);
-        engPath.lineTo(x + w * 0.34f, y + h * 0.12f);
-        engPath.lineTo(x + w * 0.72f, y + h * 0.12f);
-        engPath.lineTo(x + w * 0.88f, y + h * 0.44f);
-        engPath.lineTo(x + w * 0.94f, y + h * 0.78f);
-        engPath.close();
-        pStroke.setColor(color);
-        pStroke.setStrokeWidth(Math.max(1.2f, w * 0.10f));
-        c.drawPath(engPath, pStroke);
-        // Little seat / cabin interior silhouette inside
-        c.drawLine(x + w * 0.44f, y + h * 0.34f, x + w * 0.40f, y + h * 0.62f, pStroke);
-        c.drawLine(x + w * 0.40f, y + h * 0.62f, x + w * 0.64f, y + h * 0.62f, pStroke);
+        int cCol = color == SUB ? 0xFFFFD966 : color;
+        pFill.setColor(cCol);
+        c.drawCircle(x + w * 0.34f, y + h * 0.20f, Math.max(1.3f, w * 0.13f), pFill);
+        pStroke.setColor(cCol);
+        pStroke.setStrokeWidth(Math.max(1.3f, w * 0.12f));
+        pStroke.setStrokeCap(Paint.Cap.ROUND);
+        // Backrest + seat pan + leg
+        c.drawLine(x + w * 0.26f, y + h * 0.38f, x + w * 0.40f, y + h * 0.72f, pStroke);
+        c.drawLine(x + w * 0.40f, y + h * 0.72f, x + w * 0.76f, y + h * 0.72f, pStroke);
+        c.drawLine(x + w * 0.76f, y + h * 0.72f, x + w * 0.84f, y + h * 0.94f, pStroke);
+    }
+
+    /**
+     * Swept 6-blade turbine fan icon: blades are pitched ellipses (propeller look, not a flower),
+     * and the number of lit blades equals the active fan speed (0..6). Hub displays A0..A6 / M3 / M6 / T.
+     */
+    private void drawTurbineFan(Canvas c, float cx, float cy, float r, ObdData d) {
+        int speed;
+        String hubTxt;
+        int litCol, hubBd, hubTxtCol;
+        if (d.hvFanManual == -2) {
+            speed = Math.max(4, d.hvFanSpeed);
+            hubTxt = "T";
+            litCol = 0xFF40A9FF; hubBd = 0xFF40A9FF; hubTxtCol = 0xFFFFFFFF;
+        } else if (d.hvFanManual >= 0) {
+            speed = d.hvFanManual;
+            hubTxt = "M" + d.hvFanManual;
+            litCol = d.hvFanManual >= 5 ? 0xFFFFC400 : 0xFF38BDF8;
+            hubBd = litCol;
+            hubTxtCol = d.hvFanManual >= 5 ? 0xFFFFE57F : 0xFFFFFFFF;
+        } else {
+            speed = Math.max(0, Math.min(6, d.hvFanSpeed));
+            hubTxt = "A" + speed;
+            litCol = speed > 0 ? 0xFF38BDF8 : 0xFF64748B;
+            hubBd = speed > 0 ? 0xFF38BDF8 : 0xFF475569;
+            hubTxtCol = speed > 0 ? 0xFFFFFFFF : 0xFFCBD5E1;
+        }
+        int dimCol = 0xFF1F2E40;
+
+        // Draw 6 pitched elliptical propeller blades around the hub
+        for (int k = 0; k < 6; k++) {
+            boolean lit = (k < speed);
+            c.save();
+            c.translate(cx, cy);
+            c.rotate(k * 60f - 90f);
+            // Pitch the ellipse by +24° so it looks like an angled fan blade, not a symmetrical flower petal
+            c.translate(r * 0.54f, 0f);
+            c.rotate(24f);
+            tmp.set(-r * 0.44f, -r * 0.19f, r * 0.44f, r * 0.19f);
+            pFill.setColor(lit ? litCol : dimCol);
+            c.drawOval(tmp, pFill);
+            c.restore();
+        }
+
+        // Center hub with crisp mode+speed label (A0..A6 / M3 / M6 / T)
+        float hubR = r * 0.56f;
+        pFill.setColor(0xEE09121C);
+        c.drawCircle(cx, cy, hubR, pFill);
+        pStroke.setColor(hubBd);
+        pStroke.setStrokeWidth(1.3f);
+        c.drawCircle(cx, cy, hubR, pStroke);
+        text(c, hubTxt, cx, cy + 3.2f, 8.6f, hubTxtCol, Paint.Align.CENTER, tfBlack);
+    }
+
+    private static int computeWarmupEtaPct(ObdData d, boolean isS1a) {
+        if (d.instantFuelLkwh > 0.1f) {
+            float eta = (3600f / (d.instantFuelLkwh * 745f * 43f)) * 100f;
+            return Math.round(Math.max(8f, Math.min(40f, eta)));
+        }
+        return isS1a ? 12 : (d.iceTempC < 40 ? 24 : 31);
     }
 
     /** Computes live physical efficiency (%) for the active coach bar (ICE BSFC / EV I²R / Regen I²R). */

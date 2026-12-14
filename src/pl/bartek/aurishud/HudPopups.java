@@ -145,31 +145,26 @@ public final class HudPopups {
         return v;
     }
 
-    /** Crisp vector car-cabin icon view (car silhouette + seat) for cabin/intake temperature. */
+    /** Crisp vector passenger-seat icon view for cabin/intake temperature. */
     private static View makeCabinIconView(Context c, int sizeDp, final int color) {
         int sz = dp(c, sizeDp);
         View v = new View(c) {
             final Paint ps = new Paint(Paint.ANTI_ALIAS_FLAG);
-            final Path path = new Path();
+            final Paint pf = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas canvas) {
                 float w = getWidth(), h = getHeight();
-                path.reset();
-                path.moveTo(w * 0.06f, h * 0.78f);
-                path.lineTo(w * 0.14f, h * 0.42f);
-                path.lineTo(w * 0.34f, h * 0.12f);
-                path.lineTo(w * 0.72f, h * 0.12f);
-                path.lineTo(w * 0.88f, h * 0.44f);
-                path.lineTo(w * 0.94f, h * 0.78f);
-                path.close();
+                pf.setColor(color);
+                canvas.drawCircle(w * 0.34f, h * 0.22f, w * 0.12f, pf);
                 ps.setStyle(Paint.Style.STROKE);
-                ps.setStrokeWidth(Math.max(2f, w * 0.09f));
+                ps.setStrokeWidth(Math.max(2f, w * 0.11f));
+                ps.setStrokeCap(Paint.Cap.ROUND);
                 ps.setColor(color);
-                canvas.drawPath(path, ps);
-                canvas.drawLine(w * 0.44f, h * 0.34f, w * 0.40f, h * 0.62f, ps);
-                canvas.drawLine(w * 0.40f, h * 0.62f, w * 0.64f, h * 0.62f, ps);
+                canvas.drawLine(w * 0.26f, h * 0.40f, w * 0.40f, h * 0.72f, ps);
+                canvas.drawLine(w * 0.40f, h * 0.72f, w * 0.76f, h * 0.72f, ps);
+                canvas.drawLine(w * 0.76f, h * 0.72f, w * 0.84f, h * 0.94f, ps);
             }
         };
-        v.setLayoutParams(new LinearLayout.LayoutParams(sz, Math.round(sz * 0.85f)));
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
         return v;
     }
 
@@ -264,7 +259,7 @@ public final class HudPopups {
                 if (icons[idx] == null) {
                     tile.addView(makeEngineIconView(act, 20, 0xFF7CFFB2));
                 } else if ("🌬".equals(icons[idx])) {
-                    tile.addView(makeCabinIconView(act, 21, 0xFFCBD5E1));
+                    tile.addView(makeCabinIconView(act, 21, 0xFFFFD966));
                 } else if ("⚡1".equals(icons[idx]) || "⚡2".equals(icons[idx])) {
                     String tag = "⚡1".equals(icons[idx]) ? "1" : "2";
                     tile.addView(makeMotorIconView(act, 21, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
