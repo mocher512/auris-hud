@@ -589,15 +589,20 @@ final class HudV3 {
     }
 
     /**
-     * OLED burn-in protection: subtle drifting black micro-dots across bright elements
-     * so physical subpixels continuously take micro-breaks without hurting legibility.
+     * OLED burn-in protection: gentle 12% dim + tiny ~1.5 physical-pixel drifting micro-dots
+     * so bright elements stay crisp and comfortable to look at while subpixels rest continuously.
      */
     private void drawOledDots(Canvas c, float w, float h, long now) {
-        final float step = 9.5f;
-        final float r = 1.35f;
-        float dx = (float) ((now / 280.0) % step);
-        float dy = (float) ((now / 460.0) % step);
-        pFill.setColor(0xD4000000);
+        // Subtle uniform dim layer
+        pFill.setColor(0x1C000000);
+        c.drawRect(0f, 0f, w, h, pFill);
+
+        // Ultra-fine ~1.5 physical-pixel dots (never giant polka dots on high-DPI phones!)
+        final float step = 14f;
+        final float r = Math.max(0.25f, 0.85f / Math.max(1f, scale));
+        float dx = (float) ((now / 360.0) % step);
+        float dy = (float) ((now / 580.0) % step);
+        pFill.setColor(0x58000000);
         int row = 0;
         for (float y = dy - step; y < h + step; y += step, row++) {
             float xOff = (row & 1) == 0 ? 0f : (step * 0.5f);

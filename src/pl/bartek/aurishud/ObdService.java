@@ -81,6 +81,7 @@ public class ObdService extends Service {
     private int initFailStreak = 0;
     private BufferedWriter elmLogWriter = null;
     private BluetoothSocket activeSocket;
+    private UsbElmTransport activeUsb;
     private InputStream inStream;
     private OutputStream outStream;
     private String currentHeader = "";
@@ -225,11 +226,11 @@ public class ObdService extends Service {
     private void startForegroundNotification() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(
-                CHANNEL_ID, "Auris HUD OBD", NotificationManager.IMPORTANCE_LOW);
+                CHANNEL_ID, "Hybrid HUD OBD", NotificationManager.IMPORTANCE_LOW);
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
             Notification n = new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Auris HUD")
+                .setContentTitle("Hybrid HUD")
                 .setContentText("Połączenie OBD-II w tle")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .build();
@@ -261,14 +262,54 @@ public class ObdService extends Service {
             }
         }
         while (running) {
+            if (HudSlots.demoMode) {
+                closeSocketQuietly();
+                DemoSim.reset();
+                while (running && HudSlots.demoMode) {
+                    DemoSim.tick(DATA);
+                    sleepMs(200);
+                }
+                DATA.connected = false;
+                DATA.canResponding = false;
+                DATA.fps = 0f;
+                DATA.refreshHz = 0f;
+                DATA.statusText = "Tryb Demo wyłączony";
+                continue;
+            }
             forceReconnect = false;
             DATA.connected = false;
             DATA.fps = 0f;
 
+            // Check USB ELM327 first if explicitly chosen ("USB:...") or if no BT device is paired
+            android.hardware.usb.UsbDevice usbDev = resolveTargetUsbDevice();
+            if (usbDev != null) {
+                DATA.adapterName = UsbElmTransport.deviceLabel(usbDev);
+                DATA.adapterAddress = UsbElmTransport.deviceId(usbDev);
+                DATA.reconnecting = true;
+                DATA.statusText = "USB: " + DATA.adapterName + "...";
+                if (!connectUsbAndInit(usbDev)) {
+                    DATA.statusText = "Czekam na USB ELM (" + DATA.adapterName + ")...";
+                    sleepMs(2000);
+                    continue;
+                }
+                DATA.connected = true;
+                DATA.reconnecting = false;
+                DATA.statusText = "USB: " + DATA.adapterName + (DATA.isStn ? " (STN)" : "");
+                pollingLoop();
+                closeSocketQuietly();
+                closeLogQuietly();
+                DATA.connected = false;
+                DATA.canResponding = false;
+                DATA.fps = 0f;
+                DATA.refreshHz = 0f;
+                if (running) sleepMs(1200);
+                continue;
+            }
+
             BluetoothDevice dev = resolveTargetDevice();
             if (dev == null) {
                 DATA.reconnecting = true;
-                DATA.statusText = "Brak sparowanego ELM";
+                DATA.statusText = "Brak adaptera ELM (BT/USB)";
                 sleepMs(2500);
                 continue;
             }
@@ -340,6 +381,48 @@ public class ObdService extends Service {
                 sleepMs(1500);
             }
         }
+    }
+
+    private android.hardware.usb.UsbDevice resolveTargetUsbDevice() {
+        List<android.hardware.usb.UsbDevice> list = UsbElmTransport.listDevices(this);
+        if (list.isEmpty()) return null;
+        if (targetMac != null && targetMac.startsWith("USB:")) {
+            for (android.hardware.usb.UsbDevice d : list) {
+                if (targetMac.equals(UsbElmTransport.deviceId(d))) return d;
+            }
+            return list.get(0);
+        }
+        // Auto-use USB ELM if no Bluetooth adapter is paired/configured
+        if (resolveTargetDevice() == null) return list.get(0);
+        return null;
+    }
+
+    private boolean connectUsbAndInit(android.hardware.usb.UsbDevice dev) {
+        android.hardware.usb.UsbManager um = (android.hardware.usb.UsbManager) getSystemService(USB_SERVICE);
+        if (um == null) return false;
+        if (!um.hasPermission(dev)) {
+            UsbElmTransport.requestPermission(this, dev);
+            DATA.statusText = "Zezwól na dostęp do USB ELM...";
+            return false;
+        }
+        int[] bauds = {115200, 38400, 500000};
+        for (int baud : bauds) {
+            if (!running || forceReconnect || HudSlots.demoMode) return false;
+            closeSocketQuietly();
+            UsbElmTransport t = UsbElmTransport.open(this, dev, baud);
+            if (t == null) continue;
+            activeUsb = t;
+            inStream = t.getInputStream();
+            outStream = t.getOutputStream();
+            startReaderThread(inStream);
+            sleepMs(250);
+            if (initElm()) {
+                elmLog("USB ELM gotowy @ " + baud + " baud: " + UsbElmTransport.deviceLabel(dev));
+                return true;
+            }
+            closeSocketQuietly();
+        }
+        return false;
     }
 
     private BluetoothDevice resolveTargetDevice() {
@@ -460,7 +543,7 @@ public class ObdService extends Service {
         int cycleCounter = 0;
         int consecutiveErrors = 0;
 
-        while (running && !forceReconnect) {
+        while (running && !forceReconnect && !HudSlots.demoMode) {
             cycleCounter++;
             long cycleStart = System.currentTimeMillis();
             long now = cycleStart;
@@ -1572,6 +1655,7 @@ public class ObdService extends Service {
         try { if (inStream != null) inStream.close(); } catch (Exception ignored) {}
         try { if (outStream != null) outStream.close(); } catch (Exception ignored) {}
         try { if (activeSocket != null) activeSocket.close(); } catch (Exception ignored) {}
+        try { if (activeUsb != null) activeUsb.close(); } catch (Exception ignored) {}
         if (readerThread != null) {
             try { readerThread.interrupt(); } catch (Exception ignored) {}
             readerThread = null;
@@ -1580,6 +1664,7 @@ public class ObdService extends Service {
         inStream = null;
         outStream = null;
         activeSocket = null;
+        activeUsb = null;
         currentHeader = "";
         currentFilter = "";
     }

@@ -82,17 +82,30 @@ public final class HudOptions {
         }
     }
 
-    // ------------------------------------------------------------------ BT Picker (overlay-safe)
+    // ------------------------------------------------------------------ BT + USB Picker (overlay-safe)
     public static void showBtPicker(final Context ctx) {
         final Context dCtx = HudPopups.dialogContext(ctx);
         BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
         final List<String> labels = new ArrayList<String>();
         final List<String> macs = new ArrayList<String>();
         final List<String> names = new ArrayList<String>();
+        final List<android.hardware.usb.UsbDevice> usbDevs = new ArrayList<android.hardware.usb.UsbDevice>();
 
         labels.add("↻ Ponów połączenie teraz");
         macs.add("");
         names.add("");
+        usbDevs.add(null);
+
+        // Connected USB ELM327 adapters (FTDI / CH340 / CP210x / PL2303 / CDC-ACM)
+        List<android.hardware.usb.UsbDevice> usbs = UsbElmTransport.listDevices(ctx);
+        for (android.hardware.usb.UsbDevice ud : usbs) {
+            String lbl = UsbElmTransport.deviceLabel(ud);
+            String id = UsbElmTransport.deviceId(ud);
+            labels.add("🔌 USB: " + lbl + " (" + id.substring(4) + ")");
+            macs.add(id);
+            names.add(lbl);
+            usbDevs.add(ud);
+        }
 
         if (bt != null) {
             try {
@@ -101,18 +114,23 @@ public final class HudOptions {
                     for (BluetoothDevice d : bonded) {
                         String n = d.getName();
                         if (n == null || n.isEmpty()) n = d.getAddress();
-                        labels.add(n + " (" + d.getAddress() + ")");
+                        labels.add("ᛒ " + n + " (" + d.getAddress() + ")");
                         macs.add(d.getAddress());
                         names.add(n);
+                        usbDevs.add(null);
                     }
                 }
             } catch (Exception ignored) {}
         }
 
         AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Adapter OBD-II (Bluetooth)")
+            .setTitle("Adapter OBD-II (Bluetooth / USB)")
             .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
+                    android.hardware.usb.UsbDevice ud = usbDevs.get(which);
+                    if (ud != null) {
+                        UsbElmTransport.requestPermission(ctx, ud);
+                    }
                     Intent i = new Intent(ctx.getApplicationContext(), ObdService.class);
                     i.setAction(ObdService.ACTION_RECONNECT);
                     if (!macs.get(which).isEmpty()) {
@@ -394,6 +412,18 @@ public final class HudOptions {
                 }
             });
         dispCard.addView(makeDivider(dCtx, dp));
+        final TextView btnDemo = makePillToggle(dCtx, "🎮  Tryb Demo (symulacja jazdy)",
+            "Dynamiczne dane EV / ICE / rekuperacji bez połączenia z autem", dp, dispCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.demoMode = !HudSlots.demoMode;
+                    HudSlots.save(dCtx);
+                    if (onRedraw != null) onRedraw.run();
+                    HudOverlay.forceRedraw();
+                    if (activeSync != null) activeSync.run();
+                }
+            });
+        dispCard.addView(makeDivider(dCtx, dp));
         final TextView btnCsvLog = makePillToggle(dCtx, "📝  Zapis logu CSV",
             "Zapamiętuje stan po restarcie aplikacji", dp, dispCard,
             new View.OnClickListener() {
@@ -432,7 +462,7 @@ public final class HudOptions {
             ? ("Połączono: " + ObdService.DATA.statusText + " · kliknij, aby zmienić")
             : "Wybierz sparowany adapter lub ponów połączenie";
         tabObd.addView(makeActionTile(dCtx,
-            "🔌  Adapter OBD-II (Bluetooth)",
+            "🔌  Adapter OBD-II (Bluetooth / USB)",
             btSub,
             "#162232", "#40C4FF", "#B3E5FC", dp,
             new View.OnClickListener() {
@@ -679,6 +709,7 @@ public final class HudOptions {
             @Override public void run() {
                 ObdData d = ObdService.DATA;
                 stylePill(btnOled, HudSlots.oledProtect ? 1 : 0, false, dp);
+                stylePill(btnDemo, HudSlots.demoMode ? 1 : 0, false, dp);
                 stylePill(btnCsvLog, d.loggingEnabled ? 1 : 0, false, dp);
                 stylePill(btnRevSingle, d.revSingleBeep, d.customBusy || !d.connected, dp);
                 stylePill(btnSeatBelt, d.seatBeltBeep, d.customBusy || !d.connected, dp);
