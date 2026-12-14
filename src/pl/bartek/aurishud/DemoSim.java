@@ -2,8 +2,8 @@ package pl.bartek.aurishud;
 
 /**
  * Dynamic live driving simulator for Hybrid HUD Demo Mode.
- * Smoothly cycles through all Auris Gen 3 HSD states so every HUD widget and popup
- * (Temperatures, Fuel/Trip, eCVT 5x4 matrix, 14-block HV battery) can be previewed live.
+ * Smoothly cycles through all Auris Gen 3 HSD states (including IDLE CHECK and Engine Overheat)
+ * so every HUD widget and popup can be previewed live.
  */
 final class DemoSim {
     private static long startMs = 0L;
@@ -17,9 +17,9 @@ final class DemoSim {
     static void tick(ObdData d) {
         long now = System.currentTimeMillis();
         if (startMs == 0L) startMs = now;
-        double t = ((now - startMs) / 1000.0) % 36.0; // 36 s smooth cycle (8 phases x 4.5 s)
-        int phase = (int) (t / 4.5);
-        float u = (float) ((t - phase * 4.5) / 4.5); // 0..1 within phase
+        double t = ((now - startMs) / 1000.0) % 40.0; // 40 s smooth cycle (10 phases x 4.0 s)
+        int phase = (int) (t / 4.0);
+        float u = (float) ((t - phase * 4.0) / 4.0); // 0..1 within phase
         float wave = (float) Math.sin(u * Math.PI);
 
         d.connected = true;
@@ -34,7 +34,7 @@ final class DemoSim {
         d.hvVoltageV = 214.5f + wave * 6f;
         d.ambTempC = 14;
         d.hvIntakeTempC = 22;
-        d.hvTempMaxC = 31 + (phase >= 4 ? 2 : 0);
+        d.hvTempMaxC = 31 + (phase >= 5 ? 2 : 0);
         d.invTempC = 44 + (int) (wave * 7);
         d.mg1TempC = 52 + (int) (wave * 6);
         d.mg2TempC = 58 + (int) (wave * 8);
@@ -47,76 +47,90 @@ final class DemoSim {
         d.warmupStage = "S4";
         d.iceTempC = 86;
         d.accelPedalPct = 18f;
+        d.instantFuelLkwh = 0f;
 
         switch (phase) {
-            case 0: // WARM UP (S1b -> S2)
+            case 0: // ROZGRZEWANIE (S1b -> S2)
                 d.warmupStage = u < 0.5f ? "S1b" : "S2";
                 d.speedKmh = 0;
                 d.iceTempC = Math.round(33 + u * 11f);
                 d.iceRpm = 1310 + Math.round(wave * 30);
                 d.icePowerKw = 3.2f;
-                d.hvPowerKw = -2.4f; // charging battery (+2.4 kW displayed)
+                d.hvPowerKw = -2.4f;
                 d.instantFuelLh = 1.4f;
                 d.instantFuelL100 = 0f;
                 d.socPct = 53.5f + u * 1.2f;
                 d.mg1Rpm = 4720; d.mg1TrqNm = -8f;
                 d.mg2Rpm = 0; d.mg2TrqNm = 0f;
                 break;
-            case 1: // JAZDA EV / GLIDE
+            case 1: // IDLE CHECK (S3 -> S4)
+                d.warmupStage = "S3";
+                d.speedKmh = 0;
+                d.iceTempC = 71;
+                d.iceRpm = 980 + Math.round(wave * 20);
+                d.icePowerKw = 1.4f;
+                d.hvPowerKw = -0.6f;
+                d.instantFuelLh = 0.8f;
+                d.instantFuelL100 = 0f;
+                d.socPct = 56.0f;
+                d.mg1Rpm = 3520; d.mg1TrqNm = -4f;
+                d.mg2Rpm = 0; d.mg2TrqNm = 0f;
+                break;
+            case 2: // JAZDA EV / GLIDE
                 d.speedKmh = Math.round(32 + u * 14f);
                 d.iceRpm = 0;
                 d.icePowerKw = 0f;
-                d.hvPowerKw = 3.5f + wave * 4.5f; // discharging (-3.5..-8 kW)
+                d.hvPowerKw = 3.2f + wave * 4.2f;
                 d.instantFuelL100 = 0f;
                 d.instantFuelLh = 0f;
                 d.socPct = 61.0f - u * 0.6f;
                 d.mg1Rpm = -Math.round(d.speedKmh * 34f); d.mg1TrqNm = 0f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 26f + wave * 14f;
                 break;
-            case 2: // MAX EV (amber)
+            case 3: // MAX EV (amber)
                 d.speedKmh = Math.round(46 + u * 10f);
                 d.iceRpm = 0;
                 d.icePowerKw = 0f;
-                d.hvPowerKw = 12.2f + wave * 3.0f;
+                d.hvPowerKw = 13.5f + wave * 4.5f;
                 d.instantFuelL100 = 0f;
                 d.socPct = 58.2f - u * 1.0f;
                 d.mg1Rpm = -Math.round(d.speedKmh * 34f); d.mg1TrqNm = 0f;
-                d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 48f + wave * 12f;
+                d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 52f + wave * 14f;
                 break;
-            case 3: // OPTIMUM (green thumb!)
+            case 4: // OPTIMUM (green thumb!)
                 d.speedKmh = Math.round(64 + u * 18f);
                 d.iceRpm = 1780 + Math.round(wave * 240);
                 d.icePowerKw = 15.5f + wave * 5.0f;
                 d.hvPowerKw = -1.8f + wave * 2.5f;
                 d.instantFuelL100 = 4.3f + wave * 0.6f;
-                d.instantFuelLkwh = 0.24f;
+                d.instantFuelLkwh = 0.242f;
                 d.socPct = 59.0f + u * 0.8f;
                 d.mg1Rpm = 1850; d.mg1TrqNm = -26f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 32f;
                 break;
-            case 4: // + GAZU (low ICE load)
+            case 5: // DODAJ / DAJ MU (low ICE load)
                 d.speedKmh = Math.round(78 + u * 8f);
                 d.iceRpm = 1320 + Math.round(wave * 110);
                 d.icePowerKw = 8.4f + wave * 2.2f;
                 d.hvPowerKw = -3.6f;
                 d.instantFuelL100 = 5.4f;
-                d.instantFuelLkwh = 0.29f;
+                d.instantFuelLkwh = 0.305f;
                 d.socPct = 60.2f + u * 0.6f;
                 d.mg1Rpm = 1120; d.mg1TrqNm = -17f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 18f;
                 break;
-            case 5: // - GAZU (high load / overtaking, 3-digit speed!)
+            case 6: // UJMIJ / PUŚĆ! (high load, 3-digit speed)
                 d.speedKmh = Math.round(98 + u * 16f);
                 d.iceRpm = 2780 + Math.round(wave * 420);
                 d.icePowerKw = 29.0f + wave * 9.0f;
                 d.hvPowerKw = 9.5f + wave * 6.0f;
                 d.instantFuelL100 = 8.2f + wave * 1.4f;
-                d.instantFuelLkwh = 0.28f;
+                d.instantFuelLkwh = 0.285f;
                 d.socPct = 57.5f - u * 1.4f;
                 d.mg1Rpm = 3100; d.mg1TrqNm = -34f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = 55f;
                 break;
-            case 6: // REKUPERACJA (green pure regen braking)
+            case 7: // REKUPERACJA (green pure regen braking)
                 d.speedKmh = Math.round(76 - u * 34f);
                 d.iceRpm = 0;
                 d.icePowerKw = 0f;
@@ -130,8 +144,8 @@ final class DemoSim {
                 d.mg1Rpm = -Math.round(d.speedKmh * 34f); d.mg1TrqNm = 0f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = -(35f + wave * 20f);
                 break;
-            default: // HAMUJ LŻEJ (red friction blend -> ODZYSK)
-                if (u < 0.65f) {
+            case 8: // HAMUJ LŻEJ -> ODZYSK
+                if (u < 0.55f) {
                     d.speedKmh = Math.round(58 - u * 28f);
                     d.iceRpm = 0;
                     d.icePowerKw = 0f;
@@ -142,15 +156,26 @@ final class DemoSim {
                     d.hvPowerKw = -18.5f;
                     d.socPct = 62.0f + u * 1.5f;
                 } else {
-                    d.speedKmh = Math.round(40 - (u - 0.65f) * 14f);
+                    d.speedKmh = Math.round(42 - (u - 0.55f) * 14f);
                     d.iceRpm = 0;
                     d.icePowerKw = 0f;
-                    d.hvPowerKw = -3.4f; // ODZYSK (blue)
+                    d.hvPowerKw = -4.2f; // ODZYSK (blue)
                     d.socPct = 63.5f;
                 }
                 d.instantFuelL100 = 0f;
                 d.mg1Rpm = -Math.round(d.speedKmh * 34f); d.mg1TrqNm = 0f;
                 d.mg2Rpm = Math.round(d.speedKmh * 74f); d.mg2TrqNm = -42f;
+                break;
+            default: // OVERHEAT ALARM (pulsing red warning!)
+                d.speedKmh = 84;
+                d.iceTempC = HudSlots.iceAlarmTempC + 3;
+                d.iceRpm = 2450;
+                d.icePowerKw = 22.0f;
+                d.hvPowerKw = 2.5f;
+                d.instantFuelL100 = 6.8f;
+                d.socPct = 58.0f;
+                d.mg1Rpm = 2200; d.mg1TrqNm = -24f;
+                d.mg2Rpm = 6200; d.mg2TrqNm = 28f;
                 break;
         }
 
@@ -165,13 +190,13 @@ final class DemoSim {
         d.sessionBrakesPure = 12;
 
         // Realistic 14-block HV battery voltages
-        d.batCheckStatus = "Demo · 14 bloków OK (ΔV 0.08 V)";
+        d.batCheckStatus = "Demo · 14 bloków OK (ΔV 0.14 V)";
         d.batMinIdx = 6;
-        d.batMaxIdx = 1;
+        d.batMaxIdx = 0;
         for (int i = 0; i < 14; i++) {
-            float base = 15.32f + (i == 1 ? 0.04f : (i == 6 ? -0.04f : ((i % 3) - 1) * 0.015f));
-            d.batBlockV[i] = base - d.hvPowerKw * 0.012f;
-            d.batBlockMohm[i] = 19 + (i % 4);
+            float off = (i == 0) ? 0.05f : (i == 6 ? -0.09f : (i == 4 || i == 9 ? -0.05f : ((i % 3) - 1) * 0.015f));
+            d.batBlockV[i] = 15.29f + off - d.hvPowerKw * 0.008f;
+            d.batBlockMohm[i] = (i == 6) ? 29 : ((i == 4 || i == 9) ? 25 : (19 + (i % 3)));
         }
     }
 }

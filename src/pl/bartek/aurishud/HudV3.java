@@ -135,7 +135,7 @@ final class HudV3 {
         if (iceOn) b.rpm = String.valueOf(Math.round(d.iceRpm / 10f) * 10);
         else b.evBadge = true;
 
-        if (d.iceTempC >= 95) {
+        if (d.iceTempC >= HudSlots.iceAlarmTempC) {
             b.pal = RED;
             b.pulse = true;
             b.word = (en ? "ENGINE " : "SILNIK ") + d.iceTempC + "°";
@@ -192,7 +192,7 @@ final class HudV3 {
                 boolean charging = d.hvPowerKw < -0.3f;
                 boolean warm = isWarmup(d.warmupStage);
                 b.pal = BLUE;
-                b.word = warm ? "WARM UP" : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ"));
+                b.word = warm ? (en ? "WARM UP" : "ROZGRZEWANIE") : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ"));
                 if (warm && d.iceTempC > -90) {
                     b.kind = K_REGEN;
                     b.barFrac = clamp01((d.iceTempC - 10f) / 60f);
@@ -399,10 +399,11 @@ final class HudV3 {
             } else {
                 int rVal, rCol;
                 String rPref = "";
+                String mTag = null;
                 if (rpmSrc == HudSlots.RPM_MG1) {
-                    rVal = d.mg1Rpm; rCol = BLUE[2]; rPref = "⚡1 ";
+                    rVal = d.mg1Rpm; rCol = BLUE[2]; mTag = "1";
                 } else if (rpmSrc == HudSlots.RPM_MG2) {
-                    rVal = d.mg2Rpm; rCol = GREEN[2]; rPref = "⚡2 ";
+                    rVal = d.mg2Rpm; rCol = GREEN[2]; mTag = "2";
                 } else if (rpmSrc == HudSlots.RPM_WHEELS) {
                     rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "🛞 ";
                 } else {
@@ -413,7 +414,10 @@ final class HudV3 {
                 float rpmSize = fit("8888", (ix2 - ix1) * 0.46f, 32f, tfBlack);
                 text(c, rTxt, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rCol, Paint.Align.RIGHT, tfBlack);
                 rightW = pText.measureText(rTxt);
-                if (!rPref.isEmpty()) {
+                if (mTag != null) {
+                    drawMotorIcon(c, ix2 - rightW - 18f, r2Cy - 7f, 15f, 14f, mTag, rCol);
+                    rightW += 19f;
+                } else if (!rPref.isEmpty()) {
                     text(c, rPref, ix2 - rightW - 2f, r2Cy + 4f, 11f, rCol, Paint.Align.RIGHT, tfBold);
                     rightW += pText.measureText(rPref) + 2f;
                 }
@@ -428,7 +432,8 @@ final class HudV3 {
             text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
         } else {
-            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100) ? "WARM UP" : b.word;
+            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
+                ? (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE") : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 18f : 22f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
@@ -453,7 +458,11 @@ final class HudV3 {
         } else {
             drawCoach(c, ix1, ix2, barTop, barBot, barBot + 10f, 13f, b);
             if (b.kind == K_BRAKE_HARD) {
-                drawBarCenterText(c, ix1, ix2, barTop, barBot, (100 - d.brakeRegenPct) + "% w klocki");
+                drawBarCenterText(c, ix1, ix2, barTop, barBot,
+                    (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
+            } else if (live) {
+                int eta = computeLiveEtaPct(d, b);
+                if (eta > 0) drawBarCenterText(c, ix1, ix2, barTop, barBot, "η " + eta + "%");
             }
         }
 
@@ -481,9 +490,10 @@ final class HudV3 {
         c.drawRoundRect(tmp, 3f, 3f, pFill);
         roundBox(c, bx1, bBodyTop, bx2, ryIn2, 9f, 0x48000000, socBorder, 2.2f);
 
-        float divY = bBodyTop + (ryIn2 - bBodyTop) * 0.62f;
+        float divY = bBodyTop + (ryIn2 - bBodyTop) * 0.46f;
+        float divY2 = bBodyTop + (ryIn2 - bBodyTop) * 0.78f;
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 18f, 54f, tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 18f, 48f, tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
@@ -498,19 +508,19 @@ final class HudV3 {
         pFill.setColor(0x28FFFFFF);
         c.drawRect(bx1 + 6f, divY, bx2 - 6f, divY + 1f, pFill);
 
-        float btCy = (divY + ryIn2) * 0.5f;
+        float btCy = (divY + divY2) * 0.5f;
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 10 ? BLUE[2] : TXT)));
-        float btSz = fit(btStr, 34f, 24f, tfBlack);
+        float btSz = fit(btStr, 34f, 22f, tfBlack);
         text(c, btStr, bx1 + 7f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
             text(c, "°", bx1 + 7f + btW, btCy - btSz * 0.12f, 11f, LBL, Paint.Align.LEFT, tfBlack);
         }
 
-        float fcR = 13f;
-        float fcX = bx2 - 17f, fcY = btCy;
+        float fcR = 11.5f;
+        float fcX = bx2 - 16f, fcY = btCy;
         String fanTxt;
         int fanBd, fanBg;
         if (d.hvFanManual == -2) {
@@ -527,15 +537,24 @@ final class HudV3 {
         pFill.setColor(fanBg);
         c.drawCircle(fcX, fcY, fcR, pFill);
         pStroke.setColor(fanBd);
-        pStroke.setStrokeWidth(1.6f);
+        pStroke.setStrokeWidth(1.5f);
         c.drawCircle(fcX, fcY, fcR, pStroke);
         pStroke.setColor(0x44FFFFFF);
-        pStroke.setStrokeWidth(1.5f);
+        pStroke.setStrokeWidth(1.4f);
         for (int k = 0; k < 3; k++) {
             double ang = k * (Math.PI * 2.0 / 3.0) - Math.PI / 6.0;
-            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 9f, fcY + (float) Math.sin(ang) * 9f, pStroke);
+            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 8f, fcY + (float) Math.sin(ang) * 8f, pStroke);
         }
-        text(c, fanTxt, fcX, fcY + 4.5f, 13f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+        text(c, fanTxt, fcX, fcY + 4f, 12f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+
+        // Bottom mini-row inside battery: Ambient (outside) + Intake (cabin)
+        pFill.setColor(0x20FFFFFF);
+        c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
+        float ambCy = (divY2 + ryIn2) * 0.5f + 3.5f;
+        String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
+        String inTxt = (live && d.hvIntakeTempC > -90) ? ("🌬" + d.hvIntakeTempC + "°") : "🌬--";
+        text(c, ambTxt, bx1 + 5f, ambCy, 9.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
+        text(c, inTxt, bx2 - 5f, ambCy, 9.5f, (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB, Paint.Align.RIGHT, tfBold);
 
         setHitC(hitSoc, bx1, ryIn1, bx2, divY);
         setHitC(hitFan, bx1, divY, bx2, ryIn2 + 4f);
@@ -682,10 +701,11 @@ final class HudV3 {
                 int rVal;
                 int rCol;
                 String rPref = "";
+                String mTag = null;
                 if (rpmSrc == HudSlots.RPM_MG1) {
-                    rVal = d.mg1Rpm; rCol = BLUE[2]; rPref = "⚡1 ";
+                    rVal = d.mg1Rpm; rCol = BLUE[2]; mTag = "1";
                 } else if (rpmSrc == HudSlots.RPM_MG2) {
-                    rVal = d.mg2Rpm; rCol = GREEN[2]; rPref = "⚡2 ";
+                    rVal = d.mg2Rpm; rCol = GREEN[2]; mTag = "2";
                 } else if (rpmSrc == HudSlots.RPM_WHEELS) {
                     rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "🛞 ";
                 } else {
@@ -696,7 +716,10 @@ final class HudV3 {
                 float rpmSize = fit("8888", (ix2 - ix1) * 0.46f, 32f, tfBlack);
                 text(c, rTxt, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rCol, Paint.Align.RIGHT, tfBlack);
                 rightW = pText.measureText(rTxt);
-                if (!rPref.isEmpty()) {
+                if (mTag != null) {
+                    drawMotorIcon(c, ix2 - rightW - 18f, r2Cy - 7f, 15f, 14f, mTag, rCol);
+                    rightW += 19f;
+                } else if (!rPref.isEmpty()) {
                     text(c, rPref, ix2 - rightW - 2f, r2Cy + 4f, 11f, rCol, Paint.Align.RIGHT, tfBold);
                     rightW += pText.measureText(rPref) + 2f;
                 }
@@ -711,7 +734,8 @@ final class HudV3 {
             text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
         } else {
-            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100) ? "WARM UP" : b.word;
+            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
+                ? (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE") : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 19f : 23f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
@@ -737,7 +761,11 @@ final class HudV3 {
         } else {
             drawCoach(c, ix1, ix2, barTop, barBot, barBot + 12f, 13f, b);
             if (b.kind == K_BRAKE_HARD) {
-                drawBarCenterText(c, ix1, ix2, barTop, barBot, (100 - d.brakeRegenPct) + "% w klocki");
+                drawBarCenterText(c, ix1, ix2, barTop, barBot,
+                    (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
+            } else if (live) {
+                int eta = computeLiveEtaPct(d, b);
+                if (eta > 0) drawBarCenterText(c, ix1, ix2, barTop, barBot, "η " + eta + "%");
             }
         }
 
@@ -766,10 +794,10 @@ final class HudV3 {
         // Battery body shell
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
-        // Big SOC% inside upper part of battery shell
+        // Big SOC% inside upper part of battery shell (nudged slightly up to fit bottom ambient/intake row)
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socBase = bBodyTop + 53f;
-        float socSize = fit(socNum, (bx2 - bx1) - 18f, 54f, tfBlack);
+        float socBase = bBodyTop + 44f;
+        float socSize = fit(socNum, (bx2 - bx1) - 18f, 48f, tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
@@ -780,17 +808,18 @@ final class HudV3 {
             text(c, "%", sx + snW + 1f, socBase, 13f, socCol, Paint.Align.LEFT, tfBlack);
         }
 
-        // Divider line inside battery shell
-        float divY = bBodyTop + 61f;
+        // Divider 1 inside battery shell
+        float divY = bBodyTop + 51f;
+        float divY2 = r4Bot - 22f;
         pFill.setColor(0x28FFFFFF);
         c.drawRect(bx1 + 6f, divY, bx2 - 6f, divY + 1f, pFill);
 
-        // Bottom inside battery shell: Battery Temp (left) + Clickable Fan Circle (right)
-        float btCy = (divY + r4Bot) * 0.5f;
+        // Middle inside battery shell: Battery Temp (left) + Clickable Fan Circle (right)
+        float btCy = (divY + divY2) * 0.5f;
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 10 ? BLUE[2] : TXT)));
-        float btSz = fit(btStr, 36f, 24f, tfBlack);
+        float btSz = fit(btStr, 36f, 22f, tfBlack);
         text(c, btStr, bx1 + 7f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
@@ -798,8 +827,8 @@ final class HudV3 {
         }
 
         // Clickable Fan Circle with speed/mode badge (A / T / 0..6)
-        float fcR = 13f;
-        float fcX = bx2 - 18f, fcY = btCy;
+        float fcR = 11.5f;
+        float fcX = bx2 - 17f, fcY = btCy;
         String fanTxt;
         int fanBd, fanBg;
         if (d.hvFanManual == -2) {
@@ -816,16 +845,25 @@ final class HudV3 {
         pFill.setColor(fanBg);
         c.drawCircle(fcX, fcY, fcR, pFill);
         pStroke.setColor(fanBd);
-        pStroke.setStrokeWidth(1.6f);
+        pStroke.setStrokeWidth(1.5f);
         c.drawCircle(fcX, fcY, fcR, pStroke);
         // Subtle 3-blade fan hint behind letter
         pStroke.setColor(0x44FFFFFF);
-        pStroke.setStrokeWidth(1.5f);
+        pStroke.setStrokeWidth(1.4f);
         for (int k = 0; k < 3; k++) {
             double ang = k * (Math.PI * 2.0 / 3.0) - Math.PI / 6.0;
-            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 9f, fcY + (float) Math.sin(ang) * 9f, pStroke);
+            c.drawLine(fcX, fcY, fcX + (float) Math.cos(ang) * 8f, fcY + (float) Math.sin(ang) * 8f, pStroke);
         }
-        text(c, fanTxt, fcX, fcY + 4.5f, 13f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+        text(c, fanTxt, fcX, fcY + 4f, 12f, 0xFFFFFFFF, Paint.Align.CENTER, tfBlack);
+
+        // Bottom strip inside battery shell: Ambient (outside) + Intake (cabin) side-by-side
+        pFill.setColor(0x20FFFFFF);
+        c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
+        float ambCy = (divY2 + r4Bot) * 0.5f + 3.5f;
+        String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
+        String inTxt = (live && d.hvIntakeTempC > -90) ? ("🌬" + d.hvIntakeTempC + "°") : "🌬--";
+        text(c, ambTxt, bx1 + 5f, ambCy, 9.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
+        text(c, inTxt, bx2 - 5f, ambCy, 9.5f, (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB, Paint.Align.RIGHT, tfBold);
 
         setHitC(hitSoc, bx1, r4Top, bx2, divY);
         setHitC(hitFan, bx1, divY, bx2, r4Bot + 4f);
@@ -872,6 +910,7 @@ final class HudV3 {
         boolean isDec = true;
         int col = GREEN[2];
         boolean useEngSvg = false;
+        String motorTag = null;
 
         switch (src) {
             case HudSlots.PWR_VEH_KW:
@@ -893,22 +932,22 @@ final class HudV3 {
                 useEngSvg = true; unit = "KM"; isDec = false; col = AMBER[2];
                 if (live) val = HudSlots.hp(d.icePowerKw); break;
             case HudSlots.PWR_MG1_NM:
-                ico = "⚡1"; unit = "Nm"; isDec = false; col = BLUE[2];
+                motorTag = "1"; unit = "Nm"; isDec = false; col = BLUE[2];
                 if (live) val = d.mg1TrqNm; break;
             case HudSlots.PWR_MG1_KW:
-                ico = "⚡1"; unit = "kW"; col = BLUE[2];
+                motorTag = "1"; unit = "kW"; col = BLUE[2];
                 if (live) val = HudSlots.mg1Kw(d); break;
             case HudSlots.PWR_MG1_HP:
-                ico = "⚡1"; unit = "KM"; isDec = false; col = BLUE[2];
+                motorTag = "1"; unit = "KM"; isDec = false; col = BLUE[2];
                 if (live) val = HudSlots.hp(HudSlots.mg1Kw(d)); break;
             case HudSlots.PWR_MG2_NM:
-                ico = "⚡2"; unit = "Nm"; isDec = false;
+                motorTag = "2"; unit = "Nm"; isDec = false;
                 if (live) { val = d.mg2TrqNm; col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_MG2_KW:
-                ico = "⚡2"; unit = "kW";
+                motorTag = "2"; unit = "kW";
                 if (live) { val = HudSlots.mg2Kw(d); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_MG2_HP:
-                ico = "⚡2"; unit = "KM"; isDec = false;
+                motorTag = "2"; unit = "KM"; isDec = false;
                 if (live) { val = HudSlots.hp(HudSlots.mg2Kw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_WHL_NM:
                 ico = "🛞"; unit = "Nm"; isDec = false; col = TXT;
@@ -934,6 +973,8 @@ final class HudV3 {
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
             drawEngineIcon(c, x1 + 3f, y1 + 2f, 15f, 11f, icoCol);
+        } else if (motorTag != null) {
+            drawMotorIcon(c, x1 + 3f, y1 + 1f, 15f, 13f, motorTag, icoCol);
         } else {
             text(c, ico, metaCx, y1 + 12f, 11f, icoCol, Paint.Align.CENTER, tfBold);
         }
@@ -1012,22 +1053,24 @@ final class HudV3 {
                 ico = "⚡";
                 if (live) { t = d.invTempC; col = t >= 70 ? 0xFFFF6B6B : (t >= 55 ? AMBER[2] : TXT); } break;
             case HudSlots.TEMP_MG1:
-                ico = "⚡1";
+                ico = "M1";
                 if (live) { t = d.mg1TempC; col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); } break;
             case HudSlots.TEMP_MG2:
-                ico = "⚡2";
+                ico = "M2";
                 if (live) { t = d.mg2TempC; col = t >= 90 ? 0xFFFF6B6B : (t >= 70 ? AMBER[2] : TXT); } break;
             case HudSlots.TEMP_AMB:
                 ico = "🌤";
                 if (live) { t = d.ambTempC; col = t < 4 ? BLUE[2] : TXT; } break;
             default: // TEMP_ICE -> vector engine silhouette
                 ico = null;
-                if (live) { t = d.iceTempC; col = t >= 95 ? 0xFFFF6B6B : (t < 40 ? BLUE[2] : TXT); } break;
+                if (live) { t = d.iceTempC; col = t >= HudSlots.iceAlarmTempC ? 0xFFFF6B6B : (t < 40 ? BLUE[2] : TXT); } break;
         }
         float metaCx = x1 + 11f;
         int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
             drawEngineIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
+        } else if ("M1".equals(ico) || "M2".equals(ico)) {
+            drawMotorIcon(c, x1 + 3f, y1 + 1f, 15f, 13f, ico.substring(1), icoCol);
         } else {
             text(c, ico, metaCx, y1 + 14f, 12.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
@@ -1067,6 +1110,59 @@ final class HudV3 {
         pStroke.setColor(color);
         pStroke.setStrokeWidth(1.6f);
         c.drawPath(engPath, pStroke);
+    }
+
+    /** Crisp vector electric motor silhouette (round stator + mounting feet + shaft + "1"/"2") for MG1/MG2. */
+    private void drawMotorIcon(Canvas c, float x, float y, float w, float h, String tag, int color) {
+        float cx = x + w * 0.46f;
+        float cy = y + h * 0.48f;
+        float r = Math.min(w, h) * 0.38f;
+        pStroke.setColor(color);
+        pStroke.setStrokeWidth(1.5f);
+        c.drawCircle(cx, cy, r, pStroke);
+        // Output shaft on the right
+        c.drawLine(cx + r, cy, x + w, cy, pStroke);
+        // Mounting base feet at bottom
+        c.drawLine(cx - r * 0.85f, cy + r + 1.5f, cx + r * 0.85f, cy + r + 1.5f, pStroke);
+        // Terminal box on top
+        c.drawLine(cx - r * 0.35f, cy - r - 1.2f, cx + r * 0.35f, cy - r - 1.2f, pStroke);
+        // Motor number ("1" or "2") centered inside stator
+        if (tag != null && !tag.isEmpty()) {
+            text(c, tag, cx, cy + r * 0.48f, r * 1.35f, color, Paint.Align.CENTER, tfBlack);
+        }
+    }
+
+    /** Computes live physical efficiency (%) for the active coach bar (ICE BSFC / EV I²R / Regen I²R). */
+    private static int computeLiveEtaPct(ObdData d, Band b) {
+        if (b.kind == K_METER) {
+            if (d.instantFuelLkwh > 0.1f) {
+                float eta = (3600f / (d.instantFuelLkwh * 745f * 43f)) * 100f;
+                return Math.round(Math.max(12f, Math.min(41f, eta)));
+            }
+            float p = Math.max(0f, d.icePowerKw);
+            if (p < 1f) return 0;
+            float est = p < 12f ? (22f + p) : (p <= 24f ? 37f : Math.max(26f, 37f - (p - 24f) * 0.35f));
+            return Math.round(est);
+        }
+        if (b.kind == K_HEADROOM) {
+            float p = Math.max(0f, d.hvPowerKw);
+            if (p < 0.3f) return 0;
+            float v = d.hvVoltageV > 120f ? d.hvVoltageV : 210f;
+            float i = (p * 1000f) / v;
+            float etaBat = Math.max(0.55f, 1f - (i * i * 0.28f) / (p * 1000f));
+            float etaDrv = p < 2.0f ? 0.86f : (p < 12f ? 0.92f : 0.89f);
+            return Math.round(Math.max(50f, Math.min(94f, etaBat * etaDrv * 100f)));
+        }
+        if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) {
+            float p = Math.max(0f, -d.hvPowerKw);
+            if (p < 0.3f) return 0;
+            float v = d.hvVoltageV > 120f ? d.hvVoltageV : 215f;
+            float i = (p * 1000f) / v;
+            float etaBat = Math.max(0.55f, 1f - (i * i * 0.32f) / (p * 1000f));
+            float etaGen = p < 2.0f ? 0.82f : (p < 14f ? 0.90f : 0.86f);
+            return Math.round(Math.max(50f, Math.min(92f, etaBat * etaGen * 100f)));
+        }
+        return 0;
     }
 
     /** Three wider bottom buttons: OPCJE | DTC | LOG (WENT. is now the fan icon inside battery!). */

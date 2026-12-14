@@ -100,7 +100,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                     hudView.invalidate();
                 }
             }
-            if (ObdService.DATA.iceTempC >= 95) {
+            if (!HudSlots.demoMode && ObdService.DATA.iceTempC >= HudSlots.iceAlarmTempC) {
                 if (now - lastOverheatBeepMs > 10000L) {
                     lastOverheatBeepMs = now;
                     playOverheatBeep();

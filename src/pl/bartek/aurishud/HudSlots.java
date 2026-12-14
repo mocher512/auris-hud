@@ -63,6 +63,7 @@ public final class HudSlots {
     public static volatile boolean demoMode = false;
     /** 0 = PL (klasyczny), 1 = PL+ (DAJ MU / LŻEJ / PUŚĆ!), 2 = EN */
     public static volatile int hudLang = 0;
+    public static volatile int iceAlarmTempC = 95;
 
     private static volatile boolean loaded = false;
 
@@ -80,6 +81,7 @@ public final class HudSlots {
         oledProtect = sp.getBoolean("oled_protect", false);
         demoMode = sp.getBoolean("demo_mode", false);
         hudLang = sp.getInt("hud_lang", 0);
+        iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
         loaded = true;
     }
 
@@ -96,6 +98,7 @@ public final class HudSlots {
             .putBoolean("oled_protect", oledProtect)
             .putBoolean("demo_mode", demoMode)
             .putInt("hud_lang", hudLang)
+            .putInt("ice_alarm_c", iceAlarmTempC)
             .apply();
     }
 

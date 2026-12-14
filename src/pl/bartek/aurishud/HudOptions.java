@@ -462,6 +462,62 @@ public final class HudOptions {
         syncLangBtns.run();
         dispCard.addView(langRow);
 
+        // Configurable Engine Overheat Alarm threshold (85..110°C, default 95°C)
+        dispCard.addView(makeDivider(dCtx, dp));
+        LinearLayout alarmRow = new LinearLayout(dCtx);
+        alarmRow.setOrientation(LinearLayout.HORIZONTAL);
+        alarmRow.setGravity(Gravity.CENTER_VERTICAL);
+        alarmRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
+
+        final TextView tvAlarm = new TextView(dCtx);
+        tvAlarm.setText("🌡  Alarm temp. silnika: " + HudSlots.iceAlarmTempC + "°C");
+        tvAlarm.setTextColor(Color.WHITE);
+        tvAlarm.setTextSize(13.5f);
+        tvAlarm.setTypeface(Typeface.DEFAULT_BOLD);
+        tvAlarm.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        alarmRow.addView(tvAlarm);
+
+        TextView btnAlMinus = new TextView(dCtx);
+        btnAlMinus.setText("  −  ");
+        btnAlMinus.setTextColor(Color.WHITE);
+        btnAlMinus.setTextSize(17f);
+        btnAlMinus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnAlMinus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        btnAlMinus.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        btnAlMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.iceAlarmTempC = Math.max(85, HudSlots.iceAlarmTempC - 1);
+                HudSlots.save(dCtx);
+                tvAlarm.setText("🌡  Alarm temp. silnika: " + HudSlots.iceAlarmTempC + "°C");
+                if (onRedraw != null) onRedraw.run();
+                HudOverlay.forceRedraw();
+            }
+        });
+        alarmRow.addView(btnAlMinus);
+
+        TextView btnAlPlus = new TextView(dCtx);
+        btnAlPlus.setText("  +  ");
+        btnAlPlus.setTextColor(Color.WHITE);
+        btnAlPlus.setTextSize(17f);
+        btnAlPlus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnAlPlus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        btnAlPlus.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        LinearLayout.LayoutParams aplp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        aplp.leftMargin = Math.round(8 * dp);
+        btnAlPlus.setLayoutParams(aplp);
+        btnAlPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.iceAlarmTempC = Math.min(110, HudSlots.iceAlarmTempC + 1);
+                HudSlots.save(dCtx);
+                tvAlarm.setText("🌡  Alarm temp. silnika: " + HudSlots.iceAlarmTempC + "°C");
+                if (onRedraw != null) onRedraw.run();
+                HudOverlay.forceRedraw();
+            }
+        });
+        alarmRow.addView(btnAlPlus);
+        dispCard.addView(alarmRow);
+
         dispCard.addView(makeDivider(dCtx, dp));
         final TextView btnDemo = makePillToggle(dCtx, "🎮  Tryb Demo (symulacja jazdy)",
             "Dynamiczne dane EV / ICE / rekuperacji bez połączenia z autem", dp, dispCard,

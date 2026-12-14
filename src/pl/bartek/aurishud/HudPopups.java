@@ -118,6 +118,33 @@ public final class HudPopups {
         return v;
     }
 
+    /** Crisp vector electric motor icon view (stator + feet + shaft + "1"/"2") for MG1/MG2. */
+    private static View makeMotorIconView(Context c, int sizeDp, final String tag, final int color) {
+        int sz = dp(c, sizeDp);
+        View v = new View(c) {
+            final Paint ps = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight();
+                float cx = w * 0.45f, cy = h * 0.48f, r = Math.min(w, h) * 0.36f;
+                ps.setStyle(Paint.Style.STROKE);
+                ps.setStrokeWidth(Math.max(2f, w * 0.08f));
+                ps.setColor(color);
+                canvas.drawCircle(cx, cy, r, ps);
+                canvas.drawLine(cx + r, cy, w * 0.96f, cy, ps);
+                canvas.drawLine(cx - r * 0.85f, cy + r + w * 0.07f, cx + r * 0.85f, cy + r + w * 0.07f, ps);
+                canvas.drawLine(cx - r * 0.35f, cy - r - w * 0.06f, cx + r * 0.35f, cy - r - w * 0.06f, ps);
+                pt.setColor(color);
+                pt.setTypeface(Typeface.DEFAULT_BOLD);
+                pt.setTextAlign(Paint.Align.CENTER);
+                pt.setTextSize(r * 1.35f);
+                canvas.drawText(tag, cx, cy + r * 0.48f, pt);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        return v;
+    }
+
     private static void showCardDialog(final Context act, View content, Runnable updater) {
         dismissActive();
         final boolean isOverlay = !(act instanceof Activity);
@@ -208,6 +235,9 @@ public final class HudPopups {
 
                 if (icons[idx] == null) {
                     tile.addView(makeEngineIconView(act, 20, 0xFF7CFFB2));
+                } else if ("⚡1".equals(icons[idx]) || "⚡2".equals(icons[idx])) {
+                    String tag = "⚡1".equals(icons[idx]) ? "1" : "2";
+                    tile.addView(makeMotorIconView(act, 21, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
                 } else {
                     TextView ic = new TextView(act);
                     ic.setText(icons[idx]);
@@ -485,6 +515,9 @@ public final class HudPopups {
             el.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weights[0]));
             if (rowIcons[r] == null) {
                 el.addView(makeEngineIconView(act, 16, 0xFF7CFFB2));
+            } else if ("⚡1".equals(rowIcons[r]) || "⚡2".equals(rowIcons[r])) {
+                String tag = "⚡1".equals(rowIcons[r]) ? "1" : "2";
+                el.addView(makeMotorIconView(act, 18, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
             } else {
                 TextView ic = new TextView(act);
                 ic.setText(rowIcons[r]);
