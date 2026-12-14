@@ -117,7 +117,9 @@ public final class HudPill extends View {
     public static void syncSystemBarForMode(Context ctx) {
         if (!new java.io.File("/data/local/tmp/autoha.sh").exists()) return;
         Context app = ctx.getApplicationContext();
-        if (HudSlots.floatingEnabled) {
+        boolean useFactory = (HudSlots.systemBarMode == 1)
+            || (HudSlots.systemBarMode == 0 && HudSlots.floatingEnabled);
+        if (useFactory) {
             if (handle != null && wm != null) {
                 try { wm.removeView(handle); } catch (Exception ignored) {}
                 handle = null;

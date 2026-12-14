@@ -633,6 +633,56 @@ public final class HudOptions {
                     if (activeSync != null) activeSync.run();
                 }
             });
+        zlinkCard.addView(makeDivider(dCtx, dp));
+
+        // Dedicated System Bar selector: Auto | Fabryczny | Nasz
+        LinearLayout barRow = new LinearLayout(dCtx);
+        barRow.setOrientation(LinearLayout.HORIZONTAL);
+        barRow.setGravity(Gravity.CENTER_VERTICAL);
+        barRow.setPadding(0, Math.round(5 * dp), 0, Math.round(4 * dp));
+        TextView tvBar = new TextView(dCtx);
+        tvBar.setText("📱  Pasek radia:");
+        tvBar.setTextColor(Color.WHITE);
+        tvBar.setTextSize(13.5f);
+        tvBar.setTypeface(Typeface.DEFAULT_BOLD);
+        tvBar.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        barRow.addView(tvBar);
+
+        final TextView[] barBtns = new TextView[3];
+        final String[] barLbls = {"Auto", "Fabryczny", "Nasz"};
+        final Runnable syncBarBtns = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 3; i++) {
+                    boolean sel = (HudSlots.systemBarMode == i);
+                    barBtns[i].setTextColor(sel ? Color.WHITE : Color.parseColor("#94A3B8"));
+                    barBtns[i].setBackground(makeRoundedBg(sel ? "#00A854" : "#1A2937", sel ? "#69F0AE" : "#334155", 7 * dp, dp));
+                }
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView bb = new TextView(dCtx);
+            bb.setText(barLbls[i]);
+            bb.setTextSize(11.5f);
+            bb.setTypeface(Typeface.DEFAULT_BOLD);
+            bb.setPadding(Math.round(9 * dp), Math.round(6 * dp), Math.round(9 * dp), Math.round(6 * dp));
+            LinearLayout.LayoutParams bbp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) bbp.leftMargin = Math.round(5 * dp);
+            bb.setLayoutParams(bbp);
+            bb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.systemBarMode = idx;
+                    HudSlots.save(dCtx);
+                    syncBarBtns.run();
+                    HudPill.syncSystemBarForMode(dCtx);
+                }
+            });
+            barBtns[i] = bb;
+            barRow.addView(bb);
+        }
+        syncBarBtns.run();
+        zlinkCard.addView(barRow);
         tabRadio.addView(zlinkCard);
 
         LinearLayout widthCard = makeDarkCard(dCtx, "#132030", "#29B6F6", dp);

@@ -65,6 +65,8 @@ public final class HudSlots {
     public static volatile int hudLang = 0;
     public static volatile int iceAlarmTempC = 95;
     public static volatile boolean autoLaunchZlink = true;
+    /** 0 = Auto (floating->factory bar, split->custom grip), 1 = Factory bar, 2 = Custom grip (overscan -48) */
+    public static volatile int systemBarMode = 0;
 
     private static volatile boolean loaded = false;
 
@@ -84,6 +86,7 @@ public final class HudSlots {
         hudLang = sp.getInt("hud_lang", 0);
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
         autoLaunchZlink = sp.getBoolean("auto_zlink", true);
+        systemBarMode = sp.getInt("sys_bar_mode", 0);
         loaded = true;
     }
 
@@ -102,6 +105,7 @@ public final class HudSlots {
             .putInt("hud_lang", hudLang)
             .putInt("ice_alarm_c", iceAlarmTempC)
             .putBoolean("auto_zlink", autoLaunchZlink)
+            .putInt("sys_bar_mode", systemBarMode)
             .apply();
     }
 
