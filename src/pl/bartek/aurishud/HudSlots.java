@@ -1,0 +1,137 @@
+package pl.bartek.aurishud;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * Persisted user selection for the 4 customizable slots of the compact v4 HUD:
+ *   - RPM slot (row 2 right): ICE / MG1 / MG2 / Wheels
+ *   - Power/Torque slot (row 4 top-right): Battery kW, Vehicle kW/Nm/KM, ICE/MG1/MG2/Wheels kW/Nm/KM
+ *   - Fuel/Trip slot (row 4 mid-right): Instant fuel, Avg L/100, Avg L/kWh, Avg Eta %, EV Time %
+ *   - Temp slot (row 4 bot-right): ICE, HV Battery, Intake, Inverter, MG1, MG2, Ambient
+ */
+public final class HudSlots {
+    private static final String PREFS = "hud_slots_v4";
+
+    // RPM sources
+    public static final int RPM_ICE = 0;
+    public static final int RPM_MG1 = 1;
+    public static final int RPM_MG2 = 2;
+    public static final int RPM_WHEELS = 3;
+
+    // Power / Torque sources
+    public static final int PWR_BAT_KW = 0;
+    public static final int PWR_VEH_KW = 1;
+    public static final int PWR_VEH_NM = 2;
+    public static final int PWR_VEH_HP = 3;
+    public static final int PWR_ICE_NM = 4;
+    public static final int PWR_ICE_KW = 5;
+    public static final int PWR_ICE_HP = 6;
+    public static final int PWR_MG1_NM = 7;
+    public static final int PWR_MG1_KW = 8;
+    public static final int PWR_MG1_HP = 9;
+    public static final int PWR_MG2_NM = 10;
+    public static final int PWR_MG2_KW = 11;
+    public static final int PWR_MG2_HP = 12;
+    public static final int PWR_WHL_NM = 13;
+    public static final int PWR_WHL_KW = 14;
+    public static final int PWR_WHL_HP = 15;
+
+    // Fuel / Trip sources
+    public static final int FUEL_INST = 0;
+    public static final int FUEL_AVG = 1;
+    public static final int FUEL_LKWH = 2;
+    public static final int FUEL_ETA = 3;
+    public static final int FUEL_EV_TIME = 4;
+
+    // Temperature sources
+    public static final int TEMP_ICE = 0;
+    public static final int TEMP_BAT = 1;
+    public static final int TEMP_INTAKE = 2;
+    public static final int TEMP_INV = 3;
+    public static final int TEMP_MG1 = 4;
+    public static final int TEMP_MG2 = 5;
+    public static final int TEMP_AMB = 6;
+
+    public static volatile int rpmSource = RPM_ICE;
+    public static volatile int pwrSource = PWR_BAT_KW;
+    public static volatile int fuelSource = FUEL_INST;
+    public static volatile int tempSource = TEMP_ICE;
+    public static volatile boolean floatingEnabled = false;
+
+    private static volatile boolean loaded = false;
+
+    private HudSlots() {}
+
+    public static void load(Context ctx) {
+        if (loaded || ctx == null) return;
+        SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        rpmSource = sp.getInt("rpm", RPM_ICE);
+        pwrSource = sp.getInt("pwr", PWR_BAT_KW);
+        fuelSource = sp.getInt("fuel", FUEL_INST);
+        tempSource = sp.getInt("temp", TEMP_ICE);
+        floatingEnabled = sp.getBoolean("floating", false);
+        loaded = true;
+    }
+
+    public static void save(Context ctx) {
+        if (ctx == null) return;
+        SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        sp.edit()
+            .putInt("rpm", rpmSource)
+            .putInt("pwr", pwrSource)
+            .putInt("fuel", fuelSource)
+            .putInt("temp", tempSource)
+            .putBoolean("floating", floatingEnabled)
+            .apply();
+    }
+
+    // ---- Shared eCVT physics calculations ----
+    public static int wheelRpm(ObdData d) {
+        if (Math.abs(d.mg2Rpm) > 5) return Math.round(d.mg2Rpm / 8.612f);
+        return Math.round(d.speedKmh * 1000f / 60f / 1.99f);
+    }
+
+    public static int wheelNm(ObdData d) {
+        return Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
+    }
+
+    public static float iceNm(ObdData d) {
+        if (d.iceRpm < 100) return 0f;
+        float psd = -3.6f * d.mg1TrqNm;
+        if (Math.abs(psd) > 1f) return psd;
+        return (d.icePowerKw * 9549.3f) / Math.max(100, d.iceRpm);
+    }
+
+    public static float mg1Kw(ObdData d) {
+        // Mechanical/electrical shaft power: + = generating/charging, - = motoring
+        return -(d.mg1TrqNm * d.mg1Rpm) / 9549.3f;
+    }
+
+    public static float mg2Kw(ObdData d) {
+        return (d.mg2TrqNm * d.mg2Rpm) / 9549.3f;
+    }
+
+    public static float wheelKw(ObdData d) {
+        return (wheelNm(d) * wheelRpm(d)) / 9549.3f;
+    }
+
+    public static float avgEtaPct(ObdData d) {
+        if (d.avgFuelLkwh > 0.05f) {
+            float bsfc = d.avgFuelLkwh * 745f;
+            return Math.min(42f, (3600f / (bsfc * 43.0f)) * 100f);
+        }
+        return HudV3.etaPct(d);
+    }
+
+    public static int evTimePct(ObdData d) {
+        if (d.tripTotalMs > 1000L) {
+            return Math.min(100, (int) Math.round((d.tripEvMs * 100.0) / d.tripTotalMs));
+        }
+        return d.tripEvPct;
+    }
+
+    public static float hp(float kw) {
+        return kw * 1.35962f;
+    }
+}

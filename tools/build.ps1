@@ -24,8 +24,11 @@ $srcs = Get-ChildItem -Recurse "$root\src","$b\gen" -Filter *.java | ForEach-Obj
 & $java -jar $ecj -encoding UTF-8 -source 1.8 -target 1.8 -nowarn -cp $jar -d "$b\obj" @srcs
 if ($LASTEXITCODE) { throw 'ecj compile failed' }
 
-$classes = Get-ChildItem -Recurse "$b\obj" -Filter *.class | ForEach-Object { $_.FullName }
-& "$bt\d8.bat" --release --min-api 26 --lib $jar --output "$b\dex" @classes
+$classesJar = Join-Path $b 'classes.jar'
+Remove-Item -Force $classesJar -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory("$b\obj", $classesJar)
+& "$bt\d8.bat" --release --min-api 26 --lib $jar --output "$b\dex" $classesJar
 if ($LASTEXITCODE) { throw 'd8 failed' }
 
 Push-Location "$b\dex"

@@ -98,8 +98,10 @@ public class ObdService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        HudSlots.load(this);
         startForegroundNotification();
         HudPill.show(this);
+        if (HudSlots.floatingEnabled) HudOverlay.show(this);
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         targetMac = sp.getString("mac", "");
         targetName = sp.getString("name", "");
@@ -115,6 +117,7 @@ public class ObdService extends Service {
             if (ACTION_STOP.equals(act)) {
                 running = false;
                 HudPill.hide();
+                HudOverlay.hide();
                 CamOverlay.hide("stop");
                 DATA.connected = false;
                 DATA.reconnecting = false;
@@ -208,6 +211,7 @@ public class ObdService extends Service {
     public void onDestroy() {
         running = false;
         HudPill.hide();
+        HudOverlay.hide();
         CamOverlay.hide("stop");
         closeSocketQuietly();
         closeLogQuietly();

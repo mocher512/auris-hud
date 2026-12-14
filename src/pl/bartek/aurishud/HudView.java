@@ -31,6 +31,7 @@ public class HudView extends View {
         void onBrakeCardClick();
         void onSocCardClick();
         void onTempsCardClick();
+        void onEcvtClick();
     }
 
     private OnActionListener listener;
@@ -44,6 +45,8 @@ public class HudView extends View {
     private final RectF cardBrakeRect = new RectF();
     private final RectF cardSocRect = new RectF();
     private final RectF cardTempsRect = new RectF();
+    private final RectF cardRpmRect = new RectF();
+    private final RectF cardPowerRect = new RectF();
     private final RectF btnBt = new RectF();
     private final RectF btnDtc = new RectF();
     private final RectF btnFan = new RectF();
@@ -105,6 +108,8 @@ public class HudView extends View {
             cardSpeedRect.set(v3.hitFuel);
             cardSocRect.set(v3.hitSoc);
             cardTempsRect.set(v3.hitTemps);
+            cardRpmRect.set(v3.hitRpm);
+            cardPowerRect.set(v3.hitPower);
             btnBt.set(v3.hitOpt);
             btnDtc.set(v3.hitDtc);
             btnFan.set(v3.hitFan);
@@ -1520,6 +1525,9 @@ public class HudView extends View {
             } else if (btnLog.contains(x, y)) {
                 listener.onLogButtonClick();
                 return true;
+            } else if (cardRpmRect.contains(x, y) || cardPowerRect.contains(x, y)) {
+                listener.onEcvtClick();
+                return true;
             } else if (cardSpeedRect.contains(x, y)) {
                 listener.onSpeedCardClick();
                 return true;
@@ -1542,6 +1550,8 @@ public class HudView extends View {
         if (btnDtc.contains(x, y)) return btnDtc;
         if (btnFan.contains(x, y)) return btnFan;
         if (btnLog.contains(x, y)) return btnLog;
+        if (cardRpmRect.contains(x, y)) return cardRpmRect;
+        if (cardPowerRect.contains(x, y)) return cardPowerRect;
         if (cardSpeedRect.contains(x, y)) return cardSpeedRect;
         if (cardBrakeRect.contains(x, y)) return cardBrakeRect;
         if (cardSocRect.contains(x, y)) return cardSocRect;

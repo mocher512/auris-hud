@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 
 public class MainActivity extends Activity implements HudView.OnActionListener {
+    public static final String EXTRA_POPUP = "popup";
     private HudView hudView;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AlertDialog dtcDialog;
@@ -66,7 +67,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     private int lastHudSig = 0;
     private long lastHudDrawMs = 0L;
 
-    private static int hudSignature(ObdData d) {
+    static int hudSignature(ObdData d) {
         int h = d.speedKmh;
         h = 31 * h + d.iceRpm;
         h = 31 * h + Math.round(d.hvPowerKw * 10f);
@@ -121,6 +122,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
             if (tripDialog != null && tripDialog.isShowing()) {
                 tripDialog.setMessage(buildTripText());
             }
+            HudPopups.refreshActive();
             handler.postDelayed(this, 150); // ~6.7 Hz poll, redraws only on change or 2 Hz heartbeat
         }
     };
@@ -141,6 +143,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        HudSlots.load(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         hudView = new HudView(this);
@@ -149,6 +152,31 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
         ensureRuntimePermissions();
         startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_START));
+        handlePopupIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handlePopupIntent(intent);
+    }
+
+    private void handlePopupIntent(Intent intent) {
+        if (intent == null) return;
+        final String popup = intent.getStringExtra(EXTRA_POPUP);
+        if (popup == null || popup.isEmpty()) return;
+        intent.removeExtra(EXTRA_POPUP);
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if ("temps".equals(popup)) onTempsCardClick();
+                else if ("fuel".equals(popup)) onSpeedCardClick();
+                else if ("ecvt".equals(popup)) onEcvtClick();
+                else if ("options".equals(popup)) onOptionsButtonClick();
+                else if ("dtc".equals(popup)) onDtcButtonClick();
+                else if ("bt".equals(popup)) onBtButtonClick();
+            }
+        });
     }
 
     private void ensureRuntimePermissions() {
@@ -177,7 +205,8 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         super.onResume();
         // Radio only: opened fullscreen (ignition start, launcher icon) -> put the HUD and Android Auto
         // into the split right away. The radio starts this activity as its "navigation app" on ACC on.
-        if (!isInMultiWindowMode() && new java.io.File("/data/local/tmp/autoha.sh").exists()
+        if (!HudSlots.floatingEnabled && !isInMultiWindowMode()
+                && new java.io.File("/data/local/tmp/autoha.sh").exists()
                 && System.currentTimeMillis() - lastSplitStart > 10000L) {
             lastSplitStart = System.currentTimeMillis();
             LocalAdb.runShellAsync("trap '' HUP; setsid /system/bin/sh /data/local/tmp/autoha.sh </dev/null >/dev/null 2>&1 & sleep 1", null);
@@ -271,6 +300,93 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 }
             }
         ));
+
+        // ===== 1b. PŁYWAJĄCE OKNO HUD (RADIO + TELEFON) + SKALOWANIE =====
+        final boolean floatOn = HudOverlay.isActive() || HudSlots.floatingEnabled;
+        root.addView(makeActionTile(
+            floatOn ? "🪟  Pływające okno HUD: WŁĄCZONE" : "🪟  Pływające okno HUD: WYŁĄCZONE",
+            "Przeciągane okno nad Android Auto / mapami (bez split-screena!)",
+            floatOn ? "#0E2E1D" : "#162232", floatOn ? "#00E676" : "#64748B", floatOn ? "#A7F3D0" : "#CBD5E1", dp,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (optionsDialog != null) optionsDialog.dismiss();
+                    if (HudOverlay.isActive()) {
+                        HudSlots.floatingEnabled = false;
+                        HudSlots.save(MainActivity.this);
+                        HudOverlay.hide();
+                        Toast.makeText(MainActivity.this, "Pływające okno wyłączone", Toast.LENGTH_SHORT).show();
+                    } else {
+                        if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(MainActivity.this)) {
+                            Toast.makeText(MainActivity.this, "Zezwól na wyświetlanie nad innymi aplikacjami", Toast.LENGTH_LONG).show();
+                            Intent pi = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName()));
+                            try { startActivity(pi); } catch (Exception ignored) {}
+                            return;
+                        }
+                        HudSlots.floatingEnabled = true;
+                        HudSlots.save(MainActivity.this);
+                        if (HudOverlay.show(MainActivity.this)) {
+                            Toast.makeText(MainActivity.this, "Pływające okno aktywne (przeciągnij palcem)", Toast.LENGTH_SHORT).show();
+                            moveTaskToBack(true);
+                        }
+                    }
+                }
+            }
+        ));
+
+        // Floating HUD scale stepper (- / 100% / +)
+        LinearLayout scaleRow = new LinearLayout(this);
+        scaleRow.setOrientation(LinearLayout.HORIZONTAL);
+        scaleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        srlp.bottomMargin = Math.round(10 * dp);
+        scaleRow.setLayoutParams(srlp);
+
+        final TextView tvScale = new TextView(this);
+        tvScale.setText("Rozmiar pływającego HUD: " + HudOverlay.getScalePct(this) + "%");
+        tvScale.setTextColor(Color.parseColor("#CBD5E1"));
+        tvScale.setTextSize(13f);
+        tvScale.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        scaleRow.addView(tvScale);
+
+        TextView btnMinus = new TextView(this);
+        btnMinus.setText("  −  ");
+        btnMinus.setTextColor(Color.WHITE);
+        btnMinus.setTextSize(18f);
+        btnMinus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnMinus.setBackgroundColor(Color.parseColor("#1E293B"));
+        btnMinus.setPadding(Math.round(12 * dp), Math.round(6 * dp), Math.round(12 * dp), Math.round(6 * dp));
+        btnMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int np = HudOverlay.getScalePct(MainActivity.this) - 10;
+                HudOverlay.setScalePct(MainActivity.this, np);
+                tvScale.setText("Rozmiar pływającego HUD: " + HudOverlay.getScalePct(MainActivity.this) + "%");
+            }
+        });
+        scaleRow.addView(btnMinus);
+
+        TextView btnPlus = new TextView(this);
+        btnPlus.setText("  +  ");
+        btnPlus.setTextColor(Color.WHITE);
+        btnPlus.setTextSize(18f);
+        btnPlus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnPlus.setBackgroundColor(Color.parseColor("#1E293B"));
+        btnPlus.setPadding(Math.round(12 * dp), Math.round(6 * dp), Math.round(12 * dp), Math.round(6 * dp));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = Math.round(8 * dp);
+        btnPlus.setLayoutParams(plp);
+        btnPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int np = HudOverlay.getScalePct(MainActivity.this) + 10;
+                HudOverlay.setScalePct(MainActivity.this, np);
+                tvScale.setText("Rozmiar pływającego HUD: " + HudOverlay.getScalePct(MainActivity.this) + "%");
+            }
+        });
+        scaleRow.addView(btnPlus);
+        root.addView(scaleRow);
 
         // ===== 2. ADAPTER OBD-II BLUETOOTH =====
         String btSub = ObdService.DATA.connected
@@ -1261,19 +1377,17 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onSpeedCardClick() {
-        tripDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Podsumowanie trasy")
-            .setMessage(buildTripText())
-            .setNeutralButton("Zeruj trasę", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    ObdService.DATA.resetTrip();
-                    Toast.makeText(MainActivity.this, "Statystyki trasy wyzerowane", Toast.LENGTH_SHORT).show();
-                }
-            })
-            .setNegativeButton("Zamknij", null)
-            .create();
-        tripDialog.show();
+        HudPopups.showFuel(this, new Runnable() {
+            @Override public void run() {
+                ObdService.DATA.resetTrip();
+                Toast.makeText(MainActivity.this, "Statystyki trasy wyzerowane", Toast.LENGTH_SHORT).show();
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        });
     }
 
     private String buildTripText() {
@@ -1370,12 +1484,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onTempsCardClick() {
-        tempsDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Szczegółowe temperatury")
-            .setMessage(buildTempsText())
-            .setNegativeButton("Zamknij", null)
-            .create();
-        tempsDialog.show();
+        HudPopups.showTemps(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        });
+    }
+
+    @Override
+    public void onEcvtClick() {
+        HudPopups.showEcvt(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        });
     }
 
     private String buildTempsText() {
