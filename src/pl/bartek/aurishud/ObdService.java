@@ -246,6 +246,16 @@ public class ObdService extends Service {
     }
 
     private void mainLoop() {
+        boolean isRadio = new java.io.File("/data/local/tmp/autoha.sh").exists();
+        if (isRadio && !pendingStackReset && !forceReconnect) {
+            // Give gocsdk_8800 ~10 s after wake/start to finish phone HFP/AA setup before opening OBD SPP.
+            DATA.reconnecting = true;
+            DATA.statusText = "Czekam na BT radia...";
+            elmLog("Start na radiu: pauza 10s dla stabilizacji BT/AA");
+            for (int i = 0; i < 20 && running && !pendingStackReset && !forceReconnect; i++) {
+                sleepMs(500);
+            }
+        }
         while (running) {
             forceReconnect = false;
             DATA.connected = false;
@@ -292,11 +302,15 @@ public class ObdService extends Service {
                 // Socket opened but ELM is silent: typical hung gocsdk SPP channel on K2401.
                 initFailStreak++;
                 elmLog("ELM milczy po otwarciu gniazda (" + initFailStreak + "×)");
-                // No automatic restart of the radio Bluetooth stack here any more. The radio accepts the
-                // socket at once and needs 3-20 s to reach the adapter; "silent" during that time is normal.
-                // Restarting the stack then also dropped the phone link, the phone started its wireless
-                // Android Auto handshake again and that knocked the adapter link down - an endless loop.
-                // The manual reset (options) stays.
+                // After ~90 s (6×) of continuous silence on the radio, gocsdk_8800 is stuck in
+                // "spp Connected / spp 5 not connected". Allow at most ONE automatic child-only
+                // stack restart per 10 min so it never loops during wireless AA handshakes.
+                long nowMs = System.currentTimeMillis();
+                if (isRadio && initFailStreak == 6 && (nowMs - lastStackResetMs) > 600000L) {
+                    initFailStreak = 0;
+                    restartBtStack("auto: ELM milczy 6× (~90s)");
+                    continue;
+                }
                 DATA.statusText = "Łączę z ELM... (" + initFailStreak + ")";
                 sleepMs(initFailStreak < 10 ? 1800 : 4000);
                 continue;
