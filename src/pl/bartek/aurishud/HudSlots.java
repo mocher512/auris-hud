@@ -64,6 +64,7 @@ public final class HudSlots {
     /** 0 = PL (klasyczny), 1 = PL+ (DAJ MU / LŻEJ / PUŚĆ!), 2 = EN */
     public static volatile int hudLang = 0;
     public static volatile int iceAlarmTempC = 95;
+    public static volatile boolean autoLaunchZlink = true;
 
     private static volatile boolean loaded = false;
 
@@ -82,6 +83,7 @@ public final class HudSlots {
         demoMode = sp.getBoolean("demo_mode", false);
         hudLang = sp.getInt("hud_lang", 0);
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
+        autoLaunchZlink = sp.getBoolean("auto_zlink", true);
         loaded = true;
     }
 
@@ -99,6 +101,7 @@ public final class HudSlots {
             .putBoolean("demo_mode", demoMode)
             .putInt("hud_lang", hudLang)
             .putInt("ice_alarm_c", iceAlarmTempC)
+            .putBoolean("auto_zlink", autoLaunchZlink)
             .apply();
     }
 

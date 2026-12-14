@@ -862,9 +862,32 @@ final class HudV3 {
             drawBarCenterText(c, ix1, ix2, ecoTop, barBot,
                 (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
         } else if (live) {
-            int eta = computeLiveEtaPct(d, b);
-            if (eta > 0) drawBarCenterText(c, ix1, ix2, ecoTop, barBot, "η " + eta + "%");
+            String lbl = buildCoachBarLabel(d, b);
+            if (!lbl.isEmpty()) drawBarCenterText(c, ix1, ix2, ecoTop, barBot, lbl);
         }
+    }
+
+    /** Formats live Horsepower (KM / HP) + Efficiency (η %) for the center of the coach bar. */
+    private static String buildCoachBarLabel(ObdData d, Band b) {
+        int eta = computeLiveEtaPct(d, b);
+        String hpUnit = (HudSlots.hudLang == 2) ? " HP" : " KM";
+        int hpVal = 0;
+        String sign = "";
+        if (b.kind == K_METER) {
+            float sysKw = Math.max(0f, d.icePowerKw + d.hvPowerKw);
+            hpVal = Math.round(sysKw * 1.35962f);
+        } else if (b.kind == K_HEADROOM) {
+            float evKw = Math.max(0f, d.hvPowerKw);
+            hpVal = Math.round(evKw * 1.35962f);
+        } else if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) {
+            float regKw = Math.max(0f, -d.hvPowerKw);
+            hpVal = Math.round(regKw * 1.35962f);
+            if (hpVal > 0) sign = "+";
+        }
+        if (hpVal > 0 && eta > 0) return sign + hpVal + hpUnit + " · η " + eta + "%";
+        if (eta > 0) return "η " + eta + "%";
+        if (hpVal > 0) return sign + hpVal + hpUnit;
+        return "";
     }
 
     private void drawBarCenterText(Canvas c, float x1, float x2, float y1, float y2, String txt) {

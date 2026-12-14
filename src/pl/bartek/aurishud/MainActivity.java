@@ -172,6 +172,15 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 && (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this))) {
             // Default launch as floating window (over ZLINK on radio / maps on phone)
             if (HudOverlay.show(this)) {
+                if (HudSlots.autoLaunchZlink && new java.io.File("/data/local/tmp/autoha.sh").exists()) {
+                    try {
+                        Intent zi = getPackageManager().getLaunchIntentForPackage("com.zjinnova.zlink");
+                        if (zi != null) {
+                            zi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(zi);
+                        }
+                    } catch (Exception ignored) {}
+                }
                 moveTaskToBack(true);
             }
         }

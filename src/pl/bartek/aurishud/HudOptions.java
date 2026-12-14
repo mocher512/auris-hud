@@ -618,8 +618,21 @@ public final class HudOptions {
         ));
 
         // ==================================================================
-        // TAB 3: RADIO (Split-screen width chips + Old Hybrid Assistant)
+        // TAB 3: RADIO (Auto-start ZLINK5 + Split-screen width chips + Old HA)
         // ==================================================================
+        LinearLayout zlinkCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
+        zlinkCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        final TextView btnAutoZlink = makePillToggle(dCtx, "🚗  Auto-start ZLINK5 (Android Auto)",
+            "Przy uruchomieniu w trybie pływającym od razu otwiera ZLINK5 na radiu", dp, zlinkCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.autoLaunchZlink = !HudSlots.autoLaunchZlink;
+                    HudSlots.save(dCtx);
+                    if (activeSync != null) activeSync.run();
+                }
+            });
+        tabRadio.addView(zlinkCard);
+
         LinearLayout widthCard = makeDarkCard(dCtx, "#132030", "#29B6F6", dp);
         widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
         TextView wTitle = new TextView(dCtx);
@@ -818,6 +831,7 @@ public final class HudOptions {
                 stylePill(btnOled, HudSlots.oledProtect ? 1 : 0, false, dp);
                 stylePill(btnDemo, HudSlots.demoMode ? 1 : 0, false, dp);
                 stylePill(btnCsvLog, d.loggingEnabled ? 1 : 0, false, dp);
+                stylePill(btnAutoZlink, HudSlots.autoLaunchZlink ? 1 : 0, false, dp);
                 stylePill(btnRevSingle, d.revSingleBeep, d.customBusy || !d.connected, dp);
                 stylePill(btnSeatBelt, d.seatBeltBeep, d.customBusy || !d.connected, dp);
                 stylePill(btnPwUpRemote, d.bodyPwUpRemote, d.customBusy || !d.connected, dp);
