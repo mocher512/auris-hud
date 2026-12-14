@@ -58,6 +58,7 @@ public final class HudSlots {
     public static volatile int fuelSource = FUEL_INST;
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
+    public static volatile boolean floatingLandscape = false;
 
     private static volatile boolean loaded = false;
 
@@ -71,6 +72,7 @@ public final class HudSlots {
         fuelSource = sp.getInt("fuel", FUEL_INST);
         tempSource = sp.getInt("temp", TEMP_ICE);
         floatingEnabled = sp.getBoolean("floating", true);
+        floatingLandscape = sp.getBoolean("floating_land", false);
         loaded = true;
     }
 
@@ -83,6 +85,7 @@ public final class HudSlots {
             .putInt("fuel", fuelSource)
             .putInt("temp", tempSource)
             .putBoolean("floating", floatingEnabled)
+            .putBoolean("floating_land", floatingLandscape)
             .apply();
     }
 

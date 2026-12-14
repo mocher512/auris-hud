@@ -103,28 +103,62 @@ public final class HudOverlay extends View {
         }
     }
 
+    private static float aspectRatio() {
+        return HudSlots.floatingLandscape ? (390f / 175f) : (HudV3.COMPACT_W / HudV3.COMPACT_H);
+    }
+
+    private static String widthKey() {
+        return HudSlots.floatingLandscape ? "w_px_land" : "w_px";
+    }
+
     private static int maxWidthPx(Context ctx) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int maxByW = dm.widthPixels;
-        int maxByH = Math.round(dm.heightPixels * (HudV3.COMPACT_W / HudV3.COMPACT_H));
+        int maxByH = Math.round(dm.heightPixels * aspectRatio());
         return Math.max(160, Math.min(maxByW, maxByH));
     }
 
     private static int minWidthPx(Context ctx) {
         float d = ctx.getResources().getDisplayMetrics().density;
+        if (HudSlots.floatingLandscape) {
+            return Math.max(220, Math.round(210f * Math.min(d, 2.0f)));
+        }
         return Math.max(120, Math.round(115f * Math.min(d, 2.0f)));
     }
 
     private static int defaultWidthPx(Context ctx) {
         float d = ctx.getResources().getDisplayMetrics().density;
+        if (HudSlots.floatingLandscape) {
+            float baseScale = d <= 1.25f ? 1.0f : (d * 0.55f);
+            return Math.min(maxWidthPx(ctx), Math.round(390f * baseScale));
+        }
         float baseScale = d <= 1.25f ? 1.0f : (d * 0.65f);
         return Math.min(maxWidthPx(ctx), Math.round(HudV3.COMPACT_W * baseScale));
+    }
+
+    public static void setLandscape(Context ctx, boolean landscape) {
+        Context app = ctx.getApplicationContext();
+        HudSlots.floatingLandscape = landscape;
+        HudSlots.save(app);
+        if (instance != null && wm != null && lp != null) {
+            DisplayMetrics dm = app.getResources().getDisplayMetrics();
+            int w = instance.sp.getInt(widthKey(), defaultWidthPx(app));
+            w = Math.max(minWidthPx(app), Math.min(maxWidthPx(app), w));
+            int hPx = Math.round(w / aspectRatio());
+            instance.maximized = false;
+            lp.width = w;
+            lp.height = hPx;
+            lp.x = Math.max(0, Math.min(lp.x, Math.max(0, dm.widthPixels - w)));
+            lp.y = Math.max(0, Math.min(lp.y, Math.max(0, dm.heightPixels - hPx)));
+            try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
+            instance.invalidate();
+        }
     }
 
     public static int getScalePct(Context ctx) {
         SharedPreferences p = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int defW = defaultWidthPx(ctx);
-        int w = p.getInt("w_px", defW);
+        int w = p.getInt(widthKey(), defW);
         return Math.max(50, Math.round(100f * w / Math.max(1, defW)));
     }
 
@@ -138,9 +172,9 @@ public final class HudOverlay extends View {
         int minW = minWidthPx(ctx);
         int maxW = maxWidthPx(ctx);
         int w = Math.max(minW, Math.min(maxW, targetW));
-        int hPx = Math.round(w * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+        int hPx = Math.round(w / aspectRatio());
         ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt("w_px", w).apply();
+            .edit().putInt(widthKey(), w).apply();
         if (instance != null && wm != null && lp != null) {
             instance.maximized = false;
             lp.width = w;
@@ -164,9 +198,9 @@ public final class HudOverlay extends View {
         try {
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
             HudOverlay v = new HudOverlay(app);
-            int w = v.sp.getInt("w_px", defaultWidthPx(app));
+            int w = v.sp.getInt(widthKey(), defaultWidthPx(app));
             w = Math.max(minWidthPx(app), Math.min(maxWidthPx(app), w));
-            int hPx = Math.round(w * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+            int hPx = Math.round(w / aspectRatio());
             lp = new WindowManager.LayoutParams(
                 w, hPx,
                 Build.VERSION.SDK_INT >= 26
@@ -215,7 +249,7 @@ public final class HudOverlay extends View {
             savedW = lp.width;
             savedH = lp.height;
             int maxW = maxWidthPx(app);
-            int maxH = Math.round(maxW * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+            int maxH = Math.round(maxW / aspectRatio());
             lp.width = maxW;
             lp.height = maxH;
             // On landscape (car radio), keep it flush left; on portrait phone, center it
@@ -236,12 +270,17 @@ public final class HudOverlay extends View {
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
-        v3.drawCompact(c, w, h, ObdService.DATA, true);
+        if (HudSlots.floatingLandscape) {
+            v3.drawCompactLandscape(c, w, h, ObdService.DATA, true);
+        } else {
+            v3.drawCompact(c, w, h, ObdService.DATA, true);
+        }
         // Diagonal resize grip lines in the bottom-right corner
+        float minDim = Math.min(w, h);
         gripPaint.setColor(resizing ? 0xFF38BDF8 : 0xAA94A3B8);
-        gripPaint.setStrokeWidth(Math.max(2f, w * 0.012f));
+        gripPaint.setStrokeWidth(Math.max(2f, minDim * 0.012f));
         gripPaint.setStrokeCap(Paint.Cap.ROUND);
-        float g1 = Math.max(9f, w * 0.055f), g2 = Math.max(17f, w * 0.105f);
+        float g1 = Math.max(9f, minDim * 0.06f), g2 = Math.max(17f, minDim * 0.115f);
         c.drawLine(w - g1, h - 4f, w - 4f, h - g1, gripPaint);
         c.drawLine(w - g2, h - 4f, w - 4f, h - g2, gripPaint);
     }
@@ -257,7 +296,7 @@ public final class HudOverlay extends View {
                 startW = lp.width;
                 startH = lp.height;
                 moved = false;
-                float corner = Math.max(32f, getWidth() * 0.20f);
+                float corner = Math.max(32f, Math.min(getWidth(), getHeight()) * 0.24f);
                 resizing = (e.getX() >= getWidth() - corner && e.getY() >= getHeight() - corner);
                 if (resizing) invalidate();
                 return true;
@@ -270,9 +309,10 @@ public final class HudOverlay extends View {
                         int minW = minWidthPx(getContext());
                         int maxW = maxWidthPx(getContext());
                         // Use whichever drag axis is larger so diagonal/vertical drags feel natural
-                        int delta = Math.abs(dx) >= Math.abs(dy) ? dx : Math.round(dy * (HudV3.COMPACT_W / HudV3.COMPACT_H));
+                        float ar = aspectRatio();
+                        int delta = Math.abs(dx) >= Math.abs(dy) ? dx : Math.round(dy * ar);
                         int newW = Math.max(minW, Math.min(maxW, startW + delta));
-                        int newH = Math.round(newW * (HudV3.COMPACT_H / HudV3.COMPACT_W));
+                        int newH = Math.round(newW / ar);
                         lp.width = newW;
                         lp.height = newH;
                         maximized = false;
@@ -290,7 +330,7 @@ public final class HudOverlay extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (resizing) {
                     resizing = false;
-                    sp.edit().putInt("w_px", lp.width).apply();
+                    sp.edit().putInt(widthKey(), lp.width).apply();
                     invalidate();
                     return true;
                 }

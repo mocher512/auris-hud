@@ -422,6 +422,64 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         scaleRow.addView(btnPlus);
         root.addView(scaleRow);
 
+        // Floating HUD orientation toggle (Portrait / Landscape)
+        LinearLayout orientRow = new LinearLayout(this);
+        orientRow.setOrientation(LinearLayout.HORIZONTAL);
+        orientRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams orlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        orlp.bottomMargin = Math.round(10 * dp);
+        orientRow.setLayoutParams(orlp);
+
+        TextView tvOrient = new TextView(this);
+        tvOrient.setText("Układ pływającego HUD:");
+        tvOrient.setTextColor(Color.parseColor("#CBD5E1"));
+        tvOrient.setTextSize(13f);
+        tvOrient.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        orientRow.addView(tvOrient);
+
+        final TextView btnPort = new TextView(this);
+        final TextView btnLand = new TextView(this);
+        final Runnable syncOrientBtns = new Runnable() {
+            @Override public void run() {
+                boolean land = HudSlots.floatingLandscape;
+                btnPort.setText("↕ Pion");
+                btnPort.setTextColor(land ? Color.parseColor("#94A3B8") : Color.WHITE);
+                btnPort.setBackgroundColor(Color.parseColor(land ? "#1E293B" : "#0E4D2F"));
+                btnLand.setText("↔ Poziom");
+                btnLand.setTextColor(land ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnLand.setBackgroundColor(Color.parseColor(land ? "#0E4D2F" : "#1E293B"));
+                tvScale.setText("Rozmiar pływającego HUD: " + HudOverlay.getScalePct(MainActivity.this) + "%");
+            }
+        };
+        btnPort.setTextSize(13.5f);
+        btnPort.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnPort.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        btnPort.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setLandscape(MainActivity.this, false);
+                syncOrientBtns.run();
+            }
+        });
+        orientRow.addView(btnPort);
+
+        btnLand.setTextSize(13.5f);
+        btnLand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnLand.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        llp.leftMargin = Math.round(8 * dp);
+        btnLand.setLayoutParams(llp);
+        btnLand.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setLandscape(MainActivity.this, true);
+                syncOrientBtns.run();
+            }
+        });
+        orientRow.addView(btnLand);
+        syncOrientBtns.run();
+        root.addView(orientRow);
+
         // ===== 2. ADAPTER OBD-II BLUETOOTH =====
         String btSub = ObdService.DATA.connected
             ? ("Połączono: " + ObdService.DATA.statusText + " · kliknij, aby zmienić")
