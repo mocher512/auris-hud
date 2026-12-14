@@ -417,6 +417,18 @@ public final class HudOverlay extends View {
         } else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) {
             setTemporarilyHidden(true);
             HudPopups.showEcvt(app, redraw);
+        } else if (v3.hitSoc.contains(x, y)) {
+            setTemporarilyHidden(true);
+            if (ObdService.DATA.connected && !HudSlots.demoMode) {
+                try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK)); } catch (Exception ignored) {}
+            }
+            HudPopups.showBattery(app, new Runnable() {
+                @Override public void run() {
+                    if (ObdService.DATA.connected && !HudSlots.demoMode) {
+                        try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK)); } catch (Exception ignored) {}
+                    }
+                }
+            });
         } else if (v3.hitOpt.contains(x, y)) {
             setTemporarilyHidden(true);
             HudOptions.show(app, redraw);

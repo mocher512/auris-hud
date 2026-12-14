@@ -1162,9 +1162,20 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
     }
 
     private void openBatteryDialog() {
-        if (ObdService.DATA.connected && !ObdService.DATA.batCheckBusy) {
+        if (ObdService.DATA.connected && !HudSlots.demoMode && !ObdService.DATA.batCheckBusy) {
             startObdService(new Intent(this, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
         }
+        HudPopups.showBattery(this, new Runnable() {
+            @Override public void run() {
+                if (ObdService.DATA.connected && !HudSlots.demoMode) {
+                    startObdService(new Intent(MainActivity.this, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    private void openBatteryDialogLegacy() {
         batDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Kondycja baterii HV (14 bloków)")
             .setMessage(buildBatteryText())

@@ -411,6 +411,57 @@ public final class HudOptions {
                     if (activeSync != null) activeSync.run();
                 }
             });
+        // Language / Coaching style row: PL | PL+ (DAJ MU / LŻEJ / PUŚĆ!) | EN
+        dispCard.addView(makeDivider(dCtx, dp));
+        LinearLayout langRow = new LinearLayout(dCtx);
+        langRow.setOrientation(LinearLayout.HORIZONTAL);
+        langRow.setGravity(Gravity.CENTER_VERTICAL);
+        langRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
+        TextView tvLang = new TextView(dCtx);
+        tvLang.setText("🌐  Język / styl:");
+        tvLang.setTextColor(Color.WHITE);
+        tvLang.setTextSize(13.5f);
+        tvLang.setTypeface(Typeface.DEFAULT_BOLD);
+        tvLang.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        langRow.addView(tvLang);
+
+        final TextView[] langBtns = new TextView[3];
+        final String[] langLbls = {"PL", "PL+", "EN"};
+        final Runnable syncLangBtns = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 3; i++) {
+                    boolean sel = (HudSlots.hudLang == i);
+                    langBtns[i].setTextColor(sel ? Color.WHITE : Color.parseColor("#94A3B8"));
+                    langBtns[i].setBackground(makeRoundedBg(sel ? "#00A854" : "#1A2937", sel ? "#69F0AE" : "#334155", 7 * dp, dp));
+                }
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView lb = new TextView(dCtx);
+            lb.setText(langLbls[i]);
+            lb.setTextSize(12.5f);
+            lb.setTypeface(Typeface.DEFAULT_BOLD);
+            lb.setPadding(Math.round(11 * dp), Math.round(6 * dp), Math.round(11 * dp), Math.round(6 * dp));
+            LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lbp.leftMargin = Math.round(6 * dp);
+            lb.setLayoutParams(lbp);
+            lb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.hudLang = idx;
+                    HudSlots.save(dCtx);
+                    syncLangBtns.run();
+                    if (onRedraw != null) onRedraw.run();
+                    HudOverlay.forceRedraw();
+                }
+            });
+            langBtns[i] = lb;
+            langRow.addView(lb);
+        }
+        syncLangBtns.run();
+        dispCard.addView(langRow);
+
         dispCard.addView(makeDivider(dCtx, dp));
         final TextView btnDemo = makePillToggle(dCtx, "🎮  Tryb Demo (symulacja jazdy)",
             "Dynamiczne dane EV / ICE / rekuperacji bez połączenia z autem", dp, dispCard,
@@ -828,39 +879,16 @@ public final class HudOptions {
 
     // ------------------------------------------------------------------ Sub-dialogs (overlay-safe)
     private static void showBatteryDialog(final Context ctx) {
-        final Context dCtx = HudPopups.dialogContext(ctx);
-        if (ObdService.DATA.connected) {
+        if (ObdService.DATA.connected && !HudSlots.demoMode) {
             startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
         }
-        final AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Bateria HV — 14 bloków")
-            .setMessage(buildBatteryText())
-            .setPositiveButton("Odśwież", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) {
-                    startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
-                    showBatteryDialog(ctx);
-                }
-            })
-            .setNegativeButton("Zamknij", null)
-            .create();
-        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
-        final Runnable batTick = new Runnable() {
+        HudPopups.showBattery(ctx, new Runnable() {
             @Override public void run() {
-                if (dlg.isShowing()) {
-                    dlg.setMessage(buildBatteryText());
-                    handler.postDelayed(this, 350);
+                if (ObdService.DATA.connected && !HudSlots.demoMode) {
+                    startSvc(ctx, new Intent(ctx.getApplicationContext(), ObdService.class).setAction(ObdService.ACTION_BAT_CHECK));
                 }
-            }
-        };
-        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface dialog) {
-                handler.removeCallbacks(batTick);
-                restoreFloatingIfOverlay(ctx);
             }
         });
-        dlg.show();
-        activeSubDlg = dlg;
-        handler.postDelayed(batTick, 350);
     }
 
     private static String buildBatteryText() {

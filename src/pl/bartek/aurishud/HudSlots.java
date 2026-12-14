@@ -61,6 +61,8 @@ public final class HudSlots {
     public static volatile boolean floatingLandscape = false;
     public static volatile boolean oledProtect = false;
     public static volatile boolean demoMode = false;
+    /** 0 = PL (klasyczny), 1 = PL+ (DAJ MU / LŻEJ / PUŚĆ!), 2 = EN */
+    public static volatile int hudLang = 0;
 
     private static volatile boolean loaded = false;
 
@@ -77,6 +79,7 @@ public final class HudSlots {
         floatingLandscape = sp.getBoolean("floating_land", false);
         oledProtect = sp.getBoolean("oled_protect", false);
         demoMode = sp.getBoolean("demo_mode", false);
+        hudLang = sp.getInt("hud_lang", 0);
         loaded = true;
     }
 
@@ -92,6 +95,7 @@ public final class HudSlots {
             .putBoolean("floating_land", floatingLandscape)
             .putBoolean("oled_protect", oledProtect)
             .putBoolean("demo_mode", demoMode)
+            .putInt("hud_lang", hudLang)
             .apply();
     }
 

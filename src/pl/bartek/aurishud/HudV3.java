@@ -118,12 +118,15 @@ final class HudV3 {
         boolean standing = isStanding(d);
         boolean live = d.connected && d.canResponding;
         boolean iceOn = d.iceRpm >= 100;
+        int lang = HudSlots.hudLang;
+        boolean en = (lang == 2);
+        boolean fun = (lang == 1);
         if (!live) {
             b.pal = GREY;
-            b.word = d.connected ? "CZEKAM NA READY" : "BRAK ELM";
+            b.word = d.connected ? (en ? "WAIT READY" : "CZEKAM NA READY") : (en ? "NO ELM" : "BRAK ELM");
             b.kind = K_TEXT;
             b.line1 = shortStr(d.statusText, 34);
-            b.line2 = d.connected ? "Dane ruszą po włączeniu READY" : "Łączę z adapterem OBD…";
+            b.line2 = d.connected ? (en ? "Switch car to READY" : "Dane ruszą po włączeniu READY") : (en ? "Connecting OBD…" : "Łączę z adapterem OBD…");
             return b;
         }
         if (iceOn) b.rpm = String.valueOf(Math.round(d.iceRpm / 10f) * 10);
@@ -132,10 +135,10 @@ final class HudV3 {
         if (d.iceTempC >= 95) {
             b.pal = RED;
             b.pulse = true;
-            b.word = "SILNIK " + d.iceTempC + "°";
+            b.word = (en ? "ENGINE " : "SILNIK ") + d.iceTempC + "°";
             b.kind = K_TEXT;
-            b.line1 = "Odciąż silnik, zjedź gdy możesz.";
-            b.line2 = "Sprawdź płyn chłodniczy.";
+            b.line1 = en ? "Ease load, pull over safely." : "Odciąż silnik, zjedź gdy możesz.";
+            b.line2 = en ? "Check coolant level." : "Sprawdź płyn chłodniczy.";
             return b;
         }
 
@@ -143,7 +146,7 @@ final class HudV3 {
             float regenKw = Math.max(0f, -d.hvPowerKw);
             if (d.isPureRegen) {
                 b.pal = GREEN;
-                b.word = "REKUPERACJA";
+                b.word = en ? "REGEN" : (fun ? "ZBIERAM" : "REKUPERACJA");
                 b.kind = K_BRAKE_OK;
                 b.barFrac = d.brakeRegenLoadPct / 100f;
                 b.barCol = d.brakeRegenLoadPct >= 90 ? 0xFFFFC400 : 0xFF00C853;
@@ -151,10 +154,8 @@ final class HudV3 {
                 b.bigCol = GREEN[2];
             } else {
                 if (d.speedKmh < 10) {
-                    // Below 10 km/h Toyota blends friction brakes normally — no giant text plaque,
-                    // just show calm regen/brake bar and power.
                     b.pal = GREEN;
-                    b.word = "HAMULEC";
+                    b.word = en ? "BRAKE" : "HAMULEC";
                     b.kind = K_BRAKE_OK;
                     b.barFrac = d.brakeRegenLoadPct / 100f;
                     b.barCol = 0xFF00C853;
@@ -163,10 +164,10 @@ final class HudV3 {
                     return b;
                 }
                 b.pal = RED_STILL;
-                b.word = "HAMUJ LŻEJ";
+                b.word = en ? "BRAKE SOFT" : (fun ? "KLOCKI!" : "HAMUJ LŻEJ");
                 b.kind = K_BRAKE_HARD;
                 b.barFrac = d.brakeRegenPct / 100f;
-                b.big = (100 - d.brakeRegenPct) + "% w klocki";
+                b.big = (100 - d.brakeRegenPct) + (en ? "% friction" : "% w klocki");
                 b.bigCol = 0xFFFF6B6B;
             }
             return b;
@@ -180,24 +181,23 @@ final class HudV3 {
                 b.pal = AMBER;
                 b.word = "IDLE CHECK";
                 b.kind = K_TEXT;
-                b.line1 = "Test S3→S4 (~10 s)";
-                b.line2 = d.iceTempC > -90 ? ("Silnik " + d.iceTempC + "°C") : "";
+                b.line1 = "S3→S4 (~10 s)";
+                b.line2 = d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C") : "";
                 return b;
             }
             if (standing) {
-                // Standstill with ICE running: show big live coolant temp & progress toward 70°C!
                 boolean charging = d.hvPowerKw < -0.3f;
                 boolean warm = isWarmup(d.warmupStage);
                 b.pal = BLUE;
-                b.word = warm ? "WARM UP" : (charging ? "ŁADUJE" : "POSTÓJ");
+                b.word = warm ? "WARM UP" : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ"));
                 if (warm && d.iceTempC > -90) {
-                    b.kind = K_REGEN; // blue progress bar toward 70°C (S4)
+                    b.kind = K_REGEN;
                     b.barFrac = clamp01((d.iceTempC - 10f) / 60f);
                     b.barCol = 0xFF40A9FF;
                     b.word = d.iceTempC + "°C → 70°";
                 } else {
                     b.kind = K_TEXT;
-                    b.line1 = (d.iceTempC > -90 ? ("Silnik " + d.iceTempC + "°C · ") : "")
+                    b.line1 = (d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C · ") : "")
                         + String.format("%.1f L/h", d.instantFuelLh);
                     b.line2 = "";
                 }
@@ -209,23 +209,22 @@ final class HudV3 {
             }
             if (engineBraking) {
                 b.pal = BLUE;
-                b.word = "HAM. SILNIKIEM";
+                b.word = en ? "ENG BRAKE" : "HAM. SILNIKIEM";
                 b.kind = K_TEXT;
-                b.line1 = "0.0 L · bez paliwa";
-                b.line2 = d.speedKmh >= 68 ? "Ochrona >70 km/h" : "";
+                b.line1 = en ? "0.0 L · fuel cut" : "0.0 L · bez paliwa";
+                b.line2 = d.speedKmh >= 68 ? (en ? "MG1 guard >70" : "Ochrona >70 km/h") : "";
                 return b;
             }
             float pwr = d.icePowerKw;
             float pos;
             if (pwr < 12f) {
                 pos = 0.30f * Math.max(0f, pwr / 12f);
-                // Pure 2ZR-FXE BSFC: suggest "+ GAZU" only when battery isn't already discharging hard (>12 kW).
                 if (d.hvPowerKw > 12f) {
                     b.pal = GREEN;
                     b.word = "ICE";
                 } else {
                     b.pal = AMBER;
-                    b.word = "+ GAZU";
+                    b.word = en ? "PUSH" : (fun ? "DAJ MU" : "DODAJ");
                 }
             } else if (pwr <= 24f && d.iceRpm <= 2300) {
                 pos = 0.30f + 0.40f * ((pwr - 12f) / 12f);
@@ -233,9 +232,13 @@ final class HudV3 {
                 b.word = "OPTIMUM";
             } else {
                 pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 24f) / 26f));
-                if (pwr <= 24f) pos = 0.72f; // high RPM at moderate load
+                if (pwr <= 24f) pos = 0.72f;
                 b.pal = AMBER;
-                b.word = pwr > 30f ? "−− GAZU" : "− GAZU";
+                if (pwr > 30f) {
+                    b.word = en ? "LIFT!" : (fun ? "PUŚĆ!" : "ODPUŚĆ!");
+                } else {
+                    b.word = en ? "EASE" : (fun ? "LŻEJ" : "UJMIJ");
+                }
             }
             b.kind = K_METER;
             b.barFrac = pos;
@@ -250,7 +253,7 @@ final class HudV3 {
             float regenKw = -d.hvPowerKw;
             float lim = Math.max(5f, Math.abs(d.cclKw));
             b.pal = BLUE;
-            b.word = "ODZYSK";
+            b.word = en ? "COAST" : "ODZYSK";
             b.kind = K_REGEN;
             b.barFrac = Math.min(1f, regenKw / lim);
             b.barCol = 0xFF2F8CFF;
@@ -270,7 +273,8 @@ final class HudV3 {
             b.bigCol = AMBER[2];
         } else {
             b.pal = GREEN;
-            b.word = standing ? "POSTÓJ" : (used <= 3f ? "GLIDE" : "JAZDA EV");
+            b.word = standing ? (en ? "READY" : "POSTÓJ")
+                : (used <= 3f ? (fun ? "PŁYNĘ" : "GLIDE") : (en ? "EV DRIVE" : "JAZDA EV"));
             b.barCol = 0xFF00C853;
             b.bigCol = GREEN[2];
         }
@@ -919,43 +923,47 @@ final class HudV3 {
         }
         String sign = !live ? "" : (val > 0.05f ? "+" : (val < -0.05f ? "−" : ""));
         String numStr = !live ? "--" : (isDec ? fmtKw(Math.abs(val)) : String.valueOf(Math.round(Math.abs(val))));
+        boolean is3Digit = live && Math.abs(val) >= 99.5f;
 
-        // Prefix mini-column on the left: icon (top), sign +/- (mid), unit (bottom)
-        float metaCx = x1 + 10f;
+        // Left mini-column: icon slightly higher + unit directly underneath.
+        // Only for 3-digit numbers does +/- tuck smoothly between the icon and unit!
+        float metaCx = x1 + 11f;
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 2f, y1 + 1f, 15f, 11f, icoCol);
+            drawEngineIcon(c, x1 + 3f, y1 + 2f, 15f, 11f, icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 10f, 10f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 12f, 11f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        if (!sign.isEmpty()) {
-            text(c, sign, metaCx, y1 + 21f, 12f, col, Paint.Align.CENTER, tfBlack);
+        if (is3Digit && !sign.isEmpty()) {
+            text(c, sign, metaCx, (y1 + y2) * 0.5f + 4f, 12f, col, Paint.Align.CENTER, tfBlack);
         }
         text(c, unit, metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // Big number right-aligned
-        float numRoom = (x2 - x1) - 21f;
-        float numSz = fit(numStr, numRoom, 34f, tfBlack);
-        text(c, numStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number at full matching size!
+        String disp = is3Digit ? numStr : (sign + numStr);
+        float numRoom = (x2 - x1) - 22f;
+        float numSz = fit(disp, numRoom, 34f, tfBlack);
+        text(c, disp, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
     private void drawFuelSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
         int src = HudSlots.fuelSource;
         String ico = "⛽";
+        String unit = "L/100";
         String valStr = "--";
         int col = TXT;
         boolean iceOn = d.iceRpm >= 100;
         switch (src) {
             case HudSlots.FUEL_AVG:
-                ico = "📊"; col = GREEN[2];
+                ico = "📊"; unit = "L/100"; col = GREEN[2];
                 if (live) valStr = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
                 break;
             case HudSlots.FUEL_LKWH:
-                ico = "⚡"; col = AMBER[2];
+                ico = "⚡"; unit = "L/kWh"; col = AMBER[2];
                 if (live) valStr = d.avgFuelLkwh > 0.05f ? String.format("%.2f", d.avgFuelLkwh) : "--";
                 break;
             case HudSlots.FUEL_ETA:
-                ico = "📈"; col = GREEN[2];
+                ico = "📈"; unit = "η%"; col = GREEN[2];
                 if (live) {
                     float eta = HudSlots.avgEtaPct(d);
                     valStr = eta > 1f ? (Math.round(eta) + "%") : "--";
@@ -963,23 +971,26 @@ final class HudV3 {
                 }
                 break;
             case HudSlots.FUEL_EV_TIME:
-                ico = "🔋"; col = BLUE[2];
+                ico = "🔋"; unit = "EV%"; col = BLUE[2];
                 if (live) valStr = HudSlots.evTimePct(d) + "%";
                 break;
             default: // FUEL_INST
                 ico = "⛽";
+                boolean perKm = !live || d.speedKmh >= 3 || !iceOn;
+                unit = perKm ? "L/100" : "L/h";
                 if (live) {
-                    boolean perKm = d.speedKmh >= 3 || !iceOn;
                     float f = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
                     valStr = String.format("%.1f", f);
                     col = iceOn ? TXT : GREEN[2];
                 }
                 break;
         }
-        float cy = (y1 + y2) * 0.5f;
-        text(c, ico, x1 + 1f, cy + 5f, 14f, live ? col : LBL, Paint.Align.LEFT, tfBold);
-        float numSz = fit(valStr, (x2 - x1) - 19f, 32f, tfBlack);
-        text(c, valStr, x2, cy + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        float metaCx = x1 + 11f;
+        text(c, ico, metaCx, y1 + 14f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        float uSz = fit(unit, 24f, 8.2f, tfBlack);
+        text(c, unit, metaCx, y2 - 3f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        float numSz = fit(valStr, (x2 - x1) - 23f, 32f, tfBlack);
+        text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
     private void drawTempSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
@@ -1010,19 +1021,18 @@ final class HudV3 {
                 ico = null;
                 if (live) { t = d.iceTempC; col = t >= 95 ? 0xFFFF6B6B : (t < 40 ? BLUE[2] : TXT); } break;
         }
-        float cy = (y1 + y2) * 0.5f;
+        float metaCx = x1 + 11f;
+        int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
-            drawEngineIcon(c, x1 + 1f, cy - 7f, 18f, 14f, live && t > -90 ? col : LBL);
+            drawEngineIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
         } else {
-            text(c, ico, x1 + 1f, cy + 5f, 13f, live && t > -90 ? col : LBL, Paint.Align.LEFT, tfBold);
+            text(c, ico, metaCx, y1 + 14f, 12.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
+        text(c, "°C", metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
-        float degW = (live && t > -90) ? 9f : 0f;
-        float numSz = fit(tStr, (x2 - x1) - 21f - degW, 38f, tfBlack);
-        text(c, tStr, x2 - degW, cy + numSz * 0.36f, numSz, live && t > -90 ? col : LBL, Paint.Align.RIGHT, tfBlack);
-        if (live && t > -90) {
-            text(c, "°", x2, cy - numSz * 0.08f, 14f, LBL, Paint.Align.RIGHT, tfBlack);
-        }
+        float cy = (y1 + y2) * 0.5f;
+        float numSz = fit(tStr, (x2 - x1) - 23f, 36f, tfBlack);
+        text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
     }
 
     /** Crisp vector engine silhouette shared between HUD and popups. */
@@ -1068,7 +1078,7 @@ final class HudV3 {
             String l1;
             boolean redDot = false;
             if (i == 0) {
-                l1 = "OPCJE";
+                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";
@@ -1103,7 +1113,7 @@ final class HudV3 {
             String l1;
             boolean redDot = false;
             if (i == 0) {
-                l1 = "OPCJE";
+                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";
@@ -1340,16 +1350,28 @@ final class HudV3 {
                 c.clipRect(ix1, barTop, ix2, barBot);
                 float bw = ix2 - ix1;
                 float a = ix1 + bw * 0.30f, z = ix1 + bw * 0.70f;
-                pFill.setColor(0xFF2A3542);
+                int activeZone = b.barFrac < 0.30f ? 0 : (b.barFrac <= 0.70f ? 1 : 2);
+                // Left zone (low load): bright blue when active, dim slate when inactive
+                pFill.setColor(activeZone == 0 ? 0xFF2563EB : 0xFF1C2530);
                 c.drawRoundRect(tmp, 10f, 10f, pFill);
-                pFill.setColor(0xFF1F7A45);
+                // Middle zone (optimum): bright emerald when active, dim dark green when inactive
+                pFill.setColor(activeZone == 1 ? 0xFF00C853 : 0xFF143522);
                 c.drawRect(a, barTop, z, barBot, pFill);
-                pFill.setColor(0xFF5A4510);
+                // Right zone (high load / ease off): vivid bright amber/yellow when active, dim brown when inactive
+                pFill.setColor(activeZone == 2 ? 0xFFFFB300 : 0xFF33260A);
                 c.save();
                 c.clipRect(z, barTop, ix2, barBot);
                 c.drawRoundRect(tmp, 10f, 10f, pFill);
                 c.restore();
                 c.restore();
+                // Crisp subtle glow outline around the active zone
+                pStroke.setStrokeWidth(2f);
+                pStroke.setColor(activeZone == 0 ? 0xFF60A5FA : (activeZone == 1 ? 0xFF69F0AE : 0xFFFFE57F));
+                float zx1 = activeZone == 0 ? ix1 : (activeZone == 1 ? a : z);
+                float zx2 = activeZone == 0 ? a : (activeZone == 1 ? z : ix2);
+                tmp.set(zx1 + 1f, barTop + 1f, zx2 - 1f, barBot - 1f);
+                c.drawRoundRect(tmp, 8f, 8f, pStroke);
+
                 float nx = ix1 + bw * Math.max(0.02f, Math.min(0.98f, b.barFrac));
                 tmp.set(nx - 4f, barTop - 5f, nx + 4f, barBot + 5f);
                 pFill.setColor(0xAA000000);
@@ -1687,7 +1709,7 @@ final class HudV3 {
             String l1, l2 = null;
             String dot = null;
             if (i == 0) {
-                l1 = "OPCJE";
+                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";

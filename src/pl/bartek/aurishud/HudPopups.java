@@ -739,6 +739,234 @@ public final class HudPopups {
         showCardDialog(act, root, updater);
     }
 
+    // =========================================================================
+    // 5. GRAPHICAL HV BATTERY HEALTH POPUP (14 BLOCKS COLOR-CODED BARS)
+    // =========================================================================
+    public static void showBattery(final Context act, final Runnable onRefresh) {
+        final Context dCtx = dialogContext(act);
+        final boolean en = (HudSlots.hudLang == 2);
+        LinearLayout root = new LinearLayout(dCtx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 10));
+
+        LinearLayout hdr = new LinearLayout(dCtx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hlp.bottomMargin = dp(dCtx, 8);
+        hdr.setLayoutParams(hlp);
+
+        TextView title = new TextView(dCtx);
+        title.setText(en ? "🔋 HV Battery — 14 Blocks" : "🔋 Bateria HV — 14 bloków");
+        title.setTextColor(0xFFF8FAFC);
+        title.setTextSize(14f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hdr.addView(title);
+
+        final TextView badgeDelta = new TextView(dCtx);
+        badgeDelta.setTextSize(11f);
+        badgeDelta.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeDelta.setPadding(dp(dCtx, 8), dp(dCtx, 3), dp(dCtx, 8), dp(dCtx, 3));
+        hdr.addView(badgeDelta);
+        root.addView(hdr);
+
+        LinearLayout kpiRow = new LinearLayout(dCtx);
+        kpiRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        klp.bottomMargin = dp(dCtx, 10);
+        kpiRow.setLayoutParams(klp);
+
+        final TextView[] kpiVals = new TextView[4];
+        String[] kpiLbls = en
+            ? new String[]{"SOC", "VOLTAGE", "CURRENT", "TEMP / F"}
+            : new String[]{"SOC", "NAPIĘCIE", "PRĄD", "TEMP / W"};
+        for (int i = 0; i < 4; i++) {
+            LinearLayout k = new LinearLayout(dCtx);
+            k.setOrientation(LinearLayout.VERTICAL);
+            k.setGravity(Gravity.CENTER);
+            k.setPadding(dp(dCtx, 4), dp(dCtx, 6), dp(dCtx, 4), dp(dCtx, 6));
+            k.setBackground(box(0xFF141E2B, 0xFF223042, dp(dCtx, 8), dp(dCtx, 1)));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) ilp.leftMargin = dp(dCtx, 5);
+            k.setLayoutParams(ilp);
+
+            TextView l = new TextView(dCtx);
+            l.setText(kpiLbls[i]);
+            l.setTextColor(0xFF8FA3B3);
+            l.setTextSize(9.5f);
+            l.setTypeface(Typeface.DEFAULT_BOLD);
+            k.addView(l);
+
+            TextView v = new TextView(dCtx);
+            v.setText("--");
+            v.setTextColor(0xFFF1F5F9);
+            v.setTextSize(13.5f);
+            v.setTypeface(Typeface.DEFAULT_BOLD);
+            k.addView(v);
+            kpiVals[i] = v;
+            kpiRow.addView(k);
+        }
+        root.addView(kpiRow);
+
+        final View barsView = new View(dCtx) {
+            final Paint pf = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.RectF r = new android.graphics.RectF();
+
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int w = MeasureSpec.getSize(wSpec);
+                setMeasuredDimension(w, dp(dCtx, 198));
+            }
+
+            @Override protected void onDraw(Canvas c) {
+                ObdData d = ObdService.DATA;
+                float w = getWidth(), h = getHeight();
+                float colGap = dp(dCtx, 10);
+                float colW = (w - colGap) * 0.5f;
+                float rowH = h / 7f;
+                float barH = Math.min(dp(dCtx, 12), rowH * 0.48f);
+
+                float minV = 99f, maxV = 0f;
+                boolean hasBlocks = false;
+                for (int i = 0; i < 14; i++) {
+                    if (d.batBlockV[i] > 5f) {
+                        hasBlocks = true;
+                        if (d.batBlockV[i] < minV) minV = d.batBlockV[i];
+                        if (d.batBlockV[i] > maxV) maxV = d.batBlockV[i];
+                    }
+                }
+                if (!hasBlocks) {
+                    pt.setColor(0xFF94A3B8);
+                    pt.setTextSize(dp(dCtx, 12));
+                    pt.setTextAlign(Paint.Align.CENTER);
+                    pt.setTypeface(Typeface.DEFAULT_BOLD);
+                    String msg = d.connected
+                        ? (d.batCheckStatus.isEmpty() ? (en ? "Reading 14 blocks..." : "Odczyt 14 bloków...") : d.batCheckStatus)
+                        : (en ? "Connect OBD-II (READY) to inspect blocks" : "Połącz OBD-II (READY), aby odczytać bloki");
+                    c.drawText(msg, w * 0.5f, h * 0.5f, pt);
+                    return;
+                }
+
+                float scaleMin = Math.max(10f, minV - 0.10f);
+                float scaleSpan = Math.max(0.24f, (maxV - scaleMin) + 0.03f);
+
+                for (int i = 0; i < 14; i++) {
+                    int col = i / 7;
+                    int row = i % 7;
+                    float x0 = col * (colW + colGap);
+                    float cy = (row + 0.5f) * rowH;
+
+                    float bv = d.batBlockV[i];
+                    int ir = d.batBlockMohm[i];
+                    float drop = maxV - bv;
+                    int barCol, txtCol;
+                    if (i == d.batMinIdx && (maxV - minV) >= 0.06f) {
+                        barCol = 0xFFFF5252; txtCol = 0xFFFF8A8A;
+                    } else if (i == d.batMaxIdx) {
+                        barCol = 0xFF38BDF8; txtCol = 0xFF7DD3FC;
+                    } else if (drop >= 0.18f || ir >= 29) {
+                        barCol = 0xFFFF5252; txtCol = 0xFFFF8A8A;
+                    } else if (drop >= 0.09f || ir >= 25) {
+                        barCol = 0xFFFFC400; txtCol = 0xFFFFD966;
+                    } else {
+                        barCol = 0xFF00E676; txtCol = 0xFFE2ECF4;
+                    }
+
+                    pt.setTypeface(Typeface.MONOSPACE);
+                    pt.setTextSize(dp(dCtx, 10));
+                    pt.setTextAlign(Paint.Align.LEFT);
+                    pt.setColor(0xFF94A3B8);
+                    c.drawText(String.format("B%02d", i + 1), x0, cy + dp(dCtx, 3), pt);
+
+                    float irW = dp(dCtx, 25);
+                    float vW = dp(dCtx, 34);
+                    float trackX1 = x0 + dp(dCtx, 24);
+                    float trackX2 = x0 + colW - vW - irW - dp(dCtx, 4);
+
+                    r.set(trackX1, cy - barH * 0.5f, trackX2, cy + barH * 0.5f);
+                    pf.setColor(0xFF16202C);
+                    c.drawRoundRect(r, dp(dCtx, 3), dp(dCtx, 3), pf);
+
+                    float frac = Math.max(0.12f, Math.min(1f, (bv - scaleMin) / scaleSpan));
+                    r.set(trackX1, cy - barH * 0.5f, trackX1 + (trackX2 - trackX1) * frac, cy + barH * 0.5f);
+                    pf.setColor(barCol);
+                    c.drawRoundRect(r, dp(dCtx, 3), dp(dCtx, 3), pf);
+
+                    pt.setTypeface(Typeface.DEFAULT_BOLD);
+                    pt.setTextSize(dp(dCtx, 10));
+                    pt.setTextAlign(Paint.Align.RIGHT);
+                    pt.setColor(txtCol);
+                    c.drawText(String.format("%.2f", bv), x0 + colW - irW - dp(dCtx, 2), cy + dp(dCtx, 3), pt);
+
+                    pt.setTypeface(Typeface.DEFAULT);
+                    pt.setTextSize(dp(dCtx, 8));
+                    pt.setColor(0xFF8FA3B3);
+                    c.drawText(ir > 0 ? (ir + "mΩ") : "--", x0 + colW, cy + dp(dCtx, 3), pt);
+                }
+            }
+        };
+        root.addView(barsView);
+
+        TextView legend = new TextView(dCtx);
+        legend.setText(en
+            ? "🔵 MAX   🟢 OK (≤0.09V)   🟡 Weaker   🔴 Weakest (MIN)"
+            : "🔵 MAX   🟢 OK (≤0.09V)   🟡 Słabszy   🔴 Najsłabszy (MIN)");
+        legend.setTextColor(0xFF8FA3B3);
+        legend.setTextSize(10f);
+        legend.setGravity(Gravity.CENTER);
+        legend.setPadding(0, dp(dCtx, 6), 0, dp(dCtx, 4));
+        root.addView(legend);
+
+        addCloseBtn(dCtx, root, en ? "↻ Refresh" : "↻ Odśwież", onRefresh);
+
+        Runnable updater = new Runnable() {
+            @Override public void run() {
+                ObdData d = ObdService.DATA;
+                boolean live = d.connected;
+                kpiVals[0].setText(live && d.socPct > 0.5f ? Math.round(d.socPct) + "%" : "--");
+                kpiVals[0].setTextColor(d.socPct < 45f ? 0xFFFF8A8A : (d.socPct <= 72f ? 0xFF7CFFB2 : 0xFF60A5FA));
+                kpiVals[1].setText(live && d.hvVoltageV > 10f ? String.format("%.1fV", d.hvVoltageV) : "--");
+                float cur = -d.hvCurrentA;
+                kpiVals[2].setText(live ? String.format("%+.1fA", cur) : "--");
+                kpiVals[2].setTextColor(cur > 0.5f ? 0xFF7DD3FC : (cur < -0.5f ? 0xFFFFD966 : 0xFFE2ECF4));
+                kpiVals[3].setText(live && d.hvTempMaxC > -90 ? (d.hvTempMaxC + "° · " + d.hvFanSpeed) : "--");
+
+                float minV = 99f, maxV = 0f;
+                for (int i = 0; i < 14; i++) {
+                    if (d.batBlockV[i] > 5f) {
+                        if (d.batBlockV[i] < minV) minV = d.batBlockV[i];
+                        if (d.batBlockV[i] > maxV) maxV = d.batBlockV[i];
+                    }
+                }
+                if (maxV > 5f) {
+                    float dv = maxV - minV;
+                    String state = dv <= 0.20f ? "OK" : (dv <= 0.35f ? "UWAGA" : "SŁABA");
+                    if (en) state = dv <= 0.20f ? "OK" : (dv <= 0.35f ? "WARN" : "WEAK");
+                    badgeDelta.setText(String.format("ΔV %.2f V · %s", dv, state));
+                    if (dv <= 0.20f) {
+                        badgeDelta.setTextColor(0xFF7CFFB2);
+                        badgeDelta.setBackground(box(0xFF0D3520, 0xFF00E676, dp(dCtx, 99), dp(dCtx, 1)));
+                    } else if (dv <= 0.35f) {
+                        badgeDelta.setTextColor(0xFFFFD966);
+                        badgeDelta.setBackground(box(0xFF33270A, 0xFFFFC400, dp(dCtx, 99), dp(dCtx, 1)));
+                    } else {
+                        badgeDelta.setTextColor(0xFFFF8A8A);
+                        badgeDelta.setBackground(box(0xFF3A0D10, 0xFFFF5252, dp(dCtx, 99), dp(dCtx, 1)));
+                    }
+                } else {
+                    badgeDelta.setText(en ? "No data" : "Brak danych");
+                    badgeDelta.setTextColor(0xFF94A3B8);
+                    badgeDelta.setBackground(box(0xFF151B22, 0xFF33414D, dp(dCtx, 99), dp(dCtx, 1)));
+                }
+                barsView.invalidate();
+            }
+        };
+        showCardDialog(act, root, updater);
+    }
+
     private static TextView addCloseBtn(Context act, LinearLayout root, String leftText, final Runnable leftAction) {
         LinearLayout foot = new LinearLayout(act);
         foot.setOrientation(LinearLayout.HORIZONTAL);
