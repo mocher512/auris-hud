@@ -99,6 +99,10 @@ public final class HudPill extends View {
             wm.addView(v, lp);
             instance = v;
             syncSystemBarForMode(app);
+            // Ensure led_keep.sh (physical button LEDs + day/night brightness memory) is running even in floating mode
+            LocalAdb.runShellAsync("P=$(cat /data/local/tmp/led_keep.pid 2>/dev/null); "
+                + "[ -n \"$P\" ] && [ -d \"/proc/$P\" ] || "
+                + "(trap '' HUP; setsid /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &)", null);
             // the mode chosen on the old bubble lives in a file the app cannot read; ask the shell for it
             LocalAdb.runShellAsync("M=$(cat /data/local/tmp/display_mode); am broadcast -n pl.bartek.aurishud/.ConsoleReceiver"
                 + " -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null", null);
