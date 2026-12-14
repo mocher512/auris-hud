@@ -142,27 +142,25 @@ final class HudV3 {
                 b.kind = K_BRAKE_OK;
                 b.barFrac = d.brakeRegenLoadPct / 100f;
                 b.barCol = d.brakeRegenLoadPct >= 90 ? 0xFFFFC400 : 0xFF00C853;
-                b.lblRight = "klocki ▸";
-                b.lblRightCol = 0xFFFF8A8A;
-                b.big = fmtKw(regenKw) + " kW";
+                b.big = "+" + fmtKw(regenKw) + " kW";
                 b.bigCol = GREEN[2];
             } else {
                 if (d.speedKmh < 10) {
+                    // Below 10 km/h Toyota blends friction brakes normally — no giant text plaque,
+                    // just show calm regen/brake bar and power.
                     b.pal = GREEN;
-                    b.word = "ZATRZYMANIE";
-                    b.kind = K_TEXT;
-                    b.line1 = "Poniżej 10 km/h hamują klocki.";
-                    b.line2 = "To normalne.";
+                    b.word = "HAMULEC";
+                    b.kind = K_BRAKE_OK;
+                    b.barFrac = d.brakeRegenLoadPct / 100f;
+                    b.barCol = 0xFF00C853;
+                    b.big = (regenKw > 0.05f ? "+" : "") + fmtKw(regenKw) + " kW";
+                    b.bigCol = GREEN[2];
                     return b;
                 }
                 b.pal = RED_STILL;
                 b.word = "HAMUJ LŻEJ";
                 b.kind = K_BRAKE_HARD;
                 b.barFrac = d.brakeRegenPct / 100f;
-                b.lblLeft = "odzysk " + Math.round(regenKw) + " kW";
-                b.lblLeftCol = 0xFF8CCBFF;
-                b.lblRight = "klocki";
-                b.lblRightCol = 0xFFFF8A8A;
                 b.big = (100 - d.brakeRegenPct) + "% w klocki";
                 b.bigCol = 0xFFFF6B6B;
             }
@@ -177,22 +175,30 @@ final class HudV3 {
                 b.pal = AMBER;
                 b.word = "IDLE CHECK";
                 b.kind = K_TEXT;
-                b.line1 = "Test biegu jałowego (S3→S4).";
-                b.line2 = "Silnik zgaśnie sam za ~10 s.";
+                b.line1 = "Test S3→S4 (~10 s)";
+                b.line2 = d.iceTempC > -90 ? ("Silnik " + d.iceTempC + "°C") : "";
                 return b;
             }
             if (standing) {
-                // Standstill with ICE running: warm-up / charging. No "add throttle" advice here.
+                // Standstill with ICE running: show big live coolant temp & progress toward 70°C!
                 boolean charging = d.hvPowerKw < -0.3f;
+                boolean warm = isWarmup(d.warmupStage);
                 b.pal = BLUE;
-                b.word = isWarmup(d.warmupStage) ? "WARM UP" : (charging ? "ŁADUJE" : "POSTÓJ");
-                b.kind = K_TEXT;
-                b.line1 = isWarmup(d.warmupStage)
-                    ? ("Silnik się grzeje (" + d.warmupStage + ")")
-                    : "Silnik pracuje";
-                b.line1 = b.line1 + String.format(" · %.1f L/h", d.instantFuelLh);
-                b.line2 = charging ? ("Ładuje baterię " + fmtKw(-d.hvPowerKw) + " kW") : "";
-                b.big = fmtKw(Math.max(0f, d.icePowerKw)) + " kW";
+                b.word = warm ? "WARM UP" : (charging ? "ŁADUJE" : "POSTÓJ");
+                if (warm && d.iceTempC > -90) {
+                    b.kind = K_REGEN; // blue progress bar toward 70°C (S4)
+                    b.barFrac = clamp01((d.iceTempC - 10f) / 60f);
+                    b.barCol = 0xFF40A9FF;
+                    b.word = d.iceTempC + "°C → 70°";
+                } else {
+                    b.kind = K_TEXT;
+                    b.line1 = (d.iceTempC > -90 ? ("Silnik " + d.iceTempC + "°C · ") : "")
+                        + String.format("%.1f L/h", d.instantFuelLh);
+                    b.line2 = "";
+                }
+                b.big = charging
+                    ? ("+" + fmtKw(-d.hvPowerKw) + " kW")
+                    : (fmtKw(Math.max(0f, d.icePowerKw)) + " kW");
                 b.bigCol = BLUE[2];
                 return b;
             }
@@ -200,16 +206,22 @@ final class HudV3 {
                 b.pal = BLUE;
                 b.word = "HAM. SILNIKIEM";
                 b.kind = K_TEXT;
-                b.line1 = "Silnik bez paliwa (0.0 L).";
-                b.line2 = d.speedKmh >= 68 ? "Obroty ochronne powyżej ~70 km/h." : "";
+                b.line1 = "0.0 L · bez paliwa";
+                b.line2 = d.speedKmh >= 68 ? "Ochrona >70 km/h" : "";
                 return b;
             }
             float pwr = d.icePowerKw;
             float pos;
             if (pwr < 12f) {
                 pos = 0.30f * Math.max(0f, pwr / 12f);
-                b.pal = AMBER;
-                b.word = "+ GAZU";
+                // Pure 2ZR-FXE BSFC: suggest "+ GAZU" only when battery isn't already discharging hard (>12 kW).
+                if (d.hvPowerKw > 12f) {
+                    b.pal = GREEN;
+                    b.word = "ICE";
+                } else {
+                    b.pal = AMBER;
+                    b.word = "+ GAZU";
+                }
             } else if (pwr <= 24f && d.iceRpm <= 2300) {
                 pos = 0.30f + 0.40f * ((pwr - 12f) / 12f);
                 b.pal = GREEN;
@@ -237,9 +249,7 @@ final class HudV3 {
             b.kind = K_REGEN;
             b.barFrac = Math.min(1f, regenKw / lim);
             b.barCol = 0xFF2F8CFF;
-            b.lblRight = "limit ▸";
-            b.lblRightCol = BLUE[2];
-            b.big = "−" + fmtKw(regenKw) + " kW";
+            b.big = "+" + fmtKw(regenKw) + " kW";
             b.bigCol = BLUE[2];
             return b;
         }
@@ -248,8 +258,6 @@ final class HudV3 {
         float ratio = thr > 0.5f ? used / thr : 0f;
         b.kind = K_HEADROOM;
         b.barFrac = Math.min(1f, ratio);
-        b.lblRight = "start silnika ▸";
-        b.lblRightCol = AMBER[2];
         if (ratio >= 0.7f) {
             b.pal = AMBER;
             b.word = "MAX EV";
@@ -261,7 +269,7 @@ final class HudV3 {
             b.barCol = 0xFF00C853;
             b.bigCol = GREEN[2];
         }
-        b.big = fmtKw(used) + " kW";
+        b.big = (used > 0.05f ? "−" : "") + fmtKw(used) + " kW";
         return b;
     }
 
@@ -334,36 +342,49 @@ final class HudV3 {
         float ix1 = x1 + 12f, ix2 = x2 - 12f;
         boolean live = d.connected && d.canResponding;
 
-        // Row 1: speed + km/h | adapter dot + refresh rate ("S 6.7" = STN chip, "E 6.7" = plain ELM, in Hz)
+        // Row 1: speed + km/h | adapter dot + refresh rate + warmup stage badge (S1..S4) underneath
         computeConn(d, live);
         String conn = connTxt;
         int dotCol = connDot;
         float connSize = 13f;
-        text(c, conn, ix2, y1 + 6f + 18f, connSize, dotCol == 0xFF00E676 ? 0xFF7CFFB2 : dotCol, Paint.Align.RIGHT, tfBold);
+        text(c, conn, ix2, y1 + 6f + 16f, connSize, dotCol == 0xFF00E676 ? 0xFF7CFFB2 : dotCol, Paint.Align.RIGHT, tfBold);
         float connW = pText.measureText(conn);
         pFill.setColor(dotCol);
-        c.drawCircle(ix2 - connW - 9f, y1 + 6f + 13.5f, 4.5f, pFill);
+        c.drawCircle(ix2 - connW - 9f, y1 + 6f + 11.5f, 4.5f, pFill);
 
-        // Speed is the biggest number on the screen: it fills the row down to the state word and
-        // gives way only to the short status text on the right.
+        // Warm-up stage badge (S1a / S2 / S3 / S4) right under the ELM rate, above EV/RPM
+        float stageRightW = 0f;
+        String stage = d.warmupStage;
+        if (live && stage != null && !stage.isEmpty() && !"--".equals(stage)) {
+            boolean s4 = "S4".equals(stage);
+            int[] spal = s4 ? GREEN : ("S3".equals(stage) ? AMBER : BLUE);
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(17f);
+            float sw = pText.measureText(stage) + 14f, sh = 24f;
+            float sy1 = y1 + 28f;
+            roundBox(c, ix2 - sw, sy1, ix2, sy1 + sh, 6f, spal[0], spal[1], 1.8f);
+            text(c, stage, ix2 - sw / 2f, sy1 + 18f, 17f, spal[2], Paint.Align.CENTER, tfBlack);
+            stageRightW = sw + 6f;
+        }
+
+        // Speed is the biggest number on the screen
         String spd = live ? String.valueOf(d.speedKmh) : "--";
         pText.setTypeface(tfBold);
-        pText.setTextSize(14f);
+        pText.setTextSize(13f);
         float kmhW = pText.measureText("km/h");
-        float spdBase = y1 + 6f + 59f;
-        float spdSize = fit(spd, (ix2 - ix1) - Math.max(connW + 18f, kmhW + 4f), 84f, tfBlack);
+        float spdBase = y1 + 6f + 58f;
+        float rightGuard = Math.max(connW + 18f, stageRightW + kmhW + 4f);
+        float spdSize = fit(spd, (ix2 - ix1) - rightGuard, 84f, tfBlack);
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
-        text(c, "km/h", ix1 + spdW + 2f, spdBase, 14f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
+        text(c, "km/h", ix1 + spdW + 2f, spdBase, 13f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
 
         // Row 2: state word | RPM or EV badge
         float r2Top = y1 + 68f, r2Bot = r2Top + 42f;
         float r2Cy = (r2Top + r2Bot) * 0.5f;
         float rightW = 0f;
         if (live && b.rpm != null) {
-            // No unit: just the number, as big as the row allows, coloured by engine speed:
-            // blue = below the efficient range, white = efficient, orange = too high.
-            float rpmSize = fit(b.rpm, (ix2 - ix1) * 0.50f, 48f, tfBlack);
+            float rpmSize = fit(b.rpm, (ix2 - ix1) * 0.48f, 48f, tfBlack);
             int rpmCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
             text(c, b.rpm, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rpmCol, Paint.Align.RIGHT, tfBlack);
             rightW = pText.measureText(b.rpm);
@@ -378,47 +399,73 @@ final class HudV3 {
         }
         float wordMax = (ix2 - ix1) - rightW - 8f;
         if ("OPTIMUM".equals(b.word)) {
-            // Engine in its efficient zone: a green thumbs-up instead of a word (emoji tinted solid green)
-            pText.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFF3DEB7A, android.graphics.PorterDuff.Mode.SRC_IN));
-            float ts = fit("\uD83D\uDC4D", wordMax, 38f, Typeface.DEFAULT);
+            pText.setColorFilter(THUMB_TINT);
+            float ts = fit("\uD83D\uDC4D", wordMax, 40f, Typeface.DEFAULT);
             text(c, "\uD83D\uDC4D", ix1, r2Cy + ts * 0.36f, ts, 0xFF3DEB7A, Paint.Align.LEFT, Typeface.DEFAULT);
             pText.setColorFilter(null);
         } else {
-            float wordSize = fit(b.word, wordMax, b.pal == GREY ? 22f : 26f, tfBlack);
+            float wordSize = fit(b.word, wordMax, b.pal == GREY ? 22f : 28f, tfBlack);
             text(c, b.word, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
 
-        // Row 3: coach bar
-        float barTop = r2Bot + 8f, barBot = barTop + 38f;
-        float lblBase = barBot + 4f + 15f;
-        float bigBase = y2 - 10f;
-        drawCoach(c, ix1, ix2, barTop, barBot, lblBase, 17f, b);
+        // Row 3: coach bar (compact vertical spacing so bottom row has full ~72 px for 60 px SOC + big kW + engine temp!)
+        float barTop = r2Bot + 4f, barBot = barTop + 36f;
+        float lblBase = barBot + 14f;
+        float bigBase = y2 - 8f;
+        drawCoach(c, ix1, ix2, barTop, barBot, lblBase, 15f, b);
         if (!b.big.isEmpty()) {
-            // Big number as large as the band allows; its unit ("kW", "L/h", "w klocki") stays small beside it
-            int sp = b.big.indexOf(' ');
-            String num = sp > 0 ? b.big.substring(0, sp) : b.big;
-            String unit = sp > 0 ? b.big.substring(sp) : "";
             float fullW = ix2 - ix1;
-            float us = unit.isEmpty() ? 0f : fit(unit, fullW * 0.42f, 22f, tfBold);
-            float uw = unit.isEmpty() ? 0f : pText.measureText(unit);
-            float bs = fit(num, fullW - uw, 56f, tfBlack);
-            text(c, num, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
-            float nw = pText.measureText(num);
-            if (!unit.isEmpty()) text(c, unit, ix1 + nw, bigBase, us, b.bigCol, Paint.Align.LEFT, tfBold);
-            float rest = fullW - nw - uw - 8f;
-            // Next to any kW value: the same power in horsepower (KM), smaller, right-aligned.
-            // It replaces the L/kWh figure - efficiency is already shown in the fuel card.
-            String side = b.small;
-            if (" kW".equals(unit)) {
-                try {
-                    float kwv = Float.parseFloat(num.replace('−', '-').replace(',', '.'));
-                    int hp = Math.round(Math.abs(kwv) * 1.35962f);
-                    side = (kwv < 0f ? "−" : "") + hp + " KM";
-                } catch (NumberFormatException ignored) { }
-            }
-            if (!side.isEmpty() && rest > 30f) {
-                float ss = fit(side, rest, 24f, tfBold);
-                if (ss >= 10f) text(c, side, ix2, bigBase, ss, b.bigCol, Paint.Align.RIGHT, tfBold);
+            if (b.kind == K_BRAKE_HARD) {
+                // Hard braking warning stays bold and full-width ("27% w klocki")
+                int sp = b.big.indexOf(' ');
+                String num = sp > 0 ? b.big.substring(0, sp) : b.big;
+                String unit = sp > 0 ? b.big.substring(sp) : "";
+                float us = unit.isEmpty() ? 0f : fit(unit, fullW * 0.44f, 22f, tfBold);
+                float uw = unit.isEmpty() ? 0f : pText.measureText(unit);
+                float bs = fit(num, fullW - uw, 64f, tfBlack);
+                text(c, num, ix1, bigBase, bs, b.bigCol, Paint.Align.LEFT, tfBlack);
+                float nw = pText.measureText(num);
+                if (!unit.isEmpty()) text(c, unit, ix1 + nw, bigBase, us, b.bigCol, Paint.Align.LEFT, tfBold);
+            } else {
+                // Left: FULL 60 px HV battery SOC% (same size as the battery card!), small "%" (~1/3 size)
+                String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
+                int socCol = !live ? TXT : (d.socPct < 42f ? 0xFFFF6B6B : (d.socPct < 48f || d.socPct > 76f ? AMBER[2] : GREEN[2]));
+                float socSize = fit(socNum, fullW * 0.44f, 60f, tfBlack);
+                text(c, socNum, ix1 - 1f, bigBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
+                float snW = pText.measureText(socNum);
+                float pctSize = Math.max(14f, socSize * 0.30f);
+                float pctW = 0f;
+                if (live && d.socPct > 0.5f) {
+                    text(c, "%", ix1 + snW, bigBase, pctSize, socCol, Paint.Align.LEFT, tfBold);
+                    pctW = pText.measureText("%");
+                }
+
+                // Right stack: BIG kW value (unit "kW" at ~1/3 size) on top + Engine temperature below
+                float rightRoom = fullW - (snW + pctW) - 4f;
+                int sp = b.big.indexOf(' ');
+                String kwNum = sp > 0 ? b.big.substring(0, sp) : b.big;
+                String kwUnit = sp > 0 ? b.big.substring(sp + 1) : "";
+                float kwBase = barBot + 36f;
+                float uSize = 12f;
+                pText.setTypeface(tfBold);
+                pText.setTextSize(uSize);
+                float uW = kwUnit.isEmpty() ? 0f : (pText.measureText(kwUnit) + 2f);
+                float kwSize = fit(kwNum, rightRoom - uW, 40f, tfBlack);
+                uSize = Math.max(10f, kwSize * 0.32f);
+                pText.setTypeface(tfBold);
+                pText.setTextSize(uSize);
+                uW = kwUnit.isEmpty() ? 0f : (pText.measureText(kwUnit) + 2f);
+                kwSize = fit(kwNum, rightRoom - uW, 40f, tfBlack);
+                if (!kwUnit.isEmpty()) {
+                    text(c, kwUnit, ix2, kwBase, uSize, b.bigCol, Paint.Align.RIGHT, tfBold);
+                }
+                text(c, kwNum, ix2 - uW, kwBase, kwSize, b.bigCol, Paint.Align.RIGHT, tfBlack);
+
+                // Engine coolant temperature right under kW
+                String engT = (live && d.iceTempC > -90) ? (d.iceTempC + "°C") : "--°C";
+                int engCol = !live ? LBL : (d.iceTempC >= 95 ? 0xFFFF6B6B : (d.iceTempC < 40 ? BLUE[2] : TXT));
+                float engSize = fit(engT, rightRoom, 24f, tfBlack);
+                text(c, engT, ix2, bigBase, engSize, engCol, Paint.Align.RIGHT, tfBlack);
             }
         }
     }
@@ -471,7 +518,6 @@ final class HudV3 {
                 pFill.setColor(stripe);
                 c.drawRect(ix2 - 4f, barTop + 3f, ix2, barBot - 3f, pFill);
                 c.restore();
-                text(c, b.lblRight, ix2, lblBase, ls, b.lblRightCol, Paint.Align.RIGHT, tfBold);
                 break;
             }
             case K_BRAKE_HARD: {
@@ -486,8 +532,6 @@ final class HudV3 {
                     c.drawRoundRect(tmp, 10f, 10f, pFill);
                     c.restore();
                 }
-                text(c, b.lblLeft, ix1, lblBase, ls, b.lblLeftCol, Paint.Align.LEFT, tfBold);
-                text(c, b.lblRight, ix2, lblBase, ls, b.lblRightCol, Paint.Align.RIGHT, tfBold);
                 break;
             }
             case K_METER: {
@@ -512,14 +556,6 @@ final class HudV3 {
                 c.drawRoundRect(tmp.left - 1.5f, tmp.top - 1f, tmp.right + 1.5f, tmp.bottom + 1f, 4f, 4f, pFill);
                 pFill.setColor(0xFFFFFFFF);
                 c.drawRoundRect(tmp, 3f, 3f, pFill);
-                // Narrow windows: the middle "optimum" label is dropped when the three would collide
-                pText.setTypeface(tfBold);
-                pText.setTextSize(ls);
-                float sideW = pText.measureText("+ gazu") + pText.measureText("− gazu");
-                boolean midFits = sideW + pText.measureText("optimum") + 16f <= (ix2 - ix1);
-                text(c, "+ gazu", ix1, lblBase, ls, 0xFFD5E0E8, Paint.Align.LEFT, tfBold);
-                if (midFits) text(c, "optimum", (ix1 + ix2) * 0.5f, lblBase, ls, GREEN[2], Paint.Align.CENTER, tfBold);
-                text(c, "− gazu", ix2, lblBase, ls, 0xFFD5E0E8, Paint.Align.RIGHT, tfBold);
                 break;
             }
             default: {
@@ -539,20 +575,7 @@ final class HudV3 {
         boolean iceOn = d.iceRpm >= 100;
         boolean perKm = d.speedKmh >= 3 || !iceOn;
         String flbl = perKm ? "SPALANIE L/100" : "SPALANIE L/h";
-        text(c, flbl, x1 + 9f, y1 + 6f + 11f, fit(flbl, (x2 - x1) - 9f - 42f, 13f, tfBold), LBL, Paint.Align.LEFT, tfBold);
-
-        // Small warm-up stage badge in the top-right corner
-        String stage = d.warmupStage;
-        boolean hasStage = stage != null && !stage.isEmpty() && !"--".equals(stage);
-        if (hasStage) {
-            boolean s4 = "S4".equals(stage);
-            pText.setTypeface(tfBlack);
-            pText.setTextSize(14f);
-            float badgeW = pText.measureText(stage) + 10f;
-            int[] pal = s4 ? GREEN : BLUE;
-            roundBox(c, x2 - 6f - badgeW, y1 + 5f, x2 - 6f, y1 + 5f + 20f, 6f, pal[0], pal[1], 1.5f);
-            text(c, stage, x2 - 6f - badgeW / 2f, y1 + 5f + 15f, 14f, pal[2], Paint.Align.CENTER, tfBlack);
-        }
+        text(c, flbl, x1 + 9f, y1 + 6f + 11f, fit(flbl, (x2 - x1) - 16f, 13f, tfBold), LBL, Paint.Align.LEFT, tfBold);
         float fuel = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
         String fs = String.format("%.1f", fuel);
         float fsz = fit(fs, (x2 - x1) - 18f, 46f, tfBlack);
@@ -688,9 +711,10 @@ final class HudV3 {
         if (Math.abs(kw) < 0.05f) {
             bv = "0.0"; bc = TXT; bu = "kW";
         } else if (kw > 0f) {
-            bv = "+" + fmtKw(kw); bc = GREEN[2]; bu = "kW oddaje";
+            // Uniform sign convention: - = discharging battery, + = charging battery
+            bv = "−" + fmtKw(kw); bc = GREEN[2]; bu = "kW oddaje";
         } else {
-            bv = "−" + fmtKw(-kw); bc = BLUE[2]; bu = "kW ładuje";
+            bv = "+" + fmtKw(-kw); bc = BLUE[2]; bu = "kW ładuje";
         }
         drawTile(c, x1 + tw + tg, y1, x2, y2, "BAT HV", tempNum(d.hvTempMaxC), bs, bv, bc, bu, null, 0, null, false, flash, tm);
 
@@ -808,7 +832,8 @@ final class HudV3 {
         else if (r >= 0.7f) { fill = 0xFFFFC400; txt = 0xFFFFD966; bd = 0xFFFFC400; bg = 0xFF2A220C; bw = 2f; }
         roundBox(c, x1, y1, x2, y2, 10f, bg, bd, bw);
         float cx = (x1 + x2) * 0.5f;
-        String v = (ev > 0.05f ? "+" : (ev < -0.05f ? "−" : "")) + fmtKw(Math.abs(ev));
+        // Uniform sign convention: + = charging battery, - = discharging battery
+        String v = (ev > 0.05f ? "−" : (ev < -0.05f ? "+" : "")) + fmtKw(Math.abs(ev));
         float tx1 = x1 + 4f, tx2 = x2 - 4f;
         float tTop = colHead(c, x1, y1, x2, "EV", v, txt, wide), tBot = y2 - 8f;
         float th = tBot - tTop;
@@ -824,11 +849,11 @@ final class HudV3 {
         else c.drawRect(tx1, midY, tx2, midY + th * hFrac, pFill);
         pFill.setColor(0xFF9FB2C0);
         c.drawRect(tx1, midY - 1f, tx2, midY + 1f, pFill);
-        mark(c, tx1, tx2, tTop, th, d.dclKw, 0xFFB0BEC5, String.valueOf(Math.round(d.dclKw)));
+        mark(c, tx1, tx2, tTop, th, d.dclKw, 0xFFB0BEC5, "−" + Math.round(d.dclKw));
         if (evMode && thr > 0.5f) {
             mark(c, tx1, tx2, tTop, th, thr, 0xFFFFC400, "⚙" + Math.round(thr));
         }
-        mark(c, tx1, tx2, tTop, th, d.cclKw, 0xFF40A9FF, "−" + Math.round(Math.abs(d.cclKw)));
+        mark(c, tx1, tx2, tTop, th, d.cclKw, 0xFF40A9FF, "+" + Math.round(Math.abs(d.cclKw)));
         c.restore();
     }
 
@@ -837,17 +862,18 @@ final class HudV3 {
         float y = tTop + th * frac;
         pFill.setColor(col);
         c.drawRect(tx1, y - 1.5f, tx2, y + 1.5f, pFill);
-        float ly = kw >= 0f ? y - 5f : y + 16f;
+        float ms = fit(label, (tx2 - tx1) - 4f, 13f, tfBlack);
+        float ly = kw >= 0f ? y - 5f : y + ms + 3f;
         pText.setTypeface(tfBlack);
-        pText.setTextSize(13f);
+        pText.setTextSize(ms);
         pText.setTextAlign(Paint.Align.LEFT);
         pText.setColor(0xFF000000);
         pText.setStyle(Paint.Style.STROKE);
         pText.setStrokeWidth(3f);
-        c.drawText(label, tx1 + 3f, ly, pText);
+        c.drawText(label, tx1 + 2f, ly, pText);
         pText.setStyle(Paint.Style.FILL);
         pText.setColor(col);
-        c.drawText(label, tx1 + 3f, ly, pText);
+        c.drawText(label, tx1 + 2f, ly, pText);
     }
 
     private void drawButtons(Canvas c, float x1, float y1, float x2, float y2, ObdData d, float s) {
