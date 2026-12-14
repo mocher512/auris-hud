@@ -552,9 +552,12 @@ final class HudV3 {
         c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
         float ambCy = (divY2 + ryIn2) * 0.5f + 3.5f;
         String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
-        String inTxt = (live && d.hvIntakeTempC > -90) ? ("🌬" + d.hvIntakeTempC + "°") : "🌬--";
+        String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
+        int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
         text(c, ambTxt, bx1 + 5f, ambCy, 9.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
-        text(c, inTxt, bx2 - 5f, ambCy, 9.5f, (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB, Paint.Align.RIGHT, tfBold);
+        text(c, inVal, bx2 - 5f, ambCy, 9.5f, inCol, Paint.Align.RIGHT, tfBold);
+        float inW = pText.measureText(inVal);
+        drawCabinIcon(c, bx2 - 5f - inW - 13f, ambCy - 8.5f, 11.5f, 9f, inCol);
 
         setHitC(hitSoc, bx1, ryIn1, bx2, divY);
         setHitC(hitFan, bx1, divY, bx2, ryIn2 + 4f);
@@ -861,9 +864,12 @@ final class HudV3 {
         c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
         float ambCy = (divY2 + r4Bot) * 0.5f + 3.5f;
         String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
-        String inTxt = (live && d.hvIntakeTempC > -90) ? ("🌬" + d.hvIntakeTempC + "°") : "🌬--";
+        String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
+        int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
         text(c, ambTxt, bx1 + 5f, ambCy, 9.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
-        text(c, inTxt, bx2 - 5f, ambCy, 9.5f, (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB, Paint.Align.RIGHT, tfBold);
+        text(c, inVal, bx2 - 5f, ambCy, 9.5f, inCol, Paint.Align.RIGHT, tfBold);
+        float inW = pText.measureText(inVal);
+        drawCabinIcon(c, bx2 - 5f - inW - 13f, ambCy - 8.5f, 11.5f, 9f, inCol);
 
         setHitC(hitSoc, bx1, r4Top, bx2, divY);
         setHitC(hitFan, bx1, divY, bx2, r4Bot + 4f);
@@ -1047,7 +1053,7 @@ final class HudV3 {
                 ico = "🔋";
                 if (live) { t = d.hvTempMaxC; col = t >= 42 ? 0xFFFF6B6B : (t >= 36 ? AMBER[2] : (t < 10 ? BLUE[2] : GREEN[2])); } break;
             case HudSlots.TEMP_INTAKE:
-                ico = "🌬";
+                ico = "CABIN";
                 if (live) { t = d.hvIntakeTempC; col = t >= 35 ? AMBER[2] : (t < 10 ? BLUE[2] : TXT); } break;
             case HudSlots.TEMP_INV:
                 ico = "⚡";
@@ -1069,6 +1075,8 @@ final class HudV3 {
         int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
             drawEngineIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
+        } else if ("CABIN".equals(ico)) {
+            drawCabinIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
         } else if ("M1".equals(ico) || "M2".equals(ico)) {
             drawMotorIcon(c, x1 + 3f, y1 + 1f, 15f, 13f, ico.substring(1), icoCol);
         } else {
@@ -1130,6 +1138,25 @@ final class HudV3 {
         if (tag != null && !tag.isEmpty()) {
             text(c, tag, cx, cy + r * 0.48f, r * 1.35f, color, Paint.Align.CENTER, tfBlack);
         }
+    }
+
+    /** Crisp vector car-cabin silhouette (car roof + seat inside) for cabin / HV battery intake temperature. */
+    private void drawCabinIcon(Canvas c, float x, float y, float w, float h, int color) {
+        engPath.reset();
+        // Car cabin outline (automotive A/C interior symbol)
+        engPath.moveTo(x + w * 0.06f, y + h * 0.78f);
+        engPath.lineTo(x + w * 0.14f, y + h * 0.42f);
+        engPath.lineTo(x + w * 0.34f, y + h * 0.12f);
+        engPath.lineTo(x + w * 0.72f, y + h * 0.12f);
+        engPath.lineTo(x + w * 0.88f, y + h * 0.44f);
+        engPath.lineTo(x + w * 0.94f, y + h * 0.78f);
+        engPath.close();
+        pStroke.setColor(color);
+        pStroke.setStrokeWidth(Math.max(1.2f, w * 0.10f));
+        c.drawPath(engPath, pStroke);
+        // Little seat / cabin interior silhouette inside
+        c.drawLine(x + w * 0.44f, y + h * 0.34f, x + w * 0.40f, y + h * 0.62f, pStroke);
+        c.drawLine(x + w * 0.40f, y + h * 0.62f, x + w * 0.64f, y + h * 0.62f, pStroke);
     }
 
     /** Computes live physical efficiency (%) for the active coach bar (ICE BSFC / EV I²R / Regen I²R). */
