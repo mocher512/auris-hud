@@ -97,6 +97,7 @@ final class HudV3 {
         int bigCol;
         String small = "";
         String line1 = "", line2 = "";
+        String overheatBanner = null;
     }
 
     // Standstill detection with hysteresis: "POSTÓJ" only after 2 s at 0 km/h and until 3 km/h is reached,
@@ -117,6 +118,19 @@ final class HudV3 {
     }
 
     private Band computeBand(ObdData d) {
+        Band b = computeBandInner(d);
+        boolean live = d.connected && d.canResponding;
+        if (live && d.iceTempC >= HudSlots.iceAlarmTempC) {
+            boolean en = (HudSlots.hudLang == 2);
+            b.pal = RED;
+            b.pulse = true;
+            b.word = (en ? "ENGINE " : "SILNIK ") + d.iceTempC + "°";
+            b.overheatBanner = en ? "⚠ EASE LOAD · CHECK COOLANT" : "⚠ ODCIĄŻ SILNIK · SPRAWDŹ PŁYN";
+        }
+        return b;
+    }
+
+    private Band computeBandInner(ObdData d) {
         Band b = new Band();
         boolean standing = isStanding(d);
         boolean live = d.connected && d.canResponding;
@@ -134,16 +148,6 @@ final class HudV3 {
         }
         if (iceOn) b.rpm = String.valueOf(Math.round(d.iceRpm / 10f) * 10);
         else b.evBadge = true;
-
-        if (d.iceTempC >= HudSlots.iceAlarmTempC) {
-            b.pal = RED;
-            b.pulse = true;
-            b.word = (en ? "ENGINE " : "SILNIK ") + d.iceTempC + "°";
-            b.kind = K_TEXT;
-            b.line1 = en ? "Ease load, pull over safely." : "Odciąż silnik, zjedź gdy możesz.";
-            b.line2 = en ? "Check coolant level." : "Sprawdź płyn chłodniczy.";
-            return b;
-        }
 
         if (d.isBraking) {
             float regenKw = Math.max(0f, -d.hvPowerKw);
@@ -197,8 +201,8 @@ final class HudV3 {
                     ? (en ? "CAT HEAT" : "KATALIZATOR")
                     : (warm ? (en ? "WARM UP" : "ROZGRZEWANIE") : (charging ? (en ? "CHARGING" : "ŁADUJE") : (en ? "READY" : "POSTÓJ")));
                 if (warm && d.iceTempC > -90) {
-                    b.kind = K_REGEN;
-                    b.barFrac = clamp01((d.iceTempC - 10f) / 60f);
+                    b.kind = K_METER;
+                    b.barFrac = 0.30f * clamp01(Math.max(0f, d.icePowerKw) / 12f);
                     b.barCol = isS1a ? 0xFFFF9100 : 0xFF40A9FF;
                 } else {
                     b.kind = K_TEXT;
@@ -444,35 +448,9 @@ final class HudV3 {
         }
         setHitC(hitCoach, frameX1, r2Top, ix2 - Math.max(rightW + 8f, 62f), r2Bot);
 
-        // Row 3: Thick Coach Bar filling bottom of frame
+        // Row 3: Thick Coach Bar filling bottom of frame (keeps economizer visible during warm-up & overheat!)
         float barTop = r2Bot + 8f, barBot = botY - 10f;
-        boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
-        if (warmBar) {
-            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
-            int targetC = d.iceTempC < 40 ? 40 : 70;
-            float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
-            tmp.set(ix1, barTop, ix2, barBot);
-            pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
-            c.drawRoundRect(tmp, 8f, 8f, pFill);
-            float fw = (ix2 - ix1) * frac;
-            if (fw > 2f) {
-                tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
-                pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
-                c.drawRoundRect(tmp, 8f, 8f, pFill);
-            }
-            int etaW = computeWarmupEtaPct(d, isS1a);
-            String barLbl = d.iceTempC + "° → " + targetC + "°" + (etaW > 0 ? (" · η " + etaW + "%") : "");
-            drawBarCenterText(c, ix1, ix2, barTop, barBot, barLbl);
-        } else {
-            drawCoach(c, ix1, ix2, barTop, barBot, barBot + 10f, 13f, b);
-            if (b.kind == K_BRAKE_HARD) {
-                drawBarCenterText(c, ix1, ix2, barTop, barBot,
-                    (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
-            } else if (live) {
-                int eta = computeLiveEtaPct(d, b);
-                if (eta > 0) drawBarCenterText(c, ix1, ix2, barTop, barBot, "η " + eta + "%");
-            }
-        }
+        drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
         // 3. Right telemetry panel (Battery icon + 3 clickable slots)
         roundBox(c, rightX1, topY, rightX2, botY, 12f, CARD, CARD_BD, 1.5f);
@@ -730,36 +708,10 @@ final class HudV3 {
         }
         setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
-        // ===== ROW 3: Thick Coach Bar (stretches taller on tall fullscreen displays!) =====
+        // ===== ROW 3: Thick Coach Bar (keeps economizer visible during warm-up & overheat!) =====
         float extraH = Math.max(0f, (y2 - y1) - 272f);
         float barTop = r2Bot + 4f, barBot = barTop + 32f + extraH;
-        boolean warmBar = live && d.speedKmh < 3 && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90;
-        if (warmBar) {
-            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
-            int targetC = d.iceTempC < 40 ? 40 : 70;
-            float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
-            tmp.set(ix1, barTop, ix2, barBot);
-            pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
-            c.drawRoundRect(tmp, 8f, 8f, pFill);
-            float fw = (ix2 - ix1) * frac;
-            if (fw > 2f) {
-                tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
-                pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
-                c.drawRoundRect(tmp, 8f, 8f, pFill);
-            }
-            int etaW = computeWarmupEtaPct(d, isS1a);
-            String barLbl = d.iceTempC + "° → " + targetC + "°" + (etaW > 0 ? (" · η " + etaW + "%") : "");
-            drawBarCenterText(c, ix1, ix2, barTop, barBot, barLbl);
-        } else {
-            drawCoach(c, ix1, ix2, barTop, barBot, barBot + 12f, 13f, b);
-            if (b.kind == K_BRAKE_HARD) {
-                drawBarCenterText(c, ix1, ix2, barTop, barBot,
-                    (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
-            } else if (live) {
-                int eta = computeLiveEtaPct(d, b);
-                if (eta > 0) drawBarCenterText(c, ix1, ix2, barTop, barBot, "η " + eta + "%");
-            }
-        }
+        drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
         // ===== ROW 4: Left = Battery Icon (SOC% + Bat Temp + Clickable Fan) | Right = Power + Fuel + Temp =====
         float r4Top = barBot + 7f;
@@ -854,15 +806,80 @@ final class HudV3 {
         setHitC(hitTemps, rx1, r4Top + 2f * slotH, rx2, r4Bot + 4f);
     }
 
+    private void drawCoachArea(Canvas c, float ix1, float ix2, float barTop, float barBot, ObdData d, Band b, boolean live) {
+        float availH = barBot - barTop;
+        float ecoTop = barTop;
+
+        if (b.overheatBanner != null) {
+            // Compact pulsing red warning strip on top + live economizer right below it!
+            float stripH = Math.min(16f, availH * 0.36f);
+            tmp.set(ix1, barTop, ix2, barTop + stripH);
+            pFill.setColor(0xFF6B1218);
+            c.drawRoundRect(tmp, 5f, 5f, pFill);
+            float bSz = fit(b.overheatBanner, (ix2 - ix1) - 8f, 10.5f, tfBlack);
+            text(c, b.overheatBanner, (ix1 + ix2) * 0.5f, barTop + stripH * 0.5f + bSz * 0.35f,
+                bSz, 0xFFFFCDD2, Paint.Align.CENTER, tfBlack);
+            ecoTop = barTop + stripH + 4f;
+        } else if (live && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90) {
+            boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
+            int targetC = d.iceTempC < 40 ? 40 : 70;
+            float frac = d.iceTempC < 40 ? clamp01((d.iceTempC - 5f) / 35f) : clamp01((d.iceTempC - 40f) / 30f);
+            if (availH >= 38f) {
+                // Slim warm-up progress strip on top + live economizer right below it!
+                float stripH = Math.min(18f, availH * 0.36f);
+                tmp.set(ix1, barTop, ix2, barTop + stripH);
+                pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
+                c.drawRoundRect(tmp, 6f, 6f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 14f), barTop + stripH);
+                    pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
+                    c.drawRoundRect(tmp, 6f, 6f, pFill);
+                }
+                String wLbl = (isS1a ? "S1a " : "") + d.iceTempC + "° → " + targetC + "°";
+                float wSz = fit(wLbl, (ix2 - ix1) - 8f, 11.5f, tfBlack);
+                drawBarCenterTextSized(c, ix1, ix2, barTop, barTop + stripH, wLbl, wSz);
+                ecoTop = barTop + stripH + 4f;
+            } else if (d.speedKmh < 3) {
+                // Ultra-compact floating window at standstill: show warm-up bar + efficiency
+                tmp.set(ix1, barTop, ix2, barBot);
+                pFill.setColor(isS1a ? 0xFF281A08 : 0xFF10202E);
+                c.drawRoundRect(tmp, 8f, 8f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
+                    pFill.setColor(isS1a ? 0xFFFF9100 : 0xFF40A9FF);
+                    c.drawRoundRect(tmp, 8f, 8f, pFill);
+                }
+                int etaW = computeWarmupEtaPct(d, isS1a);
+                drawBarCenterText(c, ix1, ix2, barTop, barBot, d.iceTempC + "° → " + targetC + "° · η " + etaW + "%");
+                return;
+            }
+        }
+
+        drawCoach(c, ix1, ix2, ecoTop, barBot, barBot + 10f, 13f, b);
+        if (b.kind == K_BRAKE_HARD) {
+            drawBarCenterText(c, ix1, ix2, ecoTop, barBot,
+                (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
+        } else if (live) {
+            int eta = computeLiveEtaPct(d, b);
+            if (eta > 0) drawBarCenterText(c, ix1, ix2, ecoTop, barBot, "η " + eta + "%");
+        }
+    }
+
     private void drawBarCenterText(Canvas c, float x1, float x2, float y1, float y2, String txt) {
+        float sz = fit(txt, (x2 - x1) - 12f, Math.min(17f, (y2 - y1) * 0.62f), tfBlack);
+        drawBarCenterTextSized(c, x1, x2, y1, y2, txt, sz);
+    }
+
+    private void drawBarCenterTextSized(Canvas c, float x1, float x2, float y1, float y2, String txt, float sz) {
         float cx = (x1 + x2) * 0.5f;
-        float cy = (y1 + y2) * 0.5f + 6f;
-        float sz = fit(txt, (x2 - x1) - 12f, 17f, tfBlack);
+        float cy = (y1 + y2) * 0.5f + sz * 0.36f;
         pText.setTypeface(tfBlack);
         pText.setTextSize(sz);
         pText.setTextAlign(Paint.Align.CENTER);
         pText.setStyle(Paint.Style.STROKE);
-        pText.setStrokeWidth(4f);
+        pText.setStrokeWidth(3.5f);
         pText.setColor(0xDD000000);
         c.drawText(txt, cx, cy, pText);
         pText.setStyle(Paint.Style.FILL);
