@@ -26,6 +26,8 @@ public final class CamOverlay {
     private static TextureView view;
     private static Camera camera;
     private static WindowManager wm;
+    private static WindowManager.LayoutParams camLp;
+    private static boolean docked = false;
     /** Requested camera preview size (test knob); the analog input may only deliver one of the listed sizes. */
     public static int prefW = 960, prefH = 240;
     private static final Runnable AUTO_HIDE = new Runnable() { @Override public void run() { hide("timeout"); } };
@@ -34,8 +36,39 @@ public final class CamOverlay {
 
     public static boolean isShown() { return view != null; }
 
+    public static boolean isDocked() { return view != null && docked; }
+
+    public static void showDocked(Context ctx, int x, int y, int w, int h) {
+        docked = true;
+        showInternal(ctx, x, y, w, h, 0, true);
+    }
+
+    public static void updateDockedBounds(int x, int y, int w, int h) {
+        if (!docked || view == null || wm == null || camLp == null) return;
+        camLp.x = x;
+        camLp.y = y;
+        camLp.width = Math.max(80, w);
+        camLp.height = Math.max(60, h);
+        try { wm.updateViewLayout(view, camLp); } catch (Exception ignored) {}
+    }
+
+    public static void setDockedVisibility(final boolean visible) {
+        if (!docked || view == null) return;
+        final TextureView tv = view;
+        MAIN.post(new Runnable() {
+            @Override public void run() {
+                if (tv == view) tv.setVisibility(visible ? View.VISIBLE : View.GONE);
+            }
+        });
+    }
+
     public static void show(Context ctx, final int x, final int y, final int w, final int h, int seconds) {
+        showInternal(ctx, x, y, w, h, seconds, false);
+    }
+
+    private static void showInternal(Context ctx, final int x, final int y, final int w, final int h, int seconds, boolean isDocked) {
         hide("reopen");
+        docked = isDocked;
         final Context app = ctx.getApplicationContext();
         try {
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
@@ -56,13 +89,16 @@ public final class CamOverlay {
             lp.x = x;
             lp.y = y;
             wm.addView(tv, lp);
+            camLp = lp;
             view = tv;
             HudPill.refresh();
-            Log.i(TAG, "overlay shown " + w + "x" + h + " at " + x + "," + y);
+            Log.i(TAG, "overlay shown " + w + "x" + h + " at " + x + "," + y + (docked ? " (docked)" : ""));
             if (seconds > 0) MAIN.postDelayed(AUTO_HIDE, seconds * 1000L);
         } catch (Exception e) {
             Log.e(TAG, "overlay failed", e);
             view = null;
+            camLp = null;
+            docked = false;
         }
     }
 
@@ -113,6 +149,8 @@ public final class CamOverlay {
         release();
         TextureView tv = view;
         view = null;
+        camLp = null;
+        docked = false;
         if (tv != null) {
             try { wm.removeView(tv); } catch (Exception ignored) {}
             Log.i(TAG, "overlay hidden (" + why + ")");

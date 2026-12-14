@@ -90,9 +90,64 @@ public final class HudOverlay extends View {
         v.h.post(new Runnable() {
             @Override public void run() {
                 v.setVisibility(hidden ? View.GONE : View.VISIBLE);
+                CamOverlay.setDockedVisibility(!hidden);
                 if (!hidden) v.invalidate();
             }
         });
+    }
+
+    /** Computes the 4:3 docked camera rectangle beside (portrait) or below (landscape) the floating HUD. */
+    private static int[] computeDockedCamRect(Context ctx) {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int gap = Math.max(4, Math.round(6 * dm.density));
+        int cw, ch, cx, cy;
+        if (HudSlots.floatingLandscape) {
+            cw = lp.width;
+            ch = Math.round(cw * 0.75f);
+            if (ch > dm.heightPixels - lp.height - gap) {
+                ch = Math.max(90, dm.heightPixels - lp.height - gap);
+                cw = Math.round(ch * (4f / 3f));
+            }
+            cx = lp.x + (lp.width - cw) / 2;
+            cy = lp.y + lp.height + gap;
+            if (cy + ch > dm.heightPixels && lp.y - ch - gap >= 0) {
+                cy = lp.y - ch - gap;
+            }
+        } else {
+            ch = lp.height;
+            cw = Math.round(ch * (4f / 3f));
+            if (cw > dm.widthPixels - lp.width - gap) {
+                cw = Math.max(120, dm.widthPixels - lp.width - gap);
+                ch = Math.round(cw * 0.75f);
+            }
+            cx = lp.x + lp.width + gap;
+            cy = lp.y + (lp.height - ch) / 2;
+            if (cx + cw > dm.widthPixels && lp.x - cw - gap >= 0) {
+                cx = lp.x - cw - gap;
+            }
+        }
+        cx = Math.max(0, Math.min(cx, Math.max(0, dm.widthPixels - cw)));
+        cy = Math.max(0, Math.min(cy, Math.max(0, dm.heightPixels - ch)));
+        return new int[]{cx, cy, cw, ch};
+    }
+
+    public static void toggleDockedCamera(Context ctx) {
+        if (CamOverlay.isShown()) {
+            CamOverlay.hide("toggle");
+            return;
+        }
+        if (instance == null || lp == null) {
+            CamOverlay.show(ctx, 216, 446, 521, 208, 0);
+            return;
+        }
+        int[] r = computeDockedCamRect(ctx.getApplicationContext());
+        CamOverlay.showDocked(ctx, r[0], r[1], r[2], r[3]);
+    }
+
+    private static void syncDockedCamera(Context ctx) {
+        if (!CamOverlay.isDocked() || instance == null || lp == null) return;
+        int[] r = computeDockedCamRect(ctx.getApplicationContext());
+        CamOverlay.updateDockedBounds(r[0], r[1], r[2], r[3]);
     }
 
     /** Toggles visibility (minimize / restore on top in last position & size). */
@@ -153,6 +208,7 @@ public final class HudOverlay extends View {
             lp.x = Math.max(0, Math.min(lp.x, Math.max(0, dm.widthPixels - w)));
             lp.y = Math.max(0, Math.min(lp.y, Math.max(0, dm.heightPixels - hPx)));
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
+            syncDockedCamera(instance.getContext());
             instance.invalidate();
         }
     }
@@ -182,6 +238,7 @@ public final class HudOverlay extends View {
             lp.width = w;
             lp.height = hPx;
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
+            syncDockedCamera(instance.getContext());
             instance.invalidate();
         }
     }
@@ -229,6 +286,7 @@ public final class HudOverlay extends View {
     public static void hide() {
         HudOverlay v = instance;
         instance = null;
+        if (CamOverlay.isDocked()) CamOverlay.hide("hud_hide");
         if (v != null) {
             v.h.removeCallbacks(v.ticker);
             if (v.pendingSingleTap != null) v.h.removeCallbacks(v.pendingSingleTap);
@@ -266,6 +324,7 @@ public final class HudOverlay extends View {
             maximized = false;
         }
         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+        syncDockedCamera(app);
         invalidate();
     }
 
@@ -319,11 +378,13 @@ public final class HudOverlay extends View {
                         lp.height = newH;
                         maximized = false;
                         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+                        syncDockedCamera(getContext());
                         invalidate();
                     } else {
                         lp.x = startX + dx;
                         lp.y = startY + dy;
                         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+                        syncDockedCamera(getContext());
                     }
                 }
                 return true;

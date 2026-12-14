@@ -252,6 +252,8 @@ public final class HudPill extends View {
                         }
                     } else if (CamOverlay.isShown()) {
                         CamOverlay.hide("pill");
+                    } else if (HudSlots.floatingEnabled && HudOverlay.isActive()) {
+                        HudOverlay.toggleDockedCamera(getContext());
                     } else {
                         CamOverlay.show(getContext(), 216, 446, 521, 208, 0);
                     }
