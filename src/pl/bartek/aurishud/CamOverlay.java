@@ -28,9 +28,37 @@ public final class CamOverlay {
     private static WindowManager wm;
     private static WindowManager.LayoutParams camLp;
     private static boolean docked = false;
+    private static final java.io.File BACKCAR_SYSFS = new java.io.File("/sys/kernel/pr2000/pr2000_backcar");
+    private static final boolean HAS_BACKCAR_SYSFS = BACKCAR_SYSFS.exists();
     /** Requested camera preview size (test knob); the analog input may only deliver one of the listed sizes. */
     public static int prefW = 960, prefH = 240;
     private static final Runnable AUTO_HIDE = new Runnable() { @Override public void run() { hide("timeout"); } };
+    private static final Runnable REVERSE_WATCH = new Runnable() {
+        @Override public void run() {
+            if (view == null) return;
+            if (isReverseActive()) {
+                Log.i(TAG, "reverse gear detected (pr2000_backcar=0) -> releasing camera immediately");
+                hide("reverse");
+                return;
+            }
+            MAIN.postDelayed(this, 40L);
+        }
+    };
+
+    /** On K2401 head unit, /sys/kernel/pr2000/pr2000_backcar is '0' when Reverse (R) is engaged, '1' otherwise. */
+    private static boolean isReverseActive() {
+        if (!HAS_BACKCAR_SYSFS) return false;
+        java.io.FileInputStream fis = null;
+        try {
+            fis = new java.io.FileInputStream(BACKCAR_SYSFS);
+            int ch = fis.read();
+            return ch == '0';
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            try { if (fis != null) fis.close(); } catch (Exception ignored) {}
+        }
+    }
 
     private CamOverlay() {}
 
@@ -67,6 +95,10 @@ public final class CamOverlay {
     }
 
     private static void showInternal(Context ctx, final int x, final int y, final int w, final int h, int seconds, boolean isDocked) {
+        if (isReverseActive()) {
+            Log.i(TAG, "reverse active -> skipping camera overlay");
+            return;
+        }
         hide("reopen");
         docked = isDocked;
         final Context app = ctx.getApplicationContext();
@@ -93,6 +125,7 @@ public final class CamOverlay {
             view = tv;
             HudPill.refresh();
             Log.i(TAG, "overlay shown " + w + "x" + h + " at " + x + "," + y + (docked ? " (docked)" : ""));
+            if (HAS_BACKCAR_SYSFS) MAIN.postDelayed(REVERSE_WATCH, 40L);
             if (seconds > 0) MAIN.postDelayed(AUTO_HIDE, seconds * 1000L);
         } catch (Exception e) {
             Log.e(TAG, "overlay failed", e);
@@ -146,6 +179,7 @@ public final class CamOverlay {
 
     public static void hide(String why) {
         MAIN.removeCallbacks(AUTO_HIDE);
+        MAIN.removeCallbacks(REVERSE_WATCH);
         release();
         TextureView tv = view;
         view = null;
