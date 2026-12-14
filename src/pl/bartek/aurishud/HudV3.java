@@ -65,6 +65,9 @@ final class HudV3 {
         pStroke.setStyle(Paint.Style.STROKE);
         tfBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
         tfBlack = Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, 900, false) : tfBold;
+        if (Build.VERSION.SDK_INT >= 21) {
+            pText.setFontFeatureSettings("tnum");
+        }
     }
 
     /** Always use the compact v4 layout on all screen ratios (floating overlay, split, portrait, landscape). */
@@ -374,7 +377,7 @@ final class HudV3 {
 
         String spd = live ? String.valueOf(d.speedKmh) : "--";
         float spdBase = topY + 58f;
-        float spdSize = fit(spd, (ix2 - ix1) - 24f, 70f, tfBlack);
+        float spdSize = fit("888", (ix2 - ix1) - 24f, 66f, tfBlack);
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
         text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
@@ -407,7 +410,7 @@ final class HudV3 {
                     rCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
                 }
                 String rTxt = (rVal < 0 ? "−" + (-rVal) : String.valueOf(rVal));
-                float rpmSize = fit(rTxt, (ix2 - ix1) * 0.46f, 34f, tfBlack);
+                float rpmSize = fit("8888", (ix2 - ix1) * 0.46f, 32f, tfBlack);
                 text(c, rTxt, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rCol, Paint.Align.RIGHT, tfBlack);
                 rightW = pText.measureText(rTxt);
                 if (!rPref.isEmpty()) {
@@ -653,10 +656,10 @@ final class HudV3 {
             text(c, stage, ix2 - sw / 2f, sy1 + 15f, 14f, spal[2], Paint.Align.CENTER, tfBlack);
         }
 
-        // Speed: FULL 72 px right up against top border, km/h sits directly next to it and slides under S4 on 3 digits
+        // Speed: fixed tabular font size (same height & digit width from 0 to 199 km/h)
         String spd = live ? String.valueOf(d.speedKmh) : "--";
         float spdBase = y1 + 58f;
-        float spdSize = fit(spd, (ix2 - ix1) - 24f, 72f, tfBlack);
+        float spdSize = fit("888", (ix2 - ix1) - 24f, 68f, tfBlack);
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
         text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
@@ -690,7 +693,7 @@ final class HudV3 {
                     rCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
                 }
                 String rTxt = (rVal < 0 ? "−" + (-rVal) : String.valueOf(rVal));
-                float rpmSize = fit(rTxt, (ix2 - ix1) * 0.46f, 34f, tfBlack);
+                float rpmSize = fit("8888", (ix2 - ix1) * 0.46f, 32f, tfBlack);
                 text(c, rTxt, ix2, r2Cy + rpmSize * 0.36f, rpmSize, rCol, Paint.Align.RIGHT, tfBlack);
                 rightW = pText.measureText(rTxt);
                 if (!rPref.isEmpty()) {
@@ -939,10 +942,10 @@ final class HudV3 {
         }
         text(c, unit, metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number at full matching size!
+        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number; fixed constant size for "+8,8" / "−88" / "888"!
         String disp = is3Digit ? numStr : (sign + numStr);
         float numRoom = (x2 - x1) - 22f;
-        float numSz = fit(disp, numRoom, 34f, tfBlack);
+        float numSz = fit("+8,8", numRoom, 30f, tfBlack);
         text(c, disp, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -989,7 +992,7 @@ final class HudV3 {
         text(c, ico, metaCx, y1 + 14f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
         float uSz = fit(unit, 24f, 8.2f, tfBlack);
         text(c, unit, metaCx, y2 - 3f, uSz, LBL, Paint.Align.CENTER, tfBlack);
-        float numSz = fit(valStr, (x2 - x1) - 23f, 32f, tfBlack);
+        float numSz = fit("88,8", (x2 - x1) - 23f, 30f, tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1031,7 +1034,7 @@ final class HudV3 {
         text(c, "°C", metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
-        float numSz = fit(tStr, (x2 - x1) - 23f, 36f, tfBlack);
+        float numSz = fit("888", (x2 - x1) - 23f, 32f, tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
     }
 
