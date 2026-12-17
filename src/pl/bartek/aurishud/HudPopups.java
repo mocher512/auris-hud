@@ -204,6 +204,30 @@ public final class HudPopups {
         return v;
     }
 
+    /** Crisp vector spark plug icon view for ignition timing (matches HUD!). */
+    private static View makeSparkPlugIconView(Context c, int sizeDp, final int color) {
+        int sz = dp(c, sizeDp);
+        View v = new View(c) {
+            final Paint ps = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight(), cx = w * 0.5f;
+                ps.setStyle(Paint.Style.STROKE);
+                ps.setStrokeWidth(Math.max(1.8f, w * 0.09f));
+                ps.setStrokeCap(Paint.Cap.ROUND);
+                ps.setColor(color);
+                canvas.drawLine(cx, h * 0.05f, cx, h * 0.19f, ps);
+                canvas.drawRect(cx - w * 0.18f, h * 0.19f, cx + w * 0.18f, h * 0.46f, ps);
+                canvas.drawRect(cx - w * 0.30f, h * 0.46f, cx + w * 0.30f, h * 0.62f, ps);
+                canvas.drawRect(cx - w * 0.17f, h * 0.62f, cx + w * 0.17f, h * 0.80f, ps);
+                canvas.drawLine(cx, h * 0.80f, cx, h * 0.88f, ps);
+                canvas.drawLine(cx + w * 0.17f, h * 0.80f, cx + w * 0.17f, h * 0.95f, ps);
+                canvas.drawLine(cx + w * 0.17f, h * 0.95f, cx - w * 0.06f, h * 0.95f, ps);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        return v;
+    }
+
     /** Crisp vector passenger-seat icon view for cabin/intake temperature. */
     private static View makeCabinIconView(Context c, int sizeDp, final int color) {
         int sz = dp(c, sizeDp);
@@ -1127,6 +1151,10 @@ public final class HudPopups {
     //     Any of the 4 left HUD slots can display ANY parameter!
     // =========================================================================
     public static void showUniversalSlotPicker(final Context act, final int slotIdx, final Runnable onChanged) {
+        showUniversalSlotPicker(act, false, slotIdx, onChanged);
+    }
+
+    public static void showUniversalSlotPicker(final Context act, final boolean targetIsEco, final int slotIdx, final Runnable onChanged) {
         final boolean isOverlay = !(act instanceof Activity);
         final int[] b = computePopupBounds(act, isOverlay);
         final boolean wide = b[2] > b[3] * 1.12f;
@@ -1135,6 +1163,42 @@ public final class HudPopups {
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(act, 8);
         root.setPadding(p, p, p, p);
+
+        if (targetIsEco) {
+            LinearLayout ecoHdr = new LinearLayout(act);
+            ecoHdr.setOrientation(LinearLayout.HORIZONTAL);
+            ecoHdr.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams ehlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ehlp.bottomMargin = dp(act, 6);
+            ecoHdr.setLayoutParams(ehlp);
+
+            TextView eTitle = new TextView(act);
+            eTitle.setText("Ekonomizer · Pozycja " + (slotIdx + 1));
+            eTitle.setTextColor(0xFFE2ECF4);
+            eTitle.setTextSize(13.5f);
+            eTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            eTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            ecoHdr.addView(eTitle);
+
+            TextView btnOff = new TextView(act);
+            btnOff.setText("✕ Wyłącz ten slot");
+            btnOff.setTextColor(0xFFFFAB91);
+            btnOff.setTextSize(12f);
+            btnOff.setTypeface(Typeface.DEFAULT_BOLD);
+            btnOff.setPadding(dp(act, 10), dp(act, 6), dp(act, 10), dp(act, 6));
+            btnOff.setBackground(box(0xFF2A1414, 0xFF7F3228, dp(act, 8), dp(act, 1)));
+            btnOff.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.ecoSlots[slotIdx] = -1;
+                    HudSlots.save(act);
+                    dismissActive();
+                    if (onChanged != null) onChanged.run();
+                }
+            });
+            ecoHdr.addView(btnOff);
+            root.addView(ecoHdr);
+        }
 
         // Top 4-tab bar
         LinearLayout tabBar = new LinearLayout(act);
@@ -1147,7 +1211,10 @@ public final class HudPopups {
         final String[] tabNames = { "NAPĘD", "PALIWO", "TEMP", "DIAG" };
         final TextView[] tabBtns = new TextView[4];
         final LinearLayout[] pages = new LinearLayout[4];
-        final int[] curTab = { HudSlots.slotCategoryTab(HudSlots.leftSlots[Math.max(0, Math.min(3, slotIdx))]) };
+        int initId = targetIsEco
+            ? HudSlots.ecoSlots[Math.max(0, Math.min(2, slotIdx))]
+            : HudSlots.leftSlots[Math.max(0, Math.min(3, slotIdx))];
+        final int[] curTab = { initId >= 0 ? HudSlots.slotCategoryTab(initId) : 0 };
 
         final Runnable updateTabs = new Runnable() {
             @Override public void run() {
@@ -1179,8 +1246,6 @@ public final class HudPopups {
         }
         root.addView(tabBar);
 
-        final View.OnClickListener pickUnified = null; // per-tile listener helper below
-
         // Container holding the 4 switchable pages (wraps tightly to active tab's content!)
         android.widget.FrameLayout host = new android.widget.FrameLayout(act);
         host.setLayoutParams(new LinearLayout.LayoutParams(
@@ -1196,102 +1261,150 @@ public final class HudPopups {
             host.addView(pages[i]);
         }
 
-        // ---- PAGE 0: NAPĘD (4-row eCVT matrix + HV Battery kW) ----
+        // ---- PAGE 0: NAPĘD (5-row eCVT matrix: Układ, Koła, Silnik, MG1, MG2 x RPM/Nm/kW/KM/η% + Bat kW / η Auto) ----
         boolean ecvtWide = b[2] >= dp(act, 460);
-        float cellSp = ecvtWide ? 24f : 18f;
-        int icoDp = ecvtWide ? 26 : 20;
+        float cellSp = ecvtWide ? 20f : 15f;
+        int icoDp = ecvtWide ? 22 : 17;
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 3));
-        String[] hCols = { "", "RPM", "Nm", "kW", "KM" };
-        float[] wts = ecvtWide ? new float[] { 1.15f, 1.05f, 0.95f, 0.95f, 0.85f }
-                               : new float[] { 0.85f, 1.05f, 0.95f, 0.95f, 0.85f };
-        for (int c = 0; c < 5; c++) {
+        hdr.setPadding(dp(act, 3), 0, dp(act, 3), dp(act, 3));
+        String[] hCols = { "", "RPM", "Nm", "kW", "KM", "η%" };
+        float[] wts = ecvtWide ? new float[] { 0.92f, 0.98f, 0.90f, 0.90f, 0.86f, 0.84f }
+                               : new float[] { 0.66f, 0.96f, 0.88f, 0.88f, 0.84f, 0.82f };
+        for (int c = 0; c < 6; c++) {
             TextView tv = new TextView(act);
             tv.setText(hCols[c]);
             tv.setTextColor(0xFFB0C4D4);
-            tv.setTextSize(12.5f);
+            tv.setTextSize(12f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tv.setGravity(c == 0 ? Gravity.LEFT : Gravity.CENTER);
+            tv.setGravity(Gravity.CENTER);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, wts[c]));
             hdr.addView(tv);
         }
         pages[0].addView(hdr);
 
-        final String[] rNames = { "Pojazd", "Silnik", "MG1", "MG2" };
-        final String[] rIcons = { "🚗/🛞", null, "⚡1", "⚡2" };
-        final int[] rRpmIds = { HudSlots.RPM_WHEELS, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2 };
+        final String[] rNames = { "Układ", "Koła", "Silnik", "MG1", "MG2" };
+        final String[] rIcons = { "🚗", "🛞", null, "⚡1", "⚡2" };
+        final int[] rRpmIds = { -1, HudSlots.RPM_WHEELS, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2 };
         final int[][] rPwrIds = {
-            { HudSlots.PWR_VEH_NM, HudSlots.PWR_VEH_KW, HudSlots.PWR_VEH_HP },
-            { HudSlots.PWR_ICE_NM, HudSlots.PWR_ICE_KW, HudSlots.PWR_ICE_HP },
-            { HudSlots.PWR_MG1_NM, HudSlots.PWR_MG1_KW, HudSlots.PWR_MG1_HP },
-            { HudSlots.PWR_MG2_NM, HudSlots.PWR_MG2_KW, HudSlots.PWR_MG2_HP }
+            { -1,                   HudSlots.PWR_VEH_KW, HudSlots.PWR_VEH_HP, HudSlots.PWR_ETA_SYS },
+            { HudSlots.PWR_WHL_NM,  HudSlots.PWR_WHL_KW, HudSlots.PWR_WHL_HP, -1 },
+            { HudSlots.PWR_ICE_NM,  HudSlots.PWR_ICE_KW, HudSlots.PWR_ICE_HP, HudSlots.PWR_ETA_ICE },
+            { HudSlots.PWR_MG1_NM,  HudSlots.PWR_MG1_KW, HudSlots.PWR_MG1_HP, -1 },
+            { HudSlots.PWR_MG2_NM,  HudSlots.PWR_MG2_KW, HudSlots.PWR_MG2_HP, HudSlots.PWR_ETA_EV }
         };
-        final TextView[][] eCells = new TextView[4][4];
-        for (int r = 0; r < 4; r++) {
+        final TextView[][] eCells = new TextView[5][5];
+        for (int r = 0; r < 5; r++) {
             final int rr = r;
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(act, 5), dp(act, 3), dp(act, 5), dp(act, 3));
+            row.setPadding(dp(act, 3), dp(act, 3), dp(act, 3), dp(act, 3));
             row.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 9), dp(act, 1)));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(act, 48));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(act, 45));
             rlp.bottomMargin = dp(act, 4);
             row.setLayoutParams(rlp);
 
             LinearLayout el = new LinearLayout(act);
             el.setOrientation(ecvtWide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-            el.setGravity(ecvtWide ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            el.setGravity(Gravity.CENTER);
             el.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, wts[0]));
             if (rIcons[r] == null) el.addView(makeEngineIconView(act, icoDp, 0xFF7CFFB2));
             else if ("⚡1".equals(rIcons[r]) || "⚡2".equals(rIcons[r])) {
                 String tag = "⚡1".equals(rIcons[r]) ? "1" : "2";
                 el.addView(makeMotorIconView(act, icoDp, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
             } else {
-                TextView ic = new TextView(act); ic.setText(rIcons[r]); ic.setTextSize(ecvtWide ? 17f : 13f);
-                ic.setTextColor(Color.WHITE); ic.setTypeface(Typeface.DEFAULT_BOLD); el.addView(ic);
+                TextView ic = new TextView(act); ic.setText(rIcons[r]); ic.setTextSize(ecvtWide ? 16f : 13.5f);
+                ic.setGravity(Gravity.CENTER); ic.setTextColor(Color.WHITE); el.addView(ic);
             }
             TextView nm = new TextView(act);
             nm.setText(ecvtWide ? (" " + rNames[r]) : rNames[r]);
-            nm.setTextColor(0xFFE2ECF4); nm.setTextSize(ecvtWide ? 13f : 10.5f); nm.setTypeface(Typeface.DEFAULT_BOLD);
-            nm.setSingleLine(true); el.addView(nm);
+            nm.setTextColor(0xFFE2ECF4); nm.setTextSize(ecvtWide ? 12.5f : 9.5f); nm.setTypeface(Typeface.DEFAULT_BOLD);
+            nm.setGravity(Gravity.CENTER); nm.setSingleLine(true); el.addView(nm);
             row.addView(el);
 
-            for (int c = 0; c < 4; c++) {
+            for (int c = 0; c < 5; c++) {
                 final int cc = c;
+                final int pId = (c == 0) ? -1 : (rPwrIds[r][c - 1] >= 0 ? HudSlots.CAT_PWR + rPwrIds[r][c - 1] : -1);
+                final boolean usable = (c == 0) ? (rRpmIds[r] >= 0 && !targetIsEco) : (pId >= 0);
                 TextView cell = new TextView(act);
                 cell.setGravity(Gravity.CENTER); cell.setTextSize(cellSp); cell.setTypeface(Typeface.DEFAULT_BOLD);
                 cell.setMaxLines(2); cell.setLineSpacing(0f, 0.86f); applyTnum(cell);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, wts[c + 1]);
-                clp.leftMargin = dp(act, 4);
+                clp.leftMargin = dp(act, 3);
                 cell.setLayoutParams(clp);
                 eCells[r][c] = cell;
-                cell.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        if (cc == 0) {
-                            HudSlots.rpmSource = rRpmIds[rr];
-                        } else {
-                            HudSlots.leftSlots[slotIdx] = HudSlots.CAT_PWR + rPwrIds[rr][cc - 1];
+                if (usable) {
+                    cell.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (cc == 0) {
+                                HudSlots.rpmSource = rRpmIds[rr];
+                            } else if (targetIsEco) {
+                                HudSlots.ecoSlots[slotIdx] = pId;
+                            } else {
+                                HudSlots.leftSlots[slotIdx] = pId;
+                            }
+                            HudSlots.save(act);
+                            dismissActive();
+                            if (onChanged != null) onChanged.run();
                         }
-                        HudSlots.save(act);
-                        dismissActive();
-                        if (onChanged != null) onChanged.run();
+                    });
+                    if (pId >= 0) {
+                        cell.setOnLongClickListener(new View.OnLongClickListener() {
+                            @Override public boolean onLongClick(View v) {
+                                showParamInfo(act, pId);
+                                return true;
+                            }
+                        });
                     }
-                });
+                }
                 row.addView(cell);
             }
             pages[0].addView(row);
         }
+
+        LinearLayout pwrFoot = new LinearLayout(act);
+        pwrFoot.setOrientation(LinearLayout.HORIZONTAL);
         final TextView batPwrTile = new TextView(act);
-        batPwrTile.setTextColor(Color.WHITE); batPwrTile.setTextSize(14f); batPwrTile.setTypeface(Typeface.DEFAULT_BOLD);
-        batPwrTile.setGravity(Gravity.CENTER); batPwrTile.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
+        batPwrTile.setTextColor(Color.WHITE); batPwrTile.setTextSize(12.5f); batPwrTile.setTypeface(Typeface.DEFAULT_BOLD);
+        batPwrTile.setGravity(Gravity.CENTER); batPwrTile.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 8));
+        LinearLayout.LayoutParams bplp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f);
+        bplp.rightMargin = dp(act, 5);
+        batPwrTile.setLayoutParams(bplp);
         batPwrTile.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                HudSlots.leftSlots[slotIdx] = HudSlots.CAT_PWR + HudSlots.PWR_BAT_KW;
+                int id = HudSlots.CAT_PWR + HudSlots.PWR_BAT_KW;
+                if (targetIsEco) HudSlots.ecoSlots[slotIdx] = id; else HudSlots.leftSlots[slotIdx] = id;
                 HudSlots.save(act); dismissActive(); if (onChanged != null) onChanged.run();
             }
         });
-        pages[0].addView(batPwrTile);
+        batPwrTile.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                showParamInfo(act, HudSlots.CAT_PWR + HudSlots.PWR_BAT_KW);
+                return true;
+            }
+        });
+        pwrFoot.addView(batPwrTile);
+
+        final TextView etaAutoTile = new TextView(act);
+        etaAutoTile.setTextColor(Color.WHITE); etaAutoTile.setTextSize(12.5f); etaAutoTile.setTypeface(Typeface.DEFAULT_BOLD);
+        etaAutoTile.setGravity(Gravity.CENTER); etaAutoTile.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 8));
+        etaAutoTile.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        etaAutoTile.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int id = HudSlots.CAT_PWR + HudSlots.PWR_ETA_AUTO;
+                if (targetIsEco) HudSlots.ecoSlots[slotIdx] = id; else HudSlots.leftSlots[slotIdx] = id;
+                HudSlots.save(act); dismissActive(); if (onChanged != null) onChanged.run();
+            }
+        });
+        etaAutoTile.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                showParamInfo(act, HudSlots.CAT_PWR + HudSlots.PWR_ETA_AUTO);
+                return true;
+            }
+        });
+        pwrFoot.addView(etaAutoTile);
+        pages[0].addView(pwrFoot);
 
         // ---- PAGE 1: PALIWO (9 tiles in 3x3 grid) ----
         final int[] fIds = {
@@ -1303,56 +1416,71 @@ public final class HudPopups {
         final LinearLayout[] fTiles = new LinearLayout[fIds.length];
         final TextView[] fVals = new TextView[fIds.length];
         final TextView[] fSubs = new TextView[fIds.length];
-        buildMetricGrid(act, pages[1], 3, fIds, fNames, fTiles, fVals, fSubs, wide ? 26f : 22f, slotIdx, onChanged);
+        buildMetricGrid(act, pages[1], 3, fIds, fNames, fTiles, fVals, fSubs, wide ? 24f : 21f, targetIsEco, slotIdx, onChanged);
 
-        // ---- PAGE 2: TEMP (8 tiles in 4x2 or 2x4 grid, using EXACT HUD vector icons!) ----
+        // ---- PAGE 2: TEMP (always 4x2: Row 1 = MG1, MG2, Inwerter, Bateria; Row 2 = Silnik, Kataliz., Kabina, Zewn.) ----
         final int[] tIds = {
-            HudSlots.CAT_TEMP + HudSlots.TEMP_ICE, HudSlots.CAT_TEMP + HudSlots.TEMP_BAT,
-            HudSlots.CAT_TEMP + HudSlots.TEMP_INTAKE, HudSlots.CAT_TEMP + HudSlots.TEMP_INV,
             HudSlots.CAT_TEMP + HudSlots.TEMP_MG1, HudSlots.CAT_TEMP + HudSlots.TEMP_MG2,
-            HudSlots.CAT_TEMP + HudSlots.TEMP_AMB, HudSlots.CAT_TEMP + HudSlots.TEMP_CAT
+            HudSlots.CAT_TEMP + HudSlots.TEMP_INV, HudSlots.CAT_TEMP + HudSlots.TEMP_BAT,
+            HudSlots.CAT_TEMP + HudSlots.TEMP_ICE, HudSlots.CAT_TEMP + HudSlots.TEMP_CAT,
+            HudSlots.CAT_TEMP + HudSlots.TEMP_INTAKE, HudSlots.CAT_TEMP + HudSlots.TEMP_AMB
         };
-        final String[] tNames = { "@ENG:Silnik", "🔋 Bateria", "@CABIN:Kabina", "⚡ Inwerter", "@M1:MG1", "@M2:MG2", "🌤 Zewn.", "🔥 Kataliz." };
+        final String[] tNames = { "@M1:MG1", "@M2:MG2", "⚡ Inwert.", "🔋 Bateria", "@ENG:Silnik", "🔥 Kataliz.", "@CABIN:Kabina", "🌤 Zewn." };
         final LinearLayout[] tTiles = new LinearLayout[tIds.length];
         final TextView[] tVals = new TextView[tIds.length];
         final TextView[] tSubs = new TextView[tIds.length];
-        buildMetricGrid(act, pages[2], wide ? 4 : 2, tIds, tNames, tTiles, tVals, tSubs, wide ? 26f : 24f, slotIdx, onChanged);
+        buildMetricGrid(act, pages[2], 4, tIds, tNames, tTiles, tVals, tSubs, wide ? 24f : 21f, targetIsEco, slotIdx, onChanged);
 
         // ---- PAGE 3: DIAG (10 tiles: 3 rows in wide [4+4+2], 4 compact rows in portrait [3+3+3+1]) ----
         final int[] dIds = {
             HudSlots.DIAG_IGN, HudSlots.DIAG_AUX12V, HudSlots.DIAG_EGR, HudSlots.DIAG_STFT, HudSlots.DIAG_LTFT,
             HudSlots.DIAG_LOAD, HudSlots.DIAG_PEDAL, HudSlots.DIAG_HV_AMP, HudSlots.DIAG_HV_VOLT, HudSlots.DIAG_REGEN_PCT
         };
-        final String[] dNames = { "⚡ Zapłon", "🔋 12V Aux", "♻ EGR", "± STFT", "± LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
+        final String[] dNames = { "@PLUG:Zapłon", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
         final LinearLayout[] dTiles = new LinearLayout[dIds.length];
         final TextView[] dVals = new TextView[dIds.length];
         final TextView[] dSubs = new TextView[dIds.length];
-        buildMetricGrid(act, pages[3], wide ? 4 : 3, dIds, dNames, dTiles, dVals, dSubs, wide ? 22f : 20f, slotIdx, onChanged);
+        buildMetricGrid(act, pages[3], wide ? 4 : 3, dIds, dNames, dTiles, dVals, dSubs, wide ? 21f : 19f, targetIsEco, slotIdx, onChanged);
+
+        // Subtle long-press hint at the bottom
+        TextView hint = new TextView(act);
+        hint.setText("ℹ Przytrzymaj dowolny parametr, aby zobaczyć opis i typowe wartości");
+        hint.setTextColor(0xFF64748B);
+        hint.setTextSize(10.5f);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(act, 6), 0, 0);
+        root.addView(hint);
 
         updateTabs.run();
 
         Runnable updater = new Runnable() {
             @Override public void run() {
                 ObdData d = ObdService.DATA;
-                int selId = HudSlots.leftSlots[slotIdx];
+                int selId = targetIsEco ? HudSlots.ecoSlots[slotIdx] : HudSlots.leftSlots[slotIdx];
 
-                // Update Page 0 (eCVT)
+                // Update Page 0 (5-row eCVT matrix)
                 int wRpm = HudSlots.wheelRpm(d), wNm = HudSlots.wheelNm(d);
-                float wKw = HudSlots.wheelKw(d), iNm = HudSlots.iceNm(d), m1Kw = HudSlots.mg1Kw(d), m2Kw = HudSlots.mg2Kw(d);
+                float sysKw = HudSlots.sysKw(d), wKw = HudSlots.wheelKw(d);
+                float iNm = HudSlots.iceNm(d), m1Kw = HudSlots.mg1Kw(d), m2Kw = HudSlots.mg2Kw(d);
+                int eSys = HudSlots.etaSysLivePct(d);
+                int eIce = HudSlots.etaIceLivePct(d);
+                int eEv  = HudSlots.etaEvLivePct(d);
                 String[][] txt = {
-                    { fmtInt(wRpm), fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))) },
-                    { String.valueOf(d.iceRpm), fmtInt(Math.round(iNm)), fmtDec(d.icePowerKw), fmtInt(Math.round(HudSlots.hp(d.icePowerKw))) },
-                    { fmtInt(d.mg1Rpm), fmtInt(Math.round(d.mg1TrqNm)), fmtDec(m1Kw), fmtInt(Math.round(HudSlots.hp(m1Kw))) },
-                    { fmtInt(d.mg2Rpm), fmtInt(Math.round(d.mg2TrqNm)), fmtDec(m2Kw), fmtInt(Math.round(HudSlots.hp(m2Kw))) }
+                    { "—", "—", fmtDec(sysKw), fmtInt(Math.round(HudSlots.hp(sysKw))), eSys > 0 ? (eSys + "%") : "--" },
+                    { fmtInt(wRpm), fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))), "—" },
+                    { String.valueOf(d.iceRpm), fmtInt(Math.round(iNm)), fmtDec(d.icePowerKw), fmtInt(Math.round(HudSlots.hp(d.icePowerKw))), eIce > 0 ? (eIce + "%") : "--" },
+                    { fmtInt(d.mg1Rpm), fmtInt(Math.round(d.mg1TrqNm)), fmtDec(m1Kw), fmtInt(Math.round(HudSlots.hp(m1Kw))), "—" },
+                    { fmtInt(d.mg2Rpm), fmtInt(Math.round(d.mg2TrqNm)), fmtDec(m2Kw), fmtInt(Math.round(HudSlots.hp(m2Kw))), eEv > 0 ? (eEv + "%") : "--" }
                 };
-                for (int r = 0; r < 4; r++) {
-                    for (int c = 0; c < 4; c++) {
-                        int pwrId = (c > 0) ? (HudSlots.CAT_PWR + rPwrIds[r][c - 1]) : -1;
-                        boolean sel = (c == 0) ? (rRpmIds[r] == HudSlots.rpmSource) : (selId == pwrId);
-                        int otherSlot = (c > 0 && !sel) ? usedInOtherSlot(pwrId, slotIdx) : 0;
+                for (int r = 0; r < 5; r++) {
+                    for (int c = 0; c < 5; c++) {
+                        int pId = (c > 0 && rPwrIds[r][c - 1] >= 0) ? (HudSlots.CAT_PWR + rPwrIds[r][c - 1]) : -1;
+                        boolean usable = (c == 0) ? (rRpmIds[r] >= 0 && !targetIsEco) : (pId >= 0);
+                        boolean sel = usable && ((c == 0) ? (rRpmIds[r] == HudSlots.rpmSource) : (selId == pId));
+                        String otherTag = (c > 0 && usable && !sel) ? usedElsewhereTag(pId, targetIsEco, slotIdx) : null;
                         String valTxt = txt[r][c];
-                        if (c > 0 && (sel || otherSlot > 0)) {
-                            String tag = sel ? "\n✓ SLOT" : ("\n● SLOT " + otherSlot);
+                        if (c > 0 && usable && (sel || otherTag != null)) {
+                            String tag = sel ? (targetIsEco ? "\n✓ EKO" : "\n✓ SLOT") : ("\n● " + otherTag);
                             android.text.SpannableString ss = new android.text.SpannableString(valTxt + tag);
                             ss.setSpan(new android.text.style.RelativeSizeSpan(0.46f), valTxt.length(), ss.length(),
                                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1360,21 +1488,36 @@ public final class HudPopups {
                         } else {
                             eCells[r][c].setText(valTxt);
                         }
-                        eCells[r][c].setTextColor(sel ? (c == 0 ? 0xFFC4B5FD : 0xFF7CFFB2)
-                            : (otherSlot > 0 ? 0xFFFFE066 : (r == 2 ? 0xFF8CCBFF : (r == 3 ? 0xFF7CFFB2 : 0xFFE8EEF2))));
-                        int bg = sel ? (c == 0 ? 0xFF1D1433 : 0xFF0D2B1C) : (otherSlot > 0 ? 0xFF2B220B : 0xFF0D141F);
-                        int bd = sel ? (c == 0 ? 0xFFA78BFA : 0xFF00E676) : (otherSlot > 0 ? 0xFFFFC400 : 0xFF28374E);
-                        eCells[r][c].setBackground(box(bg, bd, dp(act, 7), dp(act, (sel || otherSlot > 0) ? 2 : 1)));
+                        if (!usable) {
+                            eCells[r][c].setTextColor(0xFF3E4C5E);
+                            eCells[r][c].setBackground(box(0xFF0A0F17, 0xFF192330, dp(act, 6), dp(act, 1)));
+                        } else {
+                            eCells[r][c].setTextColor(sel ? (c == 0 ? 0xFFC4B5FD : 0xFF7CFFB2)
+                                : (otherTag != null ? 0xFFFFE066 : (r == 3 ? 0xFF8CCBFF : (r == 4 ? 0xFF7CFFB2 : 0xFFE8EEF2))));
+                            int bg = sel ? (c == 0 ? 0xFF1D1433 : 0xFF0D2B1C) : (otherTag != null ? 0xFF2B220B : 0xFF0D141F);
+                            int bd = sel ? (c == 0 ? 0xFFA78BFA : 0xFF00E676) : (otherTag != null ? 0xFFFFC400 : 0xFF28374E);
+                            eCells[r][c].setBackground(box(bg, bd, dp(act, 6), dp(act, (sel || otherTag != null) ? 2 : 1)));
+                        }
                     }
                 }
                 int batId = HudSlots.CAT_PWR + HudSlots.PWR_BAT_KW;
                 boolean batSel = (selId == batId);
-                int batOther = batSel ? 0 : usedInOtherSlot(batId, slotIdx);
-                batPwrTile.setText("🔋 Moc baterii HV (" + fmtDec(-d.hvPowerKw) + " kW)"
-                    + (batSel ? " · ✓ SLOT" : (batOther > 0 ? (" · ● SLOT " + batOther) : "")));
-                batPwrTile.setTextColor(batSel ? 0xFF7CFFB2 : (batOther > 0 ? 0xFFFFE066 : Color.WHITE));
-                batPwrTile.setBackground(box(batSel ? 0xFF0D2B1C : (batOther > 0 ? 0xFF2B220B : 0xFF141C27),
-                    batSel ? 0xFF00E676 : (batOther > 0 ? 0xFFFFC400 : 0xFF28374E), dp(act, 8), dp(act, (batSel || batOther > 0) ? 2 : 1)));
+                String batOther = batSel ? null : usedElsewhereTag(batId, targetIsEco, slotIdx);
+                batPwrTile.setText("🔋 Bateria HV (" + fmtDec(-d.hvPowerKw) + " kW)"
+                    + (batSel ? " · ✓" : (batOther != null ? (" · ● " + batOther) : "")));
+                batPwrTile.setTextColor(batSel ? 0xFF7CFFB2 : (batOther != null ? 0xFFFFE066 : Color.WHITE));
+                batPwrTile.setBackground(box(batSel ? 0xFF0D2B1C : (batOther != null ? 0xFF2B220B : 0xFF141C27),
+                    batSel ? 0xFF00E676 : (batOther != null ? 0xFFFFC400 : 0xFF28374E), dp(act, 8), dp(act, (batSel || batOther != null) ? 2 : 1)));
+
+                int eaId = HudSlots.CAT_PWR + HudSlots.PWR_ETA_AUTO;
+                boolean eaSel = (selId == eaId);
+                String eaOther = eaSel ? null : usedElsewhereTag(eaId, targetIsEco, slotIdx);
+                int eAuto = eIce > 0 ? eIce : eEv;
+                etaAutoTile.setText("📈 η Auto (" + (eAuto > 0 ? (eAuto + "%") : "--") + ")"
+                    + (eaSel ? " · ✓" : (eaOther != null ? (" · ● " + eaOther) : "")));
+                etaAutoTile.setTextColor(eaSel ? 0xFF7CFFB2 : (eaOther != null ? 0xFFFFE066 : Color.WHITE));
+                etaAutoTile.setBackground(box(eaSel ? 0xFF0D2B1C : (eaOther != null ? 0xFF2B220B : 0xFF141C27),
+                    eaSel ? 0xFF00E676 : (eaOther != null ? 0xFFFFC400 : 0xFF28374E), dp(act, 8), dp(act, (eaSel || eaOther != null) ? 2 : 1)));
 
                 // Update Page 1 (Paliwo)
                 boolean iceOn = d.iceRpm >= 100;
@@ -1396,25 +1539,25 @@ public final class HudPopups {
                 fVals[7].setText(eta > 1f ? (Math.round(eta) + "%") : "--"); fSubs[7].setText("sprawność ICE");
                 fVals[8].setText(HudSlots.evTimePct(d) + "%"); fSubs[8].setText((d.tripEvMs / 60000L) + " min EV");
                 for (int i = 0; i < fIds.length; i++) {
-                    int os = (fIds[i] == selId) ? 0 : usedInOtherSlot(fIds[i], slotIdx);
-                    if (fIds[i] == selId) fSubs[i].setText("✓ SLOT");
-                    else if (os > 0) fSubs[i].setText("● SLOT " + os);
-                    styleMetricTile(act, fTiles[i], fVals[i], fSubs[i], fIds[i] == selId, os, 0xFF7CFFB2);
+                    String ot = (fIds[i] == selId) ? null : usedElsewhereTag(fIds[i], targetIsEco, slotIdx);
+                    if (fIds[i] == selId) fSubs[i].setText(targetIsEco ? "✓ EKO" : "✓ SLOT");
+                    else if (ot != null) fSubs[i].setText("● " + ot);
+                    styleMetricTile(act, fTiles[i], fVals[i], fSubs[i], fIds[i] == selId, ot != null, 0xFF7CFFB2);
                 }
 
-                // Update Page 2 (Temp)
-                int[] tv = { d.iceTempC, d.hvTempMaxC, d.hvIntakeTempC, d.invTempC, d.mg1TempC, d.mg2TempC, d.ambTempC, d.catTempC };
+                // Update Page 2 (Temp: Row 1 = MG1, MG2, Inwerter, Bateria; Row 2 = Silnik, Kataliz., Kabina, Zewn.)
+                int[] tv = { d.mg1TempC, d.mg2TempC, d.invTempC, d.hvTempMaxC, d.iceTempC, d.catTempC, d.hvIntakeTempC, d.ambTempC };
                 for (int i = 0; i < tIds.length; i++) {
-                    int os = (tIds[i] == selId) ? 0 : usedInOtherSlot(tIds[i], slotIdx);
+                    String ot = (tIds[i] == selId) ? null : usedElsewhereTag(tIds[i], targetIsEco, slotIdx);
                     tVals[i].setText(tv[i] > -90 ? (tv[i] + "°") : "--");
-                    tSubs[i].setText(tIds[i] == selId ? "✓ SLOT" : (os > 0 ? ("● SLOT " + os) : "°C"));
+                    tSubs[i].setText(tIds[i] == selId ? (targetIsEco ? "✓ EKO" : "✓ SLOT") : (ot != null ? ("● " + ot) : "°C"));
                     int vc = 0xFFE8EEF2;
                     if (tv[i] > -90) {
-                        if ((i == 0 && tv[i] >= HudSlots.iceAlarmTempC) || (i == 1 && tv[i] >= 42)) vc = 0xFFFF6B6B;
-                        else if ((i == 0 && tv[i] < 55) || (i == 1 && tv[i] < 15) || (i == 6 && tv[i] < 4)) vc = 0xFF8CCBFF;
+                        if ((i == 4 && tv[i] >= HudSlots.iceAlarmTempC) || (i == 3 && tv[i] >= 42)) vc = 0xFFFF6B6B;
+                        else if ((i == 4 && tv[i] < 55) || (i == 3 && tv[i] < 15) || (i == 7 && tv[i] < 4)) vc = 0xFF8CCBFF;
                         else vc = 0xFF7CFFB2;
                     }
-                    styleMetricTile(act, tTiles[i], tVals[i], tSubs[i], tIds[i] == selId, os, vc);
+                    styleMetricTile(act, tTiles[i], tVals[i], tSubs[i], tIds[i] == selId, ot != null, vc);
                 }
 
                 // Update Page 3 (Diag)
@@ -1430,26 +1573,46 @@ public final class HudPopups {
                 int rp = d.sessionBrakesTotal > 0 ? Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal) : -1;
                 dVals[9].setText(rp >= 0 ? (rp + "%") : "--"); dSubs[9].setText(d.sessionBrakesTotal + " hamowań");
                 for (int i = 0; i < dIds.length; i++) {
-                    int os = (dIds[i] == selId) ? 0 : usedInOtherSlot(dIds[i], slotIdx);
-                    if (os > 0) dSubs[i].setText("● SLOT " + os);
-                    styleMetricTile(act, dTiles[i], dVals[i], dSubs[i], dIds[i] == selId, os, 0xFF8CCBFF);
+                    String ot = (dIds[i] == selId) ? null : usedElsewhereTag(dIds[i], targetIsEco, slotIdx);
+                    if (dIds[i] == selId) dSubs[i].setText(targetIsEco ? "✓ EKO" : "✓ SLOT");
+                    else if (ot != null) dSubs[i].setText("● " + ot);
+                    styleMetricTile(act, dTiles[i], dVals[i], dSubs[i], dIds[i] == selId, ot != null, 0xFF8CCBFF);
                 }
             }
         };
         showCardDialog(act, root, updater, true, b);
     }
 
-    /** Returns 1..4 if parameter id is already assigned to another left HUD slot, else 0. */
-    private static int usedInOtherSlot(int id, int currentSlotIdx) {
+    /** Returns "SLOT 1..4" or "EKO 1..3" if parameter id is already used in another slot, else null. */
+    private static String usedElsewhereTag(int id, boolean targetIsEco, int currentSlotIdx) {
+        if (id < 0) return null;
         for (int k = 0; k < 4; k++) {
-            if (k != currentSlotIdx && HudSlots.leftSlots[k] == id) return k + 1;
+            if (!targetIsEco && k == currentSlotIdx) continue;
+            if (HudSlots.leftSlots[k] == id) return "SLOT " + (k + 1);
         }
-        return 0;
+        for (int k = 0; k < 3; k++) {
+            if (targetIsEco && k == currentSlotIdx) continue;
+            if (HudSlots.ecoSlots[k] == id) return "EKO " + (k + 1);
+        }
+        return null;
+    }
+
+    /** Crisp info card shown on long-press of any parameter tile/cell. */
+    private static void showParamInfo(Context act, int paramId) {
+        String[] info = HudSlots.describeParam(paramId);
+        Context dCtx = dialogContext(act);
+        AlertDialog dlg = new AlertDialog.Builder(dCtx)
+            .setTitle("ℹ " + info[0])
+            .setMessage(info[1])
+            .setPositiveButton("OK", null)
+            .create();
+        applyOverlayTypeIfNeeded(act, dlg);
+        dlg.show();
     }
 
     private static void buildMetricGrid(final Context act, LinearLayout parent, int cols,
             final int[] ids, String[] names, LinearLayout[] tiles, TextView[] vals, TextView[] subs,
-            float valSp, final int slotIdx, final Runnable onChanged) {
+            float valSp, final boolean targetIsEco, final int slotIdx, final Runnable onChanged) {
         int rows = (ids.length + cols - 1) / cols;
         for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(act);
@@ -1469,9 +1632,9 @@ public final class HudPopups {
                 LinearLayout tile = new LinearLayout(act);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER_HORIZONTAL);
-                tile.setPadding(dp(act, 5), dp(act, 6), dp(act, 5), dp(act, 6));
+                tile.setPadding(dp(act, 4), dp(act, 6), dp(act, 4), dp(act, 6));
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (c < cols - 1) tlp.rightMargin = dp(act, 5);
+                if (c < cols - 1) tlp.rightMargin = dp(act, 4);
                 tile.setLayoutParams(tlp);
 
                 // Header: render exact HUD vector icon when prefixed with @ENG:/@CABIN:/@M1:/@M2:
@@ -1484,19 +1647,21 @@ public final class HudPopups {
                     hdr.setOrientation(LinearLayout.HORIZONTAL);
                     hdr.setGravity(Gravity.CENTER);
                     View icoV;
-                    if ("ENG".equals(tag)) icoV = makeEngineIconView(act, 16, 0xFF7CFFB2);
-                    else if ("CABIN".equals(tag)) icoV = makeCabinIconView(act, 16, 0xFFE2ECF4);
-                    else if ("M1".equals(tag)) icoV = makeMotorIconView(act, 16, "1", 0xFF8CCBFF);
-                    else icoV = makeMotorIconView(act, 16, "2", 0xFF7CFFB2);
+                    int icDp = cols >= 4 ? 14 : 16;
+                    if ("ENG".equals(tag)) icoV = makeEngineIconView(act, icDp, 0xFF7CFFB2);
+                    else if ("CABIN".equals(tag)) icoV = makeCabinIconView(act, icDp, 0xFFE2ECF4);
+                    else if ("PLUG".equals(tag)) icoV = makeSparkPlugIconView(act, icDp, 0xFF8CCBFF);
+                    else if ("M1".equals(tag)) icoV = makeMotorIconView(act, icDp, "1", 0xFF8CCBFF);
+                    else icoV = makeMotorIconView(act, icDp, "2", 0xFF7CFFB2);
                     hdr.addView(icoV);
                     TextView nm = new TextView(act);
-                    nm.setText(" " + lbl); nm.setTextColor(0xFFE2ECF4); nm.setTextSize(12f);
+                    nm.setText(" " + lbl); nm.setTextColor(0xFFE2ECF4); nm.setTextSize(cols >= 4 ? 10.5f : 12f);
                     nm.setTypeface(Typeface.DEFAULT_BOLD); nm.setSingleLine(true);
                     hdr.addView(nm);
                     tile.addView(hdr);
                 } else {
                     TextView nm = new TextView(act);
-                    nm.setText(raw); nm.setTextColor(0xFFE2ECF4); nm.setTextSize(11.5f);
+                    nm.setText(raw); nm.setTextColor(0xFFE2ECF4); nm.setTextSize(cols >= 4 ? 10.5f : 11.5f);
                     nm.setTypeface(Typeface.DEFAULT_BOLD); nm.setSingleLine(true);
                     tile.addView(nm);
                 }
@@ -1508,16 +1673,23 @@ public final class HudPopups {
                 tile.addView(vl);
 
                 TextView sb = new TextView(act);
-                sb.setTextColor(0xFF94A3B8); sb.setTextSize(10f); sb.setTypeface(Typeface.DEFAULT_BOLD);
+                sb.setTextColor(0xFF94A3B8); sb.setTextSize(9.5f); sb.setTypeface(Typeface.DEFAULT_BOLD);
                 sb.setGravity(Gravity.CENTER); sb.setSingleLine(true);
                 tile.addView(sb);
 
                 tile.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        HudSlots.leftSlots[slotIdx] = ids[idx];
+                        if (targetIsEco) HudSlots.ecoSlots[slotIdx] = ids[idx];
+                        else HudSlots.leftSlots[slotIdx] = ids[idx];
                         HudSlots.save(act);
                         dismissActive();
                         if (onChanged != null) onChanged.run();
+                    }
+                });
+                tile.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View v) {
+                        showParamInfo(act, ids[idx]);
+                        return true;
                     }
                 });
                 tiles[idx] = tile; vals[idx] = vl; subs[idx] = sb;
@@ -1527,12 +1699,12 @@ public final class HudPopups {
         }
     }
 
-    private static void styleMetricTile(Context act, LinearLayout tile, TextView val, TextView sub, boolean sel, int otherSlot, int col) {
+    private static void styleMetricTile(Context act, LinearLayout tile, TextView val, TextView sub, boolean sel, boolean usedOther, int col) {
         val.setTextColor(col);
         if (sel) {
             sub.setTextColor(0xFF7CFFB2);
             tile.setBackground(box(0xFF0E2F20, 0xFF00E676, dp(act, 9), dp(act, 2)));
-        } else if (otherSlot > 0) {
+        } else if (usedOther) {
             sub.setTextColor(0xFFFFE066);
             tile.setBackground(box(0xFF2B220B, 0xFFFFC400, dp(act, 9), dp(act, 2)));
         } else {
@@ -1561,9 +1733,9 @@ public final class HudPopups {
         head.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 8));
         root.addView(head);
 
-        // 3 toggle chips for what is shown on the Economizer bar (auto-maximizes remaining items!)
+        // 3 customizable Economizer bar slot chips (tap to pick ANY parameter or turn off; long-press for description!)
         TextView subLbl = new TextView(act);
-        subLbl.setText("Widoczne na pasku ekonomizera (pozostałe same się powiększą):");
+        subLbl.setText("Parametry na pasku (klik = zmień/wyłącz · przytrzymaj = opis):");
         subLbl.setTextColor(0xFF94A3B8);
         subLbl.setTextSize(11.5f);
         subLbl.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 5));
@@ -1577,35 +1749,38 @@ public final class HudPopups {
         chipRow.setLayoutParams(crlp);
 
         final TextView[] chips = new TextView[3];
-        final String[] cLbls = { "Moc (KM)", "Spalanie (L/100)", "Sprawność (η%)" };
         final Runnable refreshChips = new Runnable() {
             @Override public void run() {
-                boolean[] st = { HudSlots.ecoShowHp, HudSlots.ecoShowFuel, HudSlots.ecoShowEta };
                 for (int i = 0; i < 3; i++) {
-                    chips[i].setText((st[i] ? "✓ " : "○ ") + cLbls[i]);
-                    chips[i].setTextColor(st[i] ? 0xFF7CFFB2 : 0xFF94A3B8);
-                    chips[i].setBackground(box(st[i] ? 0xFF0E3B25 : 0xFF152030, st[i] ? 0xFF00E676 : 0xFF2A3A4F, dp(act, 9), dp(act, st[i] ? 2 : 1)));
+                    int id = HudSlots.ecoSlots[i];
+                    boolean on = (id >= 0);
+                    chips[i].setText((on ? "✓ " : "○ ") + HudSlots.shortLabel(id));
+                    chips[i].setTextColor(on ? 0xFF7CFFB2 : 0xFF94A3B8);
+                    chips[i].setBackground(box(on ? 0xFF0E3B25 : 0xFF152030, on ? 0xFF00E676 : 0xFF2A3A4F, dp(act, 9), dp(act, on ? 2 : 1)));
                 }
             }
         };
         for (int i = 0; i < 3; i++) {
             final int ci = i;
             TextView ch = new TextView(act);
-            ch.setTextSize(13f);
+            ch.setTextSize(12.5f);
             ch.setTypeface(Typeface.DEFAULT_BOLD);
             ch.setGravity(Gravity.CENTER);
-            ch.setPadding(dp(act, 6), dp(act, 10), dp(act, 6), dp(act, 10));
+            ch.setSingleLine(true);
+            ch.setPadding(dp(act, 5), dp(act, 10), dp(act, 5), dp(act, 10));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) clp.leftMargin = dp(act, 6);
+            if (i > 0) clp.leftMargin = dp(act, 5);
             ch.setLayoutParams(clp);
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (ci == 0) HudSlots.ecoShowHp = !HudSlots.ecoShowHp;
-                    else if (ci == 1) HudSlots.ecoShowFuel = !HudSlots.ecoShowFuel;
-                    else HudSlots.ecoShowEta = !HudSlots.ecoShowEta;
-                    HudSlots.save(act);
-                    refreshChips.run();
-                    if (onChanged != null) onChanged.run();
+                    showUniversalSlotPicker(act, true, ci, onChanged);
+                }
+            });
+            ch.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    int id = HudSlots.ecoSlots[ci];
+                    if (id >= 0) showParamInfo(act, id);
+                    return true;
                 }
             });
             chips[i] = ch;

@@ -894,44 +894,53 @@ final class HudV3 {
     }
 
     /**
-     * Draws 3 FIXED-POSITION columns on the coach bar (ZERO horizontal jumping!):
-     *   Left:   HP value + small KM/HP unit (fixed anchor for up to 3 digits)
-     *   Center: Instant fuel with decimal comma PINNED at fixed X + small L/100 or L/h
-     *   Right:  Efficiency η + % pinned to right edge
+     * Draws up to 3 customizable, FIXED-POSITION columns on the coach bar (ZERO horizontal jumping!).
+     * Any parameter ID from NAPĘD / PALIWO / TEMP / DIAG can be assigned to HudSlots.ecoSlots[0..2] (-1 = off).
+     * Remaining enabled items automatically maximize to fill the bar based on their worst-case templates!
      */
     private void drawCoachBarFixed3Cols(Canvas c, float x1, float x2, float y1, float y2, ObdData d, Band b) {
-        boolean showHp = HudSlots.ecoShowHp;
-        boolean showFuel = HudSlots.ecoShowFuel;
-        boolean showEta = HudSlots.ecoShowEta;
-        int cnt = (showHp ? 1 : 0) + (showFuel ? 1 : 0) + (showEta ? 1 : 0);
+        int[] activeIds = new int[3];
+        int cnt = 0;
+        for (int i = 0; i < 3; i++) {
+            if (HudSlots.ecoSlots[i] >= 0) activeIds[cnt++] = HudSlots.ecoSlots[i];
+        }
         if (cnt == 0) return;
+
+        // Format each active slot: [0]=prefix, [1]=liveVal, [2]=unit, [3]=worstValTemplate, [4]=worstUnitTemplate
+        String[][] cells = new String[cnt][5];
+        for (int i = 0; i < cnt; i++) {
+            formatEcoCell(activeIds[i], d, b, cells[i]);
+        }
 
         float bw = x2 - x1;
         float bh = y2 - y1;
-        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
-
-        // Measure TRUE rendered width per 1px of numSz (digits at 1.0x, units at ~0.40x) using worst-case fixed templates!
-        // This guarantees ZERO jumping AND true auto-maximization when 1 or 2 items are unchecked!
         float refSz = 20f;
+        float[] preW = new float[cnt];
+        float[] valW = new float[cnt];
+        float[] unitW = new float[cnt];
+        float[] slotRef = new float[cnt];
+        float totalRef = 0f;
+
         pText.setTypeface(tfBlack);
-        pText.setTextSize(refSz);
-        float wHpNum = pText.measureText("136");
-        float wFuelInt = pText.measureText("99");
-        float wFuelFrac = pText.measureText(",9");
-        float wEtaNum = pText.measureText("99");
-        pText.setTextSize(refSz * 0.42f);
-        float wHpUnit = pText.measureText(hpUnit);
-        float wPct = pText.measureText("%");
-        pText.setTextSize(refSz * 0.42f * 0.90f);
-        float wFuelUnit = pText.measureText("L/100");
-        pText.setTextSize(refSz * 0.42f * 1.15f);
-        float wEtaSym = pText.measureText("η");
+        for (int i = 0; i < cnt; i++) {
+            String pre = cells[i][0];
+            String wVal = cells[i][3];
+            String wUnit = cells[i][4];
+            if (!pre.isEmpty()) {
+                pText.setTextSize(refSz * 0.48f);
+                preW[i] = pText.measureText(pre) + 1.0f;
+            }
+            pText.setTextSize(refSz);
+            valW[i] = pText.measureText(wVal);
+            if (!wUnit.isEmpty()) {
+                float uScale = wUnit.length() >= 4 ? 0.38f : 0.42f;
+                pText.setTextSize(refSz * uScale);
+                unitW[i] = pText.measureText(wUnit) + 1.2f;
+            }
+            slotRef[i] = preW[i] + valW[i] + unitW[i];
+            totalRef += slotRef[i];
+        }
 
-        float hpSlotRef   = wHpNum + 1.2f + wHpUnit;
-        float fuelSlotRef = wFuelInt + wFuelFrac + 1.2f + wFuelUnit;
-        float etaSlotRef  = wEtaSym + 1.2f + wEtaNum + 0.8f + wPct;
-
-        float totalRef = (showHp ? hpSlotRef : 0f) + (showFuel ? fuelSlotRef : 0f) + (showEta ? etaSlotRef : 0f);
         float padX = (cnt == 1) ? 10f : 8f;
         float minGap = (cnt == 1) ? 0f : ((cnt == 2) ? 10f : 5f);
         float availW = Math.max(20f, bw - padX - minGap * (cnt - 1));
@@ -939,43 +948,10 @@ final class HudV3 {
         float maxByH = (cnt == 1) ? (bh * 0.86f)
             : ((cnt == 2) ? (bh * 0.76f) : Math.min(20.5f, bh * 0.64f));
         float numSz = Math.min(maxByW, maxByH);
-        float unitSz = numSz * 0.42f;
         float scale = numSz / refSz;
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
 
-        // Compute live values
-        int hpVal = 0;
-        String hpSign = "";
-        if (b.kind == K_METER) {
-            hpVal = Math.round(Math.max(0f, d.icePowerKw + d.hvPowerKw) * 1.35962f);
-        } else if (b.kind == K_HEADROOM) {
-            hpVal = Math.round(Math.max(0f, d.hvPowerKw) * 1.35962f);
-        } else if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) {
-            hpVal = Math.round(Math.max(0f, -d.hvPowerKw) * 1.35962f);
-            if (hpVal > 0) hpSign = "+";
-        }
-
-        boolean iceOn = d.iceRpm >= 100;
-        float fuelVal = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
-        String fuelUnit = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
-        int whole = (int) fuelVal;
-        int tenths = Math.min(9, Math.max(0, Math.round((fuelVal - whole) * 10f)));
-        if (tenths == 10) { whole++; tenths = 0; }
-
-        int rawEta = computeLiveEtaPct(d, b);
-        int dispEta = 0;
-        if (rawEta > 0) {
-            smoothEta = (smoothEta <= 1f) ? rawEta : (smoothEta * 0.65f + rawEta * 0.35f);
-            dispEta = Math.round(smoothEta);
-        } else {
-            smoothEta = 0f;
-        }
-
-        // Distribute enabled fixed-width slots evenly across the bar (100% fixed anchors, ZERO jumping!)
-        float hpSlotW   = showHp ? hpSlotRef * scale : 0f;
-        float fuelSlotW = showFuel ? fuelSlotRef * scale : 0f;
-        float etaSlotW  = showEta ? etaSlotRef * scale : 0f;
-        float usedW = hpSlotW + fuelSlotW + etaSlotW;
+        float usedW = totalRef * scale;
         float curX;
         float gap;
         if (cnt == 1) {
@@ -987,37 +963,241 @@ final class HudV3 {
             curX = x1 + margin;
         }
 
-        if (showHp) {
-            float hpUnitX = curX + wHpNum * scale;
-            if (hpVal > 0) {
-                drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
-                drawOutlinedText(c, hpUnit, hpUnitX + 1.2f * scale, baseY, unitSz, Paint.Align.LEFT);
+        for (int i = 0; i < cnt; i++) {
+            String pre = cells[i][0];
+            String val = cells[i][1];
+            String unit = cells[i][2];
+            String wUnit = cells[i][4];
+            float sw = slotRef[i] * scale;
+            if (!val.isEmpty()) {
+                float valRightX = curX + (preW[i] + valW[i]) * scale;
+                drawOutlinedText(c, val, valRightX, baseY, numSz, Paint.Align.RIGHT);
+                if (!pre.isEmpty()) {
+                    pText.setTypeface(tfBlack);
+                    pText.setTextSize(numSz);
+                    float actualValW = pText.measureText(val);
+                    drawOutlinedText(c, pre, valRightX - actualValW - 1.0f * scale, baseY, numSz * 0.48f, Paint.Align.RIGHT);
+                }
+                if (!unit.isEmpty()) {
+                    float uScale = wUnit.length() >= 4 ? 0.38f : 0.42f;
+                    drawOutlinedText(c, unit, valRightX + 1.1f * scale, baseY, numSz * uScale, Paint.Align.LEFT);
+                }
             }
-            curX += hpSlotW + gap;
+            curX += sw + gap;
         }
+    }
 
-        if (showFuel) {
-            float commaX = curX + wFuelInt * scale;
-            drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
-            String frac = "," + tenths;
-            drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
-            pText.setTypeface(tfBlack);
-            pText.setTextSize(numSz);
-            float fracW = pText.measureText(frac);
-            drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f * scale, baseY, unitSz * 0.90f, Paint.Align.LEFT);
-            curX += fuelSlotW + gap;
+    /** Formats ANY parameter ID for the Economizer bar: out = {prefix, liveVal, unit, worstValTpl, worstUnitTpl}. */
+    private void formatEcoCell(int id, ObdData d, Band b, String[] out) {
+        out[0] = ""; out[1] = ""; out[2] = ""; out[3] = "888"; out[4] = "";
+        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
+        boolean iceOn = d.iceRpm >= 100;
+
+        if (id >= HudSlots.CAT_DIAG) {
+            switch (id) {
+                case HudSlots.DIAG_IGN:
+                    out[1] = iceOn ? String.valueOf(Math.round(d.ignTimingDeg)) : "--";
+                    out[2] = "°"; out[3] = "-18"; out[4] = "°"; break;
+                case HudSlots.DIAG_AUX12V:
+                    out[1] = d.aux12vV > 5f ? String.format("%.1f", d.aux12vV) : "--";
+                    out[2] = "V"; out[3] = "14,4"; out[4] = "V"; break;
+                case HudSlots.DIAG_EGR:
+                    out[0] = "EGR"; out[1] = d.egrPct >= 0f ? String.valueOf(Math.round(d.egrPct)) : "--";
+                    out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+                case HudSlots.DIAG_STFT:
+                    out[0] = "ST"; out[1] = String.format("%+.1f", d.stftPct);
+                    out[2] = "%"; out[3] = "+9,9"; out[4] = "%"; break;
+                case HudSlots.DIAG_LTFT:
+                    out[0] = "LT"; out[1] = String.format("%+.1f", d.ltftPct);
+                    out[2] = "%"; out[3] = "+9,9"; out[4] = "%"; break;
+                case HudSlots.DIAG_LOAD:
+                    out[0] = "L"; out[1] = String.valueOf(Math.round(d.iceLoadPct));
+                    out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+                case HudSlots.DIAG_PEDAL:
+                    out[0] = "G"; out[1] = String.valueOf(Math.round(d.accelPedalPct));
+                    out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+                case HudSlots.DIAG_HV_AMP:
+                    float a = -d.hvCurrentA;
+                    out[1] = (a > 0.5f ? "+" : (a < -0.5f ? "−" : "")) + Math.round(Math.abs(a));
+                    out[2] = "A"; out[3] = "+120"; out[4] = "A"; break;
+                case HudSlots.DIAG_HV_VOLT:
+                    out[1] = d.hvVoltageV > 50f ? String.valueOf(Math.round(d.hvVoltageV)) : "--";
+                    out[2] = "V"; out[3] = "240"; out[4] = "V"; break;
+                case HudSlots.DIAG_REGEN_PCT:
+                    int rp = d.sessionBrakesTotal > 0 ? Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal) : -1;
+                    out[0] = "♻"; out[1] = rp >= 0 ? String.valueOf(rp) : "--";
+                    out[2] = "%"; out[3] = "100"; out[4] = "%"; break;
+            }
+            return;
         }
-
-        if (showEta && dispEta > 0) {
-            float rx = curX + etaSlotW;
-            drawOutlinedText(c, "%", rx, baseY, unitSz, Paint.Align.RIGHT);
-            pText.setTextSize(unitSz);
-            float pctW = pText.measureText("%");
-            String etaNum = String.valueOf(dispEta);
-            drawOutlinedText(c, etaNum, rx - pctW - 0.8f * scale, baseY, numSz, Paint.Align.RIGHT);
-            pText.setTextSize(numSz);
-            float enW = pText.measureText(etaNum);
-            drawOutlinedText(c, "η", rx - pctW - enW - 1.2f * scale, baseY, unitSz * 1.15f, Paint.Align.RIGHT);
+        if (id >= HudSlots.CAT_TEMP) {
+            int t = -99;
+            switch (id - HudSlots.CAT_TEMP) {
+                case HudSlots.TEMP_ICE:    t = d.iceTempC; out[0] = "ICE"; break;
+                case HudSlots.TEMP_BAT:    t = d.hvTempMaxC; out[0] = "HV"; break;
+                case HudSlots.TEMP_INTAKE: t = d.hvIntakeTempC; out[0] = "IN"; break;
+                case HudSlots.TEMP_INV:    t = d.invTempC; out[0] = "INV"; break;
+                case HudSlots.TEMP_MG1:    t = d.mg1TempC; out[0] = "M1"; break;
+                case HudSlots.TEMP_MG2:    t = d.mg2TempC; out[0] = "M2"; break;
+                case HudSlots.TEMP_AMB:    t = d.ambTempC; out[0] = "OUT"; break;
+                case HudSlots.TEMP_CAT:    t = d.catTempC; out[0] = "CAT"; out[3] = "888"; break;
+            }
+            out[1] = t > -90 ? String.valueOf(t) : "--";
+            out[2] = "°C";
+            if (id != HudSlots.CAT_TEMP + HudSlots.TEMP_CAT) out[3] = "99";
+            out[4] = "°C";
+            return;
+        }
+        if (id >= HudSlots.CAT_FUEL) {
+            switch (id - HudSlots.CAT_FUEL) {
+                case HudSlots.FUEL_INST: {
+                    float fv = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
+                    out[1] = String.format("%.1f", fv);
+                    out[2] = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
+                    out[3] = "99,9"; out[4] = "L/100"; break;
+                }
+                case HudSlots.FUEL_AVG:
+                    out[1] = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
+                    out[2] = "L/100"; out[3] = "19,9"; out[4] = "L/100"; break;
+                case HudSlots.FUEL_TANK_AVG: {
+                    double tAvg = HudSlots.tankDistKm > 0.2 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 0.0;
+                    out[1] = tAvg > 0.1 ? String.format("%.1f", tAvg) : "--";
+                    out[2] = "BAK"; out[3] = "19,9"; out[4] = "BAK"; break;
+                }
+                case HudSlots.FUEL_TANK_L:
+                    out[1] = d.fuelLevelPct >= 0f ? String.format("%.1f", d.fuelLevelPct * 0.45f) : "--";
+                    out[2] = "L"; out[3] = "45,0"; out[4] = "L"; break;
+                case HudSlots.FUEL_TANK_PCT:
+                    out[1] = d.fuelLevelPct >= 0f ? String.valueOf(Math.round(d.fuelLevelPct)) : "--";
+                    out[2] = "%"; out[3] = "100"; out[4] = "%"; break;
+                case HudSlots.FUEL_RANGE_KM: {
+                    if (d.fuelLevelPct >= 0f) {
+                        float lit = d.fuelLevelPct * 0.45f;
+                        float refAvg = d.avgFuelL100 > 2.0f ? d.avgFuelL100 : 5.5f;
+                        out[1] = String.valueOf(Math.round((lit / Math.max(2.5f, refAvg)) * 100f));
+                    } else out[1] = "--";
+                    out[2] = "km"; out[3] = "888"; out[4] = "km"; break;
+                }
+                case HudSlots.FUEL_BSFC:
+                    out[1] = d.instantBsfcGkwh > 100f ? String.valueOf(Math.round(d.instantBsfcGkwh)) : "--";
+                    out[2] = "g/kW"; out[3] = "399"; out[4] = "g/kW"; break;
+                case HudSlots.FUEL_ETA: {
+                    float eta = HudSlots.avgEtaPct(d);
+                    out[0] = "η̄"; out[1] = eta > 1f ? String.valueOf(Math.round(eta)) : "--";
+                    out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+                }
+                case HudSlots.FUEL_EV_TIME:
+                    out[0] = "EV"; out[1] = String.valueOf(HudSlots.evTimePct(d));
+                    out[2] = "%"; out[3] = "100"; out[4] = "%"; break;
+            }
+            return;
+        }
+        // CAT_PWR (0..19)
+        switch (id) {
+            case HudSlots.PWR_VEH_HP: {
+                int hpVal = 0; String sg = "";
+                if (b.kind == K_METER) hpVal = Math.round(Math.max(0f, HudSlots.sysKw(d)) * 1.35962f);
+                else if (b.kind == K_HEADROOM) hpVal = Math.round(Math.max(0f, d.hvPowerKw) * 1.35962f);
+                else if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) {
+                    hpVal = Math.round(Math.max(0f, -d.hvPowerKw) * 1.35962f);
+                    if (hpVal > 0) sg = "+";
+                }
+                out[1] = hpVal > 0 ? (sg + hpVal) : "";
+                out[2] = hpUnit; out[3] = "136"; out[4] = hpUnit; break;
+            }
+            case HudSlots.PWR_VEH_KW: {
+                float kw = HudSlots.sysKw(d);
+                if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) kw = -d.hvPowerKw;
+                out[1] = (kw > 0.05f ? "+" : (kw < -0.05f ? "−" : "")) + fmtKw(Math.abs(kw));
+                out[2] = "kW"; out[3] = "+99"; out[4] = "kW"; break;
+            }
+            case HudSlots.PWR_WHL_HP: {
+                int wHp = Math.round(HudSlots.hp(HudSlots.wheelKw(d)));
+                out[1] = (wHp > 0 ? "+" : (wHp < 0 ? "−" : "")) + Math.abs(wHp);
+                out[2] = hpUnit; out[3] = "−136"; out[4] = hpUnit; break;
+            }
+            case HudSlots.PWR_WHL_KW: {
+                float wKw = HudSlots.wheelKw(d);
+                out[1] = (wKw > 0.05f ? "+" : (wKw < -0.05f ? "−" : "")) + fmtKw(Math.abs(wKw));
+                out[2] = "kW"; out[3] = "−99"; out[4] = "kW"; break;
+            }
+            case HudSlots.PWR_WHL_NM:
+            case HudSlots.PWR_VEH_NM: {
+                int nm = HudSlots.wheelNm(d);
+                out[1] = (nm > 0 ? "+" : (nm < 0 ? "−" : "")) + Math.abs(nm);
+                out[2] = "Nm"; out[3] = "+399"; out[4] = "Nm"; break;
+            }
+            case HudSlots.PWR_ICE_HP:
+                out[1] = String.valueOf(Math.round(HudSlots.hp(d.icePowerKw)));
+                out[2] = hpUnit; out[3] = "99"; out[4] = hpUnit; break;
+            case HudSlots.PWR_ICE_KW:
+                out[1] = fmtKw(d.icePowerKw);
+                out[2] = "kW"; out[3] = "73"; out[4] = "kW"; break;
+            case HudSlots.PWR_ICE_NM:
+                out[1] = String.valueOf(Math.round(HudSlots.iceNm(d)));
+                out[2] = "Nm"; out[3] = "142"; out[4] = "Nm"; break;
+            case HudSlots.PWR_MG1_KW: {
+                float k = HudSlots.mg1Kw(d);
+                out[1] = (k > 0.05f ? "+" : (k < -0.05f ? "−" : "")) + fmtKw(Math.abs(k));
+                out[2] = "kW"; out[3] = "+35"; out[4] = "kW"; break;
+            }
+            case HudSlots.PWR_MG1_HP: {
+                int h = Math.round(HudSlots.hp(HudSlots.mg1Kw(d)));
+                out[1] = (h > 0 ? "+" : (h < 0 ? "−" : "")) + Math.abs(h);
+                out[2] = hpUnit; out[3] = "+50"; out[4] = hpUnit; break;
+            }
+            case HudSlots.PWR_MG1_NM: {
+                int n = Math.round(d.mg1TrqNm);
+                out[1] = (n > 0 ? "+" : (n < 0 ? "−" : "")) + Math.abs(n);
+                out[2] = "Nm"; out[3] = "−60"; out[4] = "Nm"; break;
+            }
+            case HudSlots.PWR_MG2_KW: {
+                float k = HudSlots.mg2Kw(d);
+                out[1] = (k > 0.05f ? "+" : (k < -0.05f ? "−" : "")) + fmtKw(Math.abs(k));
+                out[2] = "kW"; out[3] = "+60"; out[4] = "kW"; break;
+            }
+            case HudSlots.PWR_MG2_HP: {
+                int h = Math.round(HudSlots.hp(HudSlots.mg2Kw(d)));
+                out[1] = (h > 0 ? "+" : (h < 0 ? "−" : "")) + Math.abs(h);
+                out[2] = hpUnit; out[3] = "+82"; out[4] = hpUnit; break;
+            }
+            case HudSlots.PWR_MG2_NM: {
+                int n = Math.round(d.mg2TrqNm);
+                out[1] = (n > 0 ? "+" : (n < 0 ? "−" : "")) + Math.abs(n);
+                out[2] = "Nm"; out[3] = "+207"; out[4] = "Nm"; break;
+            }
+            case HudSlots.PWR_BAT_KW: {
+                float bk = -d.hvPowerKw;
+                out[1] = (bk > 0.05f ? "+" : (bk < -0.05f ? "−" : "")) + fmtKw(Math.abs(bk));
+                out[2] = "kW"; out[3] = "+27"; out[4] = "kW"; break;
+            }
+            case HudSlots.PWR_ETA_AUTO: {
+                int rawEta = computeLiveEtaPct(d, b);
+                int dispEta = 0;
+                if (rawEta > 0) {
+                    smoothEta = (smoothEta <= 1f) ? rawEta : (smoothEta * 0.65f + rawEta * 0.35f);
+                    dispEta = Math.round(smoothEta);
+                } else {
+                    smoothEta = 0f;
+                }
+                out[0] = "η"; out[1] = dispEta > 0 ? String.valueOf(dispEta) : "";
+                out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+            }
+            case HudSlots.PWR_ETA_ICE: {
+                int e = HudSlots.etaIceLivePct(d);
+                out[0] = "η"; out[1] = e > 0 ? String.valueOf(e) : "--";
+                out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+            }
+            case HudSlots.PWR_ETA_EV: {
+                int e = HudSlots.etaEvLivePct(d);
+                out[0] = "ηEV"; out[1] = e > 0 ? String.valueOf(e) : "--";
+                out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+            }
+            case HudSlots.PWR_ETA_SYS: {
+                int e = HudSlots.etaSysLivePct(d);
+                out[0] = "ηΣ"; out[1] = e > 0 ? String.valueOf(e) : "--";
+                out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+            }
         }
     }
 
@@ -1077,9 +1257,11 @@ final class HudV3 {
         String valStr = "--";
         String sign = "";
         int col = TXT;
+        boolean useSparkPlug = false;
+        boolean useTextTag = false;
         switch (id) {
             case HudSlots.DIAG_IGN:
-                ico = "⚡"; unit = "°";
+                useSparkPlug = true; unit = "°";
                 if (live && d.iceRpm >= 100) {
                     float v = d.ignTimingDeg;
                     sign = v < -0.2f ? "−" : "";
@@ -1097,12 +1279,13 @@ final class HudV3 {
             case HudSlots.DIAG_EGR:
                 ico = "♻"; unit = "EGR";
                 if (live && d.egrPct >= 0f) {
-                    valStr = Math.round(d.egrPct) + "%";
+                    int ev = Math.round(d.egrPct);
+                    valStr = ev >= 100 ? "MAX" : (ev + "%");
                     col = d.egrPct >= 15f ? GREEN[2] : TXT;
                 }
                 break;
             case HudSlots.DIAG_STFT:
-                ico = "±"; unit = "STFT";
+                ico = "STFT"; useTextTag = true; unit = "%";
                 if (live) {
                     sign = d.stftPct > 0.2f ? "+" : (d.stftPct < -0.2f ? "−" : "");
                     valStr = String.format("%.1f", Math.abs(d.stftPct));
@@ -1110,7 +1293,7 @@ final class HudV3 {
                 }
                 break;
             case HudSlots.DIAG_LTFT:
-                ico = "±"; unit = "LTFT";
+                ico = "LTFT"; useTextTag = true; unit = "%";
                 if (live) {
                     sign = d.ltftPct > 0.2f ? "+" : (d.ltftPct < -0.2f ? "−" : "");
                     valStr = String.format("%.1f", Math.abs(d.ltftPct));
@@ -1120,14 +1303,16 @@ final class HudV3 {
             case HudSlots.DIAG_LOAD:
                 ico = "⚙"; unit = "LOAD";
                 if (live) {
-                    valStr = Math.round(d.iceLoadPct) + "%";
+                    int lv = Math.round(d.iceLoadPct);
+                    valStr = lv >= 100 ? "MAX" : (lv + "%");
                     col = d.iceLoadPct >= 85f ? AMBER[2] : (d.iceLoadPct >= 55f ? GREEN[2] : TXT);
                 }
                 break;
             case HudSlots.DIAG_PEDAL:
                 ico = "🦶"; unit = "GAZ";
                 if (live) {
-                    valStr = Math.round(d.accelPedalPct) + "%";
+                    int pv = Math.round(d.accelPedalPct);
+                    valStr = pv >= 100 ? "MAX" : (pv + "%");
                     col = d.accelPedalPct >= 60f ? AMBER[2] : TXT;
                 }
                 break;
@@ -1151,13 +1336,21 @@ final class HudV3 {
                 ico = "♻"; unit = "REKU";
                 if (live && d.sessionBrakesTotal > 0) {
                     int rp = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
-                    valStr = rp + "%";
+                    valStr = rp >= 100 ? "MAX" : (rp + "%");
                     col = rp >= 85 ? GREEN[2] : (rp >= 65 ? AMBER[2] : 0xFFFF6B6B);
                 }
                 break;
         }
         float metaCx = x1 + 9.5f;
-        text(c, ico, metaCx, y1 + 13.5f, 13.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        int icoCol = live ? col : LBL;
+        if (useSparkPlug) {
+            drawSparkPlugIcon(c, x1 + 1.5f, y1 + 0.5f, 16f, 15.5f, icoCol);
+        } else if (useTextTag) {
+            float tSz = fit(ico, 22f, 9.2f, tfBlack);
+            text(c, ico, metaCx, y1 + 12.5f, tSz, icoCol, Paint.Align.CENTER, tfBlack);
+        } else {
+            text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
+        }
         float uSz = fit(unit, 23f, 8.8f, tfBlack);
         text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
         float maxSz = Math.min(33f, (y2 - y1) * 0.94f);
@@ -1185,13 +1378,25 @@ final class HudV3 {
         switch (src) {
             case HudSlots.PWR_VEH_KW:
                 ico = "🚗"; unit = "kW";
-                if (live) { val = HudSlots.wheelKw(d); col = val < -0.2f ? BLUE[2] : GREEN[2]; } break;
+                if (live) { val = HudSlots.sysKw(d); col = val < -0.2f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_VEH_NM:
-                ico = "🚗"; unit = "Nm"; isDec = false;
+                ico = "🛞"; unit = "Nm"; isDec = false;
                 if (live) { val = HudSlots.wheelNm(d); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_VEH_HP:
                 ico = "🚗"; unit = "KM"; isDec = false;
-                if (live) { val = HudSlots.hp(HudSlots.wheelKw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+                if (live) { val = HudSlots.hp(HudSlots.sysKw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
+            case HudSlots.PWR_ETA_SYS:
+                ico = "🚗"; unit = "ηΣ%"; isDec = false;
+                if (live) { val = HudSlots.etaSysLivePct(d); col = val >= 30f ? GREEN[2] : (val >= 20f ? AMBER[2] : TXT); } break;
+            case HudSlots.PWR_ETA_ICE:
+                useEngSvg = true; unit = "η%"; isDec = false;
+                if (live) { val = HudSlots.etaIceLivePct(d); col = val >= 35f ? GREEN[2] : (val >= 28f ? AMBER[2] : TXT); } break;
+            case HudSlots.PWR_ETA_EV:
+                motorTag = "2"; unit = "ηEV%"; isDec = false;
+                if (live) { val = HudSlots.etaEvLivePct(d); col = val >= 80f ? GREEN[2] : (val >= 65f ? AMBER[2] : BLUE[2]); } break;
+            case HudSlots.PWR_ETA_AUTO:
+                ico = "📈"; unit = "η%"; isDec = false;
+                if (live) { val = HudSlots.etaIceLivePct(d) > 0 ? HudSlots.etaIceLivePct(d) : HudSlots.etaEvLivePct(d); col = GREEN[2]; } break;
             case HudSlots.PWR_ICE_NM:
                 useEngSvg = true; unit = "Nm"; isDec = false; col = AMBER[2];
                 if (live) val = HudSlots.iceNm(d); break;
@@ -1410,6 +1615,29 @@ final class HudV3 {
         float cy = (y1 + y2) * 0.5f;
         float numSz = fit("888", (x2 - x1) - 19f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
+    }
+
+    /** Crisp vector spark plug icon for ignition timing (matches picker!). */
+    private void drawSparkPlugIcon(Canvas c, float x, float y, float w, float h, int color) {
+        float cx = x + w * 0.5f;
+        pStroke.setColor(color);
+        pStroke.setStrokeWidth(1.4f);
+        pStroke.setStrokeCap(Paint.Cap.ROUND);
+        // Top terminal pin
+        c.drawLine(cx, y + h * 0.04f, cx, y + h * 0.18f, pStroke);
+        // Ceramic insulator body
+        tmp.set(cx - w * 0.18f, y + h * 0.18f, cx + w * 0.18f, y + h * 0.46f);
+        c.drawRect(tmp, pStroke);
+        // Hex nut flange (wider)
+        tmp.set(cx - w * 0.30f, y + h * 0.46f, cx + w * 0.30f, y + h * 0.62f);
+        c.drawRect(tmp, pStroke);
+        // Threaded barrel
+        tmp.set(cx - w * 0.17f, y + h * 0.62f, cx + w * 0.17f, y + h * 0.80f);
+        c.drawRect(tmp, pStroke);
+        // Center electrode + L-shaped ground electrode hook
+        c.drawLine(cx, y + h * 0.80f, cx, y + h * 0.88f, pStroke);
+        c.drawLine(cx + w * 0.17f, y + h * 0.80f, cx + w * 0.17f, y + h * 0.95f, pStroke);
+        c.drawLine(cx + w * 0.17f, y + h * 0.95f, cx - w * 0.06f, y + h * 0.95f, pStroke);
     }
 
     /** Crisp vector engine silhouette shared between HUD and popups. */
