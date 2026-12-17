@@ -492,6 +492,9 @@ public final class HudOverlay extends View {
                     }
                 }
             });
+        } else if (v3.hitCabin.contains(x, y)) {
+            setTemporarilyHidden(true);
+            HudOptions.show(app, redraw, 3); // Direct shortcut to AUTO tab (Smart A/C 7C4)
         } else if (v3.hitOpt.contains(x, y)) {
             setTemporarilyHidden(true);
             HudOptions.show(app, redraw);

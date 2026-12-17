@@ -33,6 +33,7 @@ public class HudView extends View {
         void onTempsCardClick();
         void onEcvtClick();
         void onTripSummaryClick();
+        void onCabinAcClick();
     }
 
     private OnActionListener listener;
@@ -52,6 +53,7 @@ public class HudView extends View {
     private final RectF btnBt = new RectF();
     private final RectF btnDtc = new RectF();
     private final RectF btnFan = new RectF();
+    private final RectF btnCabin = new RectF();
     private final RectF btnLog = new RectF();
     private final RectF rectTmp = new RectF();
     private final Path arrowPath = new Path();
@@ -116,6 +118,7 @@ public class HudView extends View {
             btnBt.set(v3.hitOpt);
             btnDtc.set(v3.hitDtc);
             btnFan.set(v3.hitFan);
+            btnCabin.set(v3.hitCabin);
             btnLog.set(v3.hitLog);
             if (v3.lastBarBotPx > 0f && dataOverride == null) {
                 int[] loc = new int[2];
@@ -1533,6 +1536,9 @@ public class HudView extends View {
             } else if (btnFan.contains(x, y)) {
                 listener.onFanButtonClick();
                 return true;
+            } else if (btnCabin.contains(x, y)) {
+                listener.onCabinAcClick();
+                return true;
             } else if (btnLog.contains(x, y)) {
                 listener.onLogButtonClick();
                 return true;
@@ -1560,6 +1566,7 @@ public class HudView extends View {
         if (btnBt.contains(x, y)) return btnBt;
         if (btnDtc.contains(x, y)) return btnDtc;
         if (btnFan.contains(x, y)) return btnFan;
+        if (btnCabin.contains(x, y)) return btnCabin;
         if (btnLog.contains(x, y)) return btnLog;
         if (cardRpmRect.contains(x, y)) return cardRpmRect;
         if (cardPowerRect.contains(x, y)) return cardPowerRect;

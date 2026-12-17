@@ -153,6 +153,10 @@ public final class HudOptions {
 
     // ------------------------------------------------------------------ 4-Tab Options Dialog
     public static void show(final Context ctx, final Runnable onRedraw) {
+        show(ctx, onRedraw, 0);
+    }
+
+    public static void show(final Context ctx, final Runnable onRedraw, int initialTab) {
         dismissAll();
         final Context dCtx = HudPopups.dialogContext(ctx);
         final float dp = dCtx.getResources().getDisplayMetrics().density;
@@ -193,7 +197,7 @@ public final class HudOptions {
         final LinearLayout[] pages = {tabHud, tabObd, tabRadio, tabAuto};
         final String[] tabNames = {"HUD", "OBD", "RADIO", "AUTO"};
         final TextView[] tabBtns = new TextView[4];
-        final int[] curTab = {0};
+        final int[] curTab = { Math.max(0, Math.min(3, initialTab)) };
 
         final Runnable updateTabs = new Runnable() {
             @Override public void run() {
@@ -676,6 +680,58 @@ public final class HudOptions {
         btDelayRow.addView(btnBtPlus);
         btDelayCard.addView(btDelayRow);
         tabObd.addView(btDelayCard);
+
+        // Fuel consumption calibration multiplier (0.85 .. 1.20)
+        LinearLayout fcCard = makeDarkCard(dCtx, "#131C28", "#2B3D54", dp);
+        fcCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        LinearLayout fcRow = new LinearLayout(dCtx);
+        fcRow.setOrientation(LinearLayout.HORIZONTAL);
+        fcRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout fcLblCol = new LinearLayout(dCtx);
+        fcLblCol.setOrientation(LinearLayout.VERTICAL);
+        fcLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView tvFc = new TextView(dCtx);
+        tvFc.setText(String.format("⛽  Kalibracja spalania: %.2f×", HudSlots.fuelCalib));
+        tvFc.setTextColor(Color.WHITE);
+        tvFc.setTextSize(14f);
+        tvFc.setTypeface(Typeface.DEFAULT_BOLD);
+        fcLblCol.addView(tvFc);
+        TextView tvFcSub = new TextView(dCtx);
+        tvFcSub.setText("Mnożnik dopasowania do dystrybutora (0.85–1.20, dom. 1.00)");
+        tvFcSub.setTextColor(Color.parseColor("#90A4AE"));
+        tvFcSub.setTextSize(11f);
+        fcLblCol.addView(tvFcSub);
+        fcRow.addView(fcLblCol);
+        TextView btnFcM = new TextView(dCtx);
+        btnFcM.setText(" − "); btnFcM.setTextColor(Color.WHITE); btnFcM.setTextSize(15f); btnFcM.setTypeface(Typeface.DEFAULT_BOLD);
+        btnFcM.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnFcM.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        btnFcM.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.fuelCalib = Math.max(0.85f, Math.round((HudSlots.fuelCalib - 0.01f) * 100f) / 100f);
+                HudSlots.save(ctx);
+                tvFc.setText(String.format("⛽  Kalibracja spalania: %.2f×", HudSlots.fuelCalib));
+            }
+        });
+        fcRow.addView(btnFcM);
+        TextView btnFcP = new TextView(dCtx);
+        btnFcP.setText(" + "); btnFcP.setTextColor(Color.WHITE); btnFcP.setTextSize(15f); btnFcP.setTypeface(Typeface.DEFAULT_BOLD);
+        btnFcP.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnFcP.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        LinearLayout.LayoutParams fcpLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fcpLp.leftMargin = Math.round(6 * dp);
+        btnFcP.setLayoutParams(fcpLp);
+        btnFcP.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.fuelCalib = Math.min(1.20f, Math.round((HudSlots.fuelCalib + 0.01f) * 100f) / 100f);
+                HudSlots.save(ctx);
+                tvFc.setText(String.format("⛽  Kalibracja spalania: %.2f×", HudSlots.fuelCalib));
+            }
+        });
+        fcRow.addView(btnFcP);
+        fcCard.addView(fcRow);
+        tabObd.addView(fcCard);
 
         // ==================================================================
         // TAB 3: RADIO (Auto-start ZLINK5 + Split-screen width chips + Old HA)

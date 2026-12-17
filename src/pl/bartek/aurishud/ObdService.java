@@ -749,19 +749,19 @@ public class ObdService extends Service {
                     }
                 }
 
-                // Manual HV Fan override OR Smart Auto-Fan (-2: 15s equalization pulse every 10m + continuous temp-adaptive cooling!)
+                // Manual HV Fan override OR Smart Auto-Fan (-2: 15s equalization pulse every 10m + proactive NiMH cooling!)
                 if (DATA.hvFanManual == -2) {
                     long elapsedPulse = now - fanTestPulseStartMs;
-                    // Compute temperature-based target speed with 1C hysteresis
+                    // Proactive NiMH curve (optimum 20-30C; cool aggressively from 34C+ to protect cells!)
                     int tMax = DATA.hvTempMaxC;
                     int desired = smartFanTarget;
                     if (tMax > -90) {
-                        if (tMax >= 42) desired = 6;
-                        else if (tMax >= 40) desired = Math.max(desired == 6 && tMax >= 41 ? 6 : 5, 5);
-                        else if (tMax >= 38) desired = (desired >= 5 && tMax >= 39) ? 5 : 4;
-                        else if (tMax >= 35) desired = (desired >= 4 && tMax >= 37) ? 4 : 3;
-                        else if (tMax >= 32) desired = (desired >= 3 && tMax >= 34) ? 3 : 2;
-                        else if (tMax <= 30) desired = 0;
+                        if (tMax >= 38) desired = 6;
+                        else if (tMax >= 36) desired = (desired == 6 && tMax >= 37) ? 6 : 5;
+                        else if (tMax >= 34) desired = (desired >= 5 && tMax >= 35) ? 5 : 4;
+                        else if (tMax >= 32) desired = (desired >= 4 && tMax >= 33) ? 4 : 3;
+                        else if (tMax >= 30) desired = (desired >= 3 && tMax >= 31) ? 3 : 2;
+                        else if (tMax <= 28) desired = 0;
                     } else {
                         desired = 0;
                     }

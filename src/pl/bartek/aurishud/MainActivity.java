@@ -1494,6 +1494,16 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         });
     }
 
+    @Override
+    public void onCabinAcClick() {
+        HudOptions.show(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        }, 3); // Open directly on AUTO tab (Smart A/C 7C4 controls)
+    }
+
     private String buildTripText() {
         ObdData d = ObdService.DATA;
         StringBuilder sb = new StringBuilder();

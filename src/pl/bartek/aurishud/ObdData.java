@@ -369,7 +369,7 @@ public class ObdData {
         if (dtMs <= 0 || dtMs > 5000) return;
         double dtHours = dtMs / 3600000.0;
         double dKm = speedKmh * dtHours;
-        double dFuel = instantFuelLh * dtHours;
+        double dFuel = instantFuelLh * HudSlots.fuelCalib * dtHours;
         tripDistKm += dKm;
         tripFuelL += dFuel;
         if (!HudSlots.demoMode) {

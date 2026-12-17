@@ -69,6 +69,8 @@ public final class HudSlots {
     public static volatile int systemBarMode = 0;
     /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
     public static volatile int btStartDelaySec = 15;
+    /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
+    public static volatile float fuelCalib = 1.00f;
     // Smart A/C (ECU 7C4) control
     public static volatile boolean acEcoEnabled = false;
     public static volatile int acEcoMaxIceTempC = 55;
@@ -102,6 +104,7 @@ public final class HudSlots {
         autoLaunchZlink = sp.getBoolean("auto_zlink", true);
         systemBarMode = sp.getInt("sys_bar_mode", 0);
         btStartDelaySec = sp.getInt("bt_start_delay", 15);
+        fuelCalib = sp.getFloat("fuel_calib", 1.00f);
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
         acEcoMaxIceTempC = sp.getInt("ac_eco_max_c", 55);
         acEcoOverrideBlower = sp.getInt("ac_eco_ovr_blw", 30);
@@ -132,6 +135,7 @@ public final class HudSlots {
             .putBoolean("auto_zlink", autoLaunchZlink)
             .putInt("sys_bar_mode", systemBarMode)
             .putInt("bt_start_delay", btStartDelaySec)
+            .putFloat("fuel_calib", fuelCalib)
             .putBoolean("ac_eco_en", acEcoEnabled)
             .putInt("ac_eco_max_c", acEcoMaxIceTempC)
             .putInt("ac_eco_ovr_blw", acEcoOverrideBlower)

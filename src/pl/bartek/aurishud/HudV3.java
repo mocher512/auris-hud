@@ -57,11 +57,14 @@ final class HudV3 {
     final RectF hitOpt = new RectF();
     final RectF hitDtc = new RectF();
     final RectF hitFan = new RectF();
+    final RectF hitCabin = new RectF();
     final RectF hitLog = new RectF();
     float scale = 1f;
     float ox = 0f, oy = 0f;
     float lastBarBotPx = 0f;
     private final android.graphics.Path engPath = new android.graphics.Path();
+    private final android.graphics.Path barClipPath = new android.graphics.Path();
+    private float smoothEta = 0f;
 
     HudV3() {
         pStroke.setStyle(Paint.Style.STROKE);
@@ -188,7 +191,7 @@ final class HudV3 {
                 && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
             if (idleCheck) {
                 b.pal = AMBER;
-                b.word = "IDLE CHECK";
+                b.word = fun ? "ZGAŚ!" : "CHECK";
                 b.kind = K_TEXT;
                 b.line1 = "S3→S4 (~10 s)";
                 b.line2 = d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C") : "";
@@ -227,9 +230,12 @@ final class HudV3 {
                 return b;
             }
             float pwr = d.icePowerKw;
+            float liveEta = etaPct(d);
             float pos;
-            if (pwr < 12f) {
-                pos = 0.30f * Math.max(0f, pwr / 12f);
+            boolean inPeakSweetSpot = (pwr >= 13f && pwr <= 25f && d.iceRpm <= 2350)
+                || (pwr > 25f && pwr <= 29f && d.iceRpm <= 2550 && liveEta >= 36f && d.hvPowerKw < 6f);
+            if (pwr < 13f) {
+                pos = 0.30f * Math.max(0f, pwr / 13f);
                 if (d.hvPowerKw > 12f) {
                     b.pal = GREEN;
                     b.word = "ICE";
@@ -237,15 +243,15 @@ final class HudV3 {
                     b.pal = AMBER;
                     b.word = en ? "PUSH" : (fun ? "DAJ MU" : "DODAJ");
                 }
-            } else if (pwr <= 24f && d.iceRpm <= 2300) {
-                pos = 0.30f + 0.40f * ((pwr - 12f) / 12f);
+            } else if (inPeakSweetSpot) {
+                pos = 0.30f + 0.40f * clamp01((pwr - 13f) / 14f);
                 b.pal = GREEN;
                 b.word = "OPTIMUM";
             } else {
-                pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 24f) / 26f));
-                if (pwr <= 24f) pos = 0.72f;
+                pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 25f) / 25f));
+                if (pwr <= 25f) pos = 0.72f;
                 b.pal = AMBER;
-                if (pwr > 30f) {
+                if (pwr > 32f) {
                     b.word = en ? "LIFT!" : (fun ? "PUŚĆ!" : "ODPUŚĆ!");
                 } else {
                     b.word = en ? "EASE" : (fun ? "LŻEJ" : "UJMIJ");
@@ -534,7 +540,8 @@ final class HudV3 {
         drawCabinIcon(c, bx2 - 3.5f - inW - 14f, ambCy - 10.5f, 13f, 10.5f, inCol);
 
         setHitC(hitSoc, bx1, ryIn1, bx2, divY);
-        setHitC(hitFan, bx1, divY, bx2, ryIn2 + 4f);
+        setHitC(hitFan, bx1, divY, bx2, divY2);
+        setHitC(hitCabin, bx1, divY2, bx2, ryIn2 + 4f);
 
         if (HudSlots.oledProtect) {
             drawOledDots(c, landW, landH, now);
@@ -810,7 +817,8 @@ final class HudV3 {
         drawCabinIcon(c, bx2 - 3.5f - inW - 14f, ambCy - 10.5f, 13f, 10.5f, inCol);
 
         setHitC(hitSoc, bx1, r4Top, bx2, divY);
-        setHitC(hitFan, bx1, divY, bx2, r4Bot + 4f);
+        setHitC(hitFan, bx1, divY, bx2, divY2);
+        setHitC(hitCabin, bx1, divY2, bx2, r4Bot + 4f);
     }
 
     private void drawCoachArea(Canvas c, float ix1, float ix2, float barTop, float barBot, ObdData d, Band b, boolean live) {
@@ -870,47 +878,87 @@ final class HudV3 {
             float brkSz = fit(brkTxt, (ix2 - ix1) - 10f, Math.min(22f, (barBot - ecoTop) * 0.72f), tfBlack);
             drawBarCenterTextSized(c, ix1, ix2, ecoTop, barBot, brkTxt, brkSz);
         } else if (live) {
-            String lbl = buildCoachBarLabel(d, b);
-            if (!lbl.isEmpty()) {
-                // Constant font size anchored to worst-case template so digits NEVER jump or flicker!
-                float fixedSz = fit("120KM·15,5L·η38%", (ix2 - ix1) - 8f, Math.min(18f, (barBot - ecoTop) * 0.64f), tfBlack);
-                drawBarCenterTextSized(c, ix1, ix2, ecoTop, barBot, lbl, fixedSz);
-            }
+            drawCoachBarFixed3Cols(c, ix1, ix2, ecoTop, barBot, d, b);
         }
     }
 
-    /** Formats live Horsepower (KM/HP)·Instant Fuel·Efficiency (η%) compactly in crisp white. */
-    private static String buildCoachBarLabel(ObdData d, Band b) {
-        int eta = computeLiveEtaPct(d, b);
+    /**
+     * Draws 3 FIXED-POSITION columns on the coach bar (ZERO horizontal jumping!):
+     *   Left:   HP value + small KM/HP unit (fixed anchor for up to 3 digits)
+     *   Center: Instant fuel with decimal comma PINNED at fixed X + small L/100 or L/h
+     *   Right:  Efficiency η + % pinned to right edge
+     */
+    private void drawCoachBarFixed3Cols(Canvas c, float x1, float x2, float y1, float y2, ObdData d, Band b) {
+        float bw = x2 - x1;
+        float bh = y2 - y1;
+        float numSz = Math.min(15.5f, bh * 0.56f);
+        float unitSz = numSz * 0.62f;
+        float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
+
+        // 1. Left column: Horsepower (KM / HP)
         String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
         int hpVal = 0;
-        String sign = "";
+        String hpSign = "";
         if (b.kind == K_METER) {
-            float sysKw = Math.max(0f, d.icePowerKw + d.hvPowerKw);
-            hpVal = Math.round(sysKw * 1.35962f);
+            hpVal = Math.round(Math.max(0f, d.icePowerKw + d.hvPowerKw) * 1.35962f);
         } else if (b.kind == K_HEADROOM) {
-            float evKw = Math.max(0f, d.hvPowerKw);
-            hpVal = Math.round(evKw * 1.35962f);
+            hpVal = Math.round(Math.max(0f, d.hvPowerKw) * 1.35962f);
         } else if (b.kind == K_REGEN || b.kind == K_BRAKE_OK) {
-            float regKw = Math.max(0f, -d.hvPowerKw);
-            hpVal = Math.round(regKw * 1.35962f);
-            if (hpVal > 0) sign = "+";
+            hpVal = Math.round(Math.max(0f, -d.hvPowerKw) * 1.35962f);
+            if (hpVal > 0) hpSign = "+";
         }
+        float hpUnitX = x1 + bw * 0.23f;
+        if (hpVal > 0) {
+            drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
+            drawOutlinedText(c, hpUnit, hpUnitX + 1.2f, baseY, unitSz, Paint.Align.LEFT);
+        }
+
+        // 2. Center column: Instant Fuel with PINNED decimal comma + small L/100 or L/h
         boolean iceOn = d.iceRpm >= 100;
-        String fuelTxt;
-        if (!iceOn) {
-            fuelTxt = "0,0L";
-        } else if (d.speedKmh < 3) {
-            fuelTxt = String.format("%.1fL/h", d.instantFuelLh);
+        float fuelVal = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
+        String fuelUnit = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
+        int whole = (int) fuelVal;
+        int tenths = Math.min(9, Math.max(0, Math.round((fuelVal - whole) * 10f)));
+        if (tenths == 10) { whole++; tenths = 0; }
+        float commaX = x1 + bw * 0.495f;
+        drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
+        String frac = "," + tenths;
+        drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(numSz);
+        float fracW = pText.measureText(frac);
+        drawOutlinedText(c, fuelUnit, commaX + fracW + 1.2f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
+
+        // 3. Right column: Live smoothed Efficiency η% pinned to right edge
+        int rawEta = computeLiveEtaPct(d, b);
+        if (rawEta > 0) {
+            smoothEta = (smoothEta <= 1f) ? rawEta : (smoothEta * 0.65f + rawEta * 0.35f);
+            int dispEta = Math.round(smoothEta);
+            float rx = x2 - 4f;
+            drawOutlinedText(c, "%", rx, baseY, unitSz, Paint.Align.RIGHT);
+            pText.setTextSize(unitSz);
+            float pctW = pText.measureText("%");
+            String etaNum = String.valueOf(dispEta);
+            drawOutlinedText(c, etaNum, rx - pctW - 0.8f, baseY, numSz, Paint.Align.RIGHT);
+            pText.setTextSize(numSz);
+            float enW = pText.measureText(etaNum);
+            drawOutlinedText(c, "η", rx - pctW - enW - 1.5f, baseY, unitSz * 1.05f, Paint.Align.RIGHT);
         } else {
-            fuelTxt = String.format("%.1fL", d.instantFuelL100);
+            smoothEta = 0f;
         }
-        StringBuilder sb = new StringBuilder();
-        if (hpVal > 0) sb.append(sign).append(hpVal).append(hpUnit);
-        if (sb.length() > 0) sb.append("·");
-        sb.append(fuelTxt);
-        if (eta > 0) sb.append("·η").append(eta).append("%");
-        return sb.toString();
+    }
+
+    private void drawOutlinedText(Canvas c, String txt, float x, float y, float sz, Paint.Align align) {
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(sz);
+        pText.setTextAlign(align);
+        pText.setStyle(Paint.Style.STROKE);
+        pText.setStrokeWidth(3.0f);
+        pText.setColor(0xDD000000);
+        c.drawText(txt, x, y, pText);
+        pText.setStyle(Paint.Style.FILL);
+        pText.setColor(0xFFFFFFFF);
+        c.drawText(txt, x, y, pText);
     }
 
     private void drawBarCenterText(Canvas c, float x1, float x2, float y1, float y2, String txt) {
@@ -1000,24 +1048,24 @@ final class HudV3 {
 
         // Left mini-column: icon slightly higher + unit directly underneath.
         // Only for 3-digit numbers does +/- tuck smoothly between the icon and unit!
-        float metaCx = x1 + 9.5f;
+        float metaCx = x1 + 9f;
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 2f, y1 + 2f, 15f, 11f, icoCol);
+            drawEngineIcon(c, x1 + 1.5f, y1 + 1f, 15f, 11f, icoCol);
         } else if (motorTag != null) {
-            drawMotorIcon(c, x1 + 2f, y1 + 1f, 15f, 13f, motorTag, icoCol);
+            drawMotorIcon(c, x1 + 1.5f, y1 + 0.5f, 15f, 13f, motorTag, icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 12f, 11f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 11.5f, 11f, icoCol, Paint.Align.CENTER, tfBold);
         }
         if (is3Digit && !sign.isEmpty()) {
-            text(c, sign, metaCx, (y1 + y2) * 0.5f + 4f, 12f, col, Paint.Align.CENTER, tfBlack);
+            text(c, sign, metaCx, (y1 + y2) * 0.5f + 4.5f, 13.5f, col, Paint.Align.CENTER, tfBlack);
         }
-        text(c, unit, metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 2f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number; bigger constant size still fits "+8,8" / "−88" / "888"!
+        // Keep sign tucked between icon & unit on 3-digit values so the digits themselves are MAXIMALLY HUGE!
         String disp = is3Digit ? numStr : (sign + numStr);
-        float numRoom = (x2 - x1) - 19f;
-        float numSz = fit("+8,8", numRoom, 33.5f, tfBlack);
+        float numRoom = (x2 - x1) - 18f;
+        float numSz = fit("+8,8", numRoom, 35.5f, tfBlack);
         text(c, disp, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1067,11 +1115,11 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 9.5f;
-        text(c, ico, metaCx, y1 + 14f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        float metaCx = x1 + 9f;
+        text(c, ico, metaCx, y1 + 13.5f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
         float uSz = fit(unit, 22f, 8.2f, tfBlack);
-        text(c, unit, metaCx, y2 - 3f, uSz, LBL, Paint.Align.CENTER, tfBlack);
-        float numSz = fit("88,8", (x2 - x1) - 19f, 33.5f, tfBlack);
+        text(c, unit, metaCx, y2 - 2f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        float numSz = fit("88,8", (x2 - x1) - 18f, 35.5f, tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1123,7 +1171,7 @@ final class HudV3 {
         text(c, "°C", metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
-        float numSz = fit("888", (x2 - x1) - 19f, 35f, tfBlack);
+        float numSz = fit("888", (x2 - x1) - 18f, 36.5f, tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1211,11 +1259,12 @@ final class HudV3 {
             hubBd = litCol;
             hubTxtCol = d.hvFanManual >= 5 ? 0xFFFFE57F : 0xFFFFFFFF;
         } else {
+            // Factory Toyota AUTO: grey muted turbine (app is NOT controlling it) + plain digit 0..6 (no "A")
             speed = Math.max(0, Math.min(6, d.hvFanSpeed));
-            hubTxt = "A" + speed;
-            litCol = speed > 0 ? 0xFF38BDF8 : 0xFF64748B;
-            hubBd = speed > 0 ? 0xFF38BDF8 : 0xFF475569;
-            hubTxtCol = speed > 0 ? 0xFFFFFFFF : 0xFFCBD5E1;
+            hubTxt = String.valueOf(speed);
+            litCol = 0xFF64748B;
+            hubBd = 0xFF475569;
+            hubTxtCol = 0xFFCBD5E1;
         }
         int dimCol = 0xFF1F2E40;
 
@@ -1258,7 +1307,7 @@ final class HudV3 {
         if (b.kind == K_METER) {
             if (d.instantFuelLkwh > 0.1f) {
                 float eta = (3600f / (d.instantFuelLkwh * 745f * 43f)) * 100f;
-                return Math.round(Math.max(12f, Math.min(41f, eta)));
+                return Math.round(Math.max(12f, Math.min(39f, eta)));
             }
             float p = Math.max(0f, d.icePowerKw);
             if (p < 1f) return 0;
@@ -1527,73 +1576,85 @@ final class HudV3 {
         return Math.round(2.636f * d.mg2TrqNm - 2.6f * d.mg1TrqNm);
     }
 
-    /** Coach bar (or two text lines) of the band; ls = size of the labels under the bar. */
+    /** Coach bar (smooth clipped gradient, zero hard internal corners). */
     private void drawCoach(Canvas c, float ix1, float ix2, float barTop, float barBot, float lblBase, float ls, Band b) {
+        barClipPath.reset();
+        tmp.set(ix1, barTop, ix2, barBot);
+        barClipPath.addRoundRect(tmp, 9f, 9f, android.graphics.Path.Direction.CW);
+
         switch (b.kind) {
             case K_HEADROOM:
             case K_BRAKE_OK:
             case K_REGEN: {
-                int track = b.kind == K_BRAKE_OK ? 0xFF14261C : (b.kind == K_REGEN ? 0xFF10202E : 0xFF1A2A22);
-                int stripe = b.kind == K_HEADROOM ? 0xFFFFC400 : (b.kind == K_BRAKE_OK ? 0xFFE53935 : 0xFF40A9FF);
+                int track = b.kind == K_BRAKE_OK ? 0xFF102218 : (b.kind == K_REGEN ? 0xFF0D1D2C : 0xFF13221B);
+                int cStart = b.kind == K_REGEN ? 0xFF1565C0 : 0xFF1B5E20;
+                int cEnd = b.barCol;
+                int bdCol = b.kind == K_HEADROOM ? 0x6600E676 : (b.kind == K_REGEN ? 0x6640A9FF : 0x6600E676);
                 c.save();
-                tmp.set(ix1, barTop, ix2, barBot);
+                c.clipPath(barClipPath);
                 pFill.setColor(track);
-                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                c.drawRect(ix1, barTop, ix2, barBot, pFill);
                 float fw = (ix2 - ix1) * clamp01(b.barFrac);
                 if (fw > 1f) {
-                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 20f), barBot);
-                    pFill.setColor(b.barCol);
-                    c.drawRoundRect(tmp, 10f, 10f, pFill);
+                    pFill.setShader(new android.graphics.LinearGradient(
+                        ix1, 0f, ix1 + Math.max(fw, 24f), 0f, cStart, cEnd, android.graphics.Shader.TileMode.CLAMP));
+                    c.drawRect(ix1, barTop, ix1 + fw, barBot, pFill);
+                    pFill.setShader(null);
                 }
-                pFill.setColor(stripe);
-                c.drawRect(ix2 - 4f, barTop + 3f, ix2, barBot - 3f, pFill);
                 c.restore();
+                pStroke.setStrokeWidth(1.4f);
+                pStroke.setColor(bdCol);
+                c.drawRoundRect(tmp, 9f, 9f, pStroke);
                 break;
             }
             case K_BRAKE_HARD: {
                 float split = ix1 + (ix2 - ix1) * clamp01(b.barFrac);
-                tmp.set(ix1, barTop, ix2, barBot);
-                pFill.setColor(0xFFE53935);
-                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                c.save();
+                c.clipPath(barClipPath);
+                pFill.setColor(0xFFD32F2F);
+                c.drawRect(ix1, barTop, ix2, barBot, pFill);
                 if (split > ix1 + 1f) {
-                    c.save();
-                    c.clipRect(ix1, barTop, split, barBot);
-                    pFill.setColor(0xFF2F8CFF);
-                    c.drawRoundRect(tmp, 10f, 10f, pFill);
-                    c.restore();
+                    pFill.setShader(new android.graphics.LinearGradient(
+                        ix1, 0f, split, 0f, 0xFF1565C0, 0xFF29B6F6, android.graphics.Shader.TileMode.CLAMP));
+                    c.drawRect(ix1, barTop, split, barBot, pFill);
+                    pFill.setShader(null);
                 }
+                c.restore();
+                pStroke.setStrokeWidth(1.5f);
+                pStroke.setColor(0x99FF5252);
+                c.drawRoundRect(tmp, 9f, 9f, pStroke);
                 break;
             }
             case K_METER: {
-                tmp.set(ix1, barTop, ix2, barBot);
-                c.save();
-                c.clipRect(ix1, barTop, ix2, barBot);
                 float bw = ix2 - ix1;
                 float a = ix1 + bw * 0.30f, z = ix1 + bw * 0.70f;
                 int activeZone = b.barFrac < 0.30f ? 0 : (b.barFrac <= 0.70f ? 1 : 2);
-                // Left zone (low load): bright blue when active, dim slate when inactive
-                pFill.setColor(activeZone == 0 ? 0xFF2563EB : 0xFF1C2530);
-                c.drawRoundRect(tmp, 10f, 10f, pFill);
-                // Middle zone (optimum): bright emerald when active, dim dark green when inactive
-                pFill.setColor(activeZone == 1 ? 0xFF00C853 : 0xFF143522);
-                c.drawRect(a, barTop, z, barBot, pFill);
-                // Right zone (high load / ease off): vivid bright amber/yellow when active, dim brown when inactive
-                pFill.setColor(activeZone == 2 ? 0xFFFFB300 : 0xFF33260A);
+                int c0 = activeZone == 0 ? 0xFF1D4ED8 : 0xFF172230;
+                int c1 = activeZone == 1 ? 0xFF00B84D : 0xFF122C1D;
+                int c2 = activeZone == 2 ? 0xFFD97706 : 0xFF2E2209;
                 c.save();
-                c.clipRect(z, barTop, ix2, barBot);
-                c.drawRoundRect(tmp, 10f, 10f, pFill);
+                c.clipPath(barClipPath);
+                // Smooth horizontal gradient across the 3 zones (no hard square jumps!)
+                pFill.setShader(new android.graphics.LinearGradient(
+                    ix1, 0f, ix2, 0f,
+                    new int[] { c0, c0, c1, c1, c2, c2 },
+                    new float[] { 0f, 0.26f, 0.34f, 0.66f, 0.74f, 1f },
+                    android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(ix1, barTop, ix2, barBot, pFill);
+                pFill.setShader(null);
+                // Subtle zone divider ticks
+                pFill.setColor(0x44FFFFFF);
+                c.drawRect(a - 0.6f, barTop, a + 0.6f, barBot, pFill);
+                c.drawRect(z - 0.6f, barTop, z + 0.6f, barBot, pFill);
                 c.restore();
-                c.restore();
-                // Crisp subtle glow outline around the active zone
-                pStroke.setStrokeWidth(2f);
-                pStroke.setColor(activeZone == 0 ? 0xFF60A5FA : (activeZone == 1 ? 0xFF69F0AE : 0xFFFFE57F));
-                float zx1 = activeZone == 0 ? ix1 : (activeZone == 1 ? a : z);
-                float zx2 = activeZone == 0 ? a : (activeZone == 1 ? z : ix2);
-                tmp.set(zx1 + 1f, barTop + 1f, zx2 - 1f, barBot - 1f);
-                c.drawRoundRect(tmp, 8f, 8f, pStroke);
+
+                // Unified sleek outer border colored by active zone
+                pStroke.setStrokeWidth(1.6f);
+                pStroke.setColor(activeZone == 0 ? 0x9960A5FA : (activeZone == 1 ? 0xAA69F0AE : 0xAAFFE57F));
+                c.drawRoundRect(tmp, 9f, 9f, pStroke);
 
                 float nx = ix1 + bw * Math.max(0.02f, Math.min(0.98f, b.barFrac));
-                tmp.set(nx - 4f, barTop - 5f, nx + 4f, barBot + 5f);
+                tmp.set(nx - 3.5f, barTop - 4f, nx + 3.5f, barBot + 4f);
                 pFill.setColor(0xAA000000);
                 c.drawRoundRect(tmp.left - 1.5f, tmp.top - 1f, tmp.right + 1.5f, tmp.bottom + 1f, 4f, 4f, pFill);
                 pFill.setColor(0xFFFFFFFF);
