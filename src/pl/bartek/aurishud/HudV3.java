@@ -670,9 +670,9 @@ final class HudV3 {
         lastBarBotPx = oy + barBot * scale;
         drawCoachArea(c, x1 + 5f, x2 - 5f, barTop, barBot, d, b, live);
 
-        // ===== ROW 4 (exact 50% height: 141px): Left = 4 Big Slots | Right = 85px Battery + Mini-Economizer =====
-        float r4Top = barBot + 5f;
-        float r4Bot = y2 - 5f;
+        // ===== ROW 4 (exact 50% height): Left = 4 Big Slots | Right = 85px Battery + Mini-Economizer =====
+        float r4Top = barBot + 3f;
+        float r4Bot = y2 - 4f;
 
         float bx1 = ix2 - 84f, bx2 = ix2;
         float rx1 = x1 + 5f, rx2 = bx1 - 4f;
@@ -1061,16 +1061,16 @@ final class HudV3 {
 
         // Left mini-column: icon slightly higher + unit directly underneath.
         // Only for 3-digit numbers does +/- tuck smoothly between the icon and unit!
-        float metaCx = x1 + 8.5f;
+        float metaCx = x1 + 9.5f;
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 1f, y1 + 1f, 14f, 10.5f, icoCol);
+            drawEngineIcon(c, x1 + 0.5f, y1 + 1f, 17.5f, 13f, icoCol);
         } else if (motorTag != null) {
-            drawMotorIcon(c, x1 + 1f, y1 + 0.5f, 14f, 12f, motorTag, icoCol);
+            drawMotorIcon(c, x1 + 0.5f, y1 + 0.5f, 16.5f, 14f, motorTag, icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 10.5f, 10f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        text(c, unit, metaCx, y2 - 1.5f, 7.6f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, 9.2f, LBL, Paint.Align.CENTER, tfBlack);
 
         // Match full 33px height of temp slot; +/- sign sits cleanly next to digits with its left edge in the icon/unit gap!
         float slotH = y2 - y1;
@@ -1133,9 +1133,9 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 8.5f;
-        text(c, ico, metaCx, y1 + 11.5f, 11f, live ? col : LBL, Paint.Align.CENTER, tfBold);
-        float uSz = fit(unit, 20f, 7.4f, tfBlack);
+        float metaCx = x1 + 9.5f;
+        text(c, ico, metaCx, y1 + 13.5f, 13.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        float uSz = fit(unit, 23f, 8.8f, tfBlack);
         text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
         float numSz = fit(valStr.length() >= 4 ? valStr : "888", (x2 - x1) - 16f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
@@ -1175,18 +1175,18 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 8.5f;
+        float metaCx = x1 + 9.5f;
         int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
-            drawEngineIcon(c, x1 + 0.5f, y1 + 2f, 15.5f, 11.5f, icoCol);
+            drawEngineIcon(c, x1 + 0.5f, y1 + 1.5f, 18f, 13.5f, icoCol);
         } else if ("CABIN".equals(ico)) {
-            drawCabinIcon(c, x1 + 0.5f, y1 + 2f, 15.5f, 11.5f, icoCol);
+            drawCabinIcon(c, x1 + 0.5f, y1 + 1.5f, 18f, 13.5f, icoCol);
         } else if ("M1".equals(ico) || "M2".equals(ico)) {
-            drawMotorIcon(c, x1 + 1.5f, y1 + 1f, 14f, 12f, ico.substring(1), icoCol);
+            drawMotorIcon(c, x1 + 1f, y1 + 0.5f, 16.5f, 14f, ico.substring(1), icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 11.5f, 11f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        text(c, "°C", metaCx, y2 - 1.5f, 7.6f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, "°C", metaCx, y2 - 1.5f, 9.2f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
         float numSz = fit("888", (x2 - x1) - 19f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
