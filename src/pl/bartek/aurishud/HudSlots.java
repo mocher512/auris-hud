@@ -53,6 +53,48 @@ public final class HudSlots {
     public static final int TEMP_MG2 = 5;
     public static final int TEMP_AMB = 6;
 
+    // Unified Left-Slot Parameter IDs (any of the 4 left slots can display ANY parameter!)
+    //   0..15  = PWR_* (Power / Torque)
+    //  20..28  = FUEL_* (Fuel & Trip)
+    //  40..47  = TEMP_* (Temperatures)
+    //  60..69  = DIAG_* (Diagnostics & Electrical)
+    public static final int FUEL_TANK_AVG = 5;
+    public static final int FUEL_TANK_L = 6;
+    public static final int FUEL_TANK_PCT = 7;
+    public static final int FUEL_RANGE_KM = 8;
+    public static final int FUEL_BSFC = 9;
+    public static final int TEMP_CAT = 7;
+
+    public static final int CAT_PWR = 0;
+    public static final int CAT_FUEL = 20;
+    public static final int CAT_TEMP = 40;
+    public static final int CAT_DIAG = 60;
+
+    public static final int DIAG_IGN = 60;
+    public static final int DIAG_AUX12V = 61;
+    public static final int DIAG_EGR = 62;
+    public static final int DIAG_STFT = 63;
+    public static final int DIAG_LTFT = 64;
+    public static final int DIAG_LOAD = 65;
+    public static final int DIAG_PEDAL = 66;
+    public static final int DIAG_HV_AMP = 67;
+    public static final int DIAG_HV_VOLT = 68;
+    public static final int DIAG_REGEN_PCT = 69;
+
+    /** Unified 4 left-hand slots (default: Vehicle Nm, ICE kW, Avg L/100, ICE Temp). */
+    public static final int[] leftSlots = {
+        CAT_PWR + PWR_VEH_NM,
+        CAT_PWR + PWR_ICE_KW,
+        CAT_FUEL + FUEL_AVG,
+        CAT_TEMP + TEMP_ICE
+    };
+
+    public static int slotCategoryTab(int id) {
+        if (id >= CAT_DIAG) return 3;
+        if (id >= CAT_TEMP) return 2;
+        if (id >= CAT_FUEL) return 1;
+        return 0;
+    }
     public static volatile int rpmSource = RPM_ICE;
     public static volatile int pwrSource = PWR_BAT_KW;
     public static volatile int pwrSource2 = PWR_VEH_NM;
@@ -68,6 +110,10 @@ public final class HudSlots {
     public static volatile boolean autoLaunchZlink = true;
     /** 0 = Auto (floating->factory bar, split->custom grip), 1 = Factory bar, 2 = Custom grip (overscan -48) */
     public static volatile int systemBarMode = 0;
+    /** Economizer bar overlay toggles (remaining enabled items auto-maximize with fixed non-jumping templates!). */
+    public static volatile boolean ecoShowHp = true;
+    public static volatile boolean ecoShowFuel = true;
+    public static volatile boolean ecoShowEta = true;
     /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
     public static volatile int btStartDelaySec = 15;
     /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
@@ -97,6 +143,10 @@ public final class HudSlots {
         pwrSource2 = sp.getInt("pwr2", PWR_VEH_NM);
         fuelSource = sp.getInt("fuel", FUEL_AVG);
         tempSource = sp.getInt("temp", TEMP_ICE);
+        leftSlots[0] = sp.getInt("slot0", CAT_PWR + pwrSource2);
+        leftSlots[1] = sp.getInt("slot1", CAT_PWR + pwrSource);
+        leftSlots[2] = sp.getInt("slot2", CAT_FUEL + fuelSource);
+        leftSlots[3] = sp.getInt("slot3", CAT_TEMP + tempSource);
         floatingEnabled = sp.getBoolean("floating", true);
         floatingLandscape = sp.getBoolean("floating_land", false);
         oledProtect = sp.getBoolean("oled_protect", false);
@@ -105,6 +155,9 @@ public final class HudSlots {
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
         autoLaunchZlink = sp.getBoolean("auto_zlink", true);
         systemBarMode = sp.getInt("sys_bar_mode", 0);
+        ecoShowHp = sp.getBoolean("eco_show_hp", true);
+        ecoShowFuel = sp.getBoolean("eco_show_fuel", true);
+        ecoShowEta = sp.getBoolean("eco_show_eta", true);
         btStartDelaySec = sp.getInt("bt_start_delay", 15);
         fuelCalib = sp.getFloat("fuel_calib", 1.00f);
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
@@ -129,6 +182,10 @@ public final class HudSlots {
             .putInt("pwr2", pwrSource2)
             .putInt("fuel", fuelSource)
             .putInt("temp", tempSource)
+            .putInt("slot0", leftSlots[0])
+            .putInt("slot1", leftSlots[1])
+            .putInt("slot2", leftSlots[2])
+            .putInt("slot3", leftSlots[3])
             .putBoolean("floating", floatingEnabled)
             .putBoolean("floating_land", floatingLandscape)
             .putBoolean("oled_protect", oledProtect)
@@ -137,6 +194,9 @@ public final class HudSlots {
             .putInt("ice_alarm_c", iceAlarmTempC)
             .putBoolean("auto_zlink", autoLaunchZlink)
             .putInt("sys_bar_mode", systemBarMode)
+            .putBoolean("eco_show_hp", ecoShowHp)
+            .putBoolean("eco_show_fuel", ecoShowFuel)
+            .putBoolean("eco_show_eta", ecoShowEta)
             .putInt("bt_start_delay", btStartDelaySec)
             .putFloat("fuel_calib", fuelCalib)
             .putBoolean("ac_eco_en", acEcoEnabled)

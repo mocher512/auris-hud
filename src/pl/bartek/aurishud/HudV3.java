@@ -474,13 +474,13 @@ final class HudV3 {
         float bx1 = rxIn2 - batW, bx2 = rxIn2;
 
         float slotH = (ryIn2 - ryIn1) / 4f;
-        drawPowerSlot(c, sx1, ryIn1, sx2, ryIn1 + slotH, d, live, HudSlots.pwrSource2);
+        drawAnySlot(c, sx1, ryIn1, sx2, ryIn1 + slotH, d, live, HudSlots.leftSlots[0]);
         setHitC(hitPower2, sx1, ryIn1, sx2, ryIn1 + slotH);
-        drawPowerSlot(c, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH, d, live, HudSlots.pwrSource);
+        drawAnySlot(c, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH, d, live, HudSlots.leftSlots[1]);
         setHitC(hitPower, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH);
-        drawFuelSlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn1 + 3f * slotH, d, live);
+        drawAnySlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn1 + 3f * slotH, d, live, HudSlots.leftSlots[2]);
         setHitC(hitFuel, sx1, ryIn1 + 2f * slotH, sx2, ryIn1 + 3f * slotH);
-        drawTempSlot(c, sx1, ryIn1 + 3f * slotH, sx2, ryIn2, d, live);
+        drawAnySlot(c, sx1, ryIn1 + 3f * slotH, sx2, ryIn2, d, live, HudSlots.leftSlots[3]);
         setHitC(hitTemps, sx1, ryIn1 + 3f * slotH, sx2, ryIn2 + 4f);
 
         drawBatteryPanel(c, bx1, ryIn1, bx2, ryIn2, d, live);
@@ -669,8 +669,9 @@ final class HudV3 {
         float barTop = r2Bot + 3f, barBot = y1 + 131f + extraH;
         lastBarBotPx = oy + barBot * scale;
         drawCoachArea(c, x1 + 5f, x2 - 5f, barTop, barBot, d, b, live);
+        setHitC(hitCoach, x1, barTop, x2, barBot);
 
-        // ===== ROW 4 (exact 50% height): Left = 4 Big Slots | Right = 85px Battery + Mini-Economizer =====
+        // ===== ROW 4 (exact 50% height): Left = 4 Big Universal Slots | Right = 85px Battery + Mini-Economizer =====
         float r4Top = barBot + 3f;
         float r4Bot = y2 - 4f;
 
@@ -678,16 +679,16 @@ final class HudV3 {
         float rx1 = x1 + 5f, rx2 = bx1 - 4f;
         float slotH = (r4Bot - r4Top) / 4f;
 
-        drawPowerSlot(c, rx1, r4Top, rx2, r4Top + slotH, d, live, HudSlots.pwrSource2);
+        drawAnySlot(c, rx1, r4Top, rx2, r4Top + slotH, d, live, HudSlots.leftSlots[0]);
         setHitC(hitPower2, rx1, r4Top, rx2, r4Top + slotH);
 
-        drawPowerSlot(c, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH, d, live, HudSlots.pwrSource);
+        drawAnySlot(c, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH, d, live, HudSlots.leftSlots[1]);
         setHitC(hitPower, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH);
 
-        drawFuelSlot(c, rx1, r4Top + 2f * slotH, rx2, r4Top + 3f * slotH, d, live);
+        drawAnySlot(c, rx1, r4Top + 2f * slotH, rx2, r4Top + 3f * slotH, d, live, HudSlots.leftSlots[2]);
         setHitC(hitFuel, rx1, r4Top + 2f * slotH, rx2, r4Top + 3f * slotH);
 
-        drawTempSlot(c, rx1, r4Top + 3f * slotH, rx2, r4Bot, d, live);
+        drawAnySlot(c, rx1, r4Top + 3f * slotH, rx2, r4Bot, d, live, HudSlots.leftSlots[3]);
         setHitC(hitTemps, rx1, r4Top + 3f * slotH, rx2, r4Bot + 4f);
 
         drawBatteryPanel(c, bx1, r4Top, bx2, r4Bot, d, live);
@@ -720,13 +721,14 @@ final class HudV3 {
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
         float bBodyH = r4Bot - bBodyTop;
-        float pillTop = bBodyTop + bBodyH * 0.34f;
-        float pillBot = pillTop + Math.max(22f, bBodyH * 0.19f);
-        float divY2 = r4Bot - 22f;
+        // Nudge SOC slightly higher and Temp/Fan lower -> MUCH taller & wider kW mini-economizer pill!
+        float pillTop = bBodyTop + bBodyH * 0.30f;
+        float pillBot = pillTop + Math.max(28f, bBodyH * 0.25f);
+        float divY2 = r4Bot - 20f;
 
         // 1. Big SOC %
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 16f, Math.min(43f, (pillTop - bBodyTop) * 0.96f), tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 16f, Math.min(41f, (pillTop - bBodyTop) * 0.98f), tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
@@ -735,15 +737,15 @@ final class HudV3 {
         float socBase = (bBodyTop + pillTop) * 0.5f + socSize * 0.36f;
         text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
         if (live && d.socPct > 0.5f) {
-            text(c, "%", sx + snW + 0.5f, socBase, 12.5f, socCol, Paint.Align.LEFT, tfBlack);
+            text(c, "%", sx + snW + 0.5f, socBase, 12f, socCol, Paint.Align.LEFT, tfBlack);
         }
 
-        // 2. Mini-Economizer pill (DCL <- 0 -> CCL gradient + sliding white needle + centered +/-kW!)
-        float px1 = bx1 + 4.5f, px2 = bx2 - 4.5f;
+        // 2. Bigger Mini-Economizer pill (wider bx1+3..bx2-3, taller ~30px -> bigger +/-kW digits!)
+        float px1 = bx1 + 3f, px2 = bx2 - 3f;
         float pw = px2 - px1;
         barClipPath.reset();
         tmp.set(px1, pillTop, px2, pillBot);
-        barClipPath.addRoundRect(tmp, 6.5f, 6.5f, android.graphics.Path.Direction.CW);
+        barClipPath.addRoundRect(tmp, 7f, 7f, android.graphics.Path.Direction.CW);
         c.save();
         c.clipPath(barClipPath);
         pFill.setShader(new android.graphics.LinearGradient(
@@ -763,7 +765,7 @@ final class HudV3 {
         int pillBd = !live ? 0x66475569 : (batKw > 0.2f ? 0xAA8CCBFF : (batKw < -0.2f ? 0xAA7CFFB2 : 0x7794A3B8));
         pStroke.setStrokeWidth(1.2f);
         pStroke.setColor(pillBd);
-        c.drawRoundRect(tmp, 6.5f, 6.5f, pStroke);
+        c.drawRoundRect(tmp, 7f, 7f, pStroke);
 
         // Sliding white needle vs real DCL / CCL limits!
         if (live) {
@@ -771,14 +773,14 @@ final class HudV3 {
             float ccl = Math.max(8f, Math.abs(d.cclKw));
             float norm = (batKw >= 0f) ? clamp01(batKw / ccl) : -clamp01((-batKw) / dcl);
             float nx = midX + norm * (pw * 0.46f);
-            tmp.set(nx - 2.0f, pillTop - 2.2f, nx + 2.0f, pillBot + 2.2f);
+            tmp.set(nx - 2.0f, pillTop - 2.0f, nx + 2.0f, pillBot + 2.0f);
             pFill.setColor(0xBB000000);
             c.drawRoundRect(tmp.left - 1f, tmp.top - 0.8f, tmp.right + 1f, tmp.bottom + 0.8f, 2.5f, 2.5f, pFill);
             pFill.setColor(0xFFFFFFFF);
             c.drawRoundRect(tmp, 2f, 2f, pFill);
         }
 
-        // Centered +/-kW value INSIDE the mini-economizer pill (color shifts white -> amber -> red as |kW| approaches DCL/CCL limit!)
+        // MUCH BIGGER +/-kW value INSIDE the mini-economizer pill (color shifts white -> amber -> red near DCL/CCL!)
         String bkwSign = !live ? "" : (batKw > 0.05f ? "+" : (batKw < -0.05f ? "−" : ""));
         String bkwNum = !live ? "--" : (bkwSign + fmtKw(Math.abs(batKw)));
         float limitFrac = 0f;
@@ -788,30 +790,30 @@ final class HudV3 {
             limitFrac = (batKw >= 0f) ? clamp01(batKw / ccl) : clamp01((-batKw) / dcl);
         }
         int bkwTxtCol = !live ? LBL : (limitFrac >= 0.88f ? 0xFFFF6B6B : (limitFrac >= 0.65f ? 0xFFFFE066 : 0xFFFFFFFF));
-        float bkwSz = fit("+27,0", pw - 16f, Math.min(18.5f, (pillBot - pillTop) * 0.76f), tfBlack);
-        float kwUnitSz = bkwSz * 0.40f;
+        float bkwSz = fit("+27,0", pw - 13f, Math.min(23.5f, (pillBot - pillTop) * 0.82f), tfBlack);
+        float kwUnitSz = bkwSz * 0.36f;
         pText.setTypeface(tfBlack);
         pText.setTextSize(bkwSz);
         float bkwW = pText.measureText(bkwNum);
         pText.setTextSize(kwUnitSz);
         float kwW = pText.measureText("kW");
-        float bkwStart = midX - (bkwW + kwW + 1f) * 0.5f;
+        float bkwStart = midX - (bkwW + kwW + 0.8f) * 0.5f;
         float bkwBase = (pillTop + pillBot) * 0.5f + bkwSz * 0.36f;
         drawOutlinedTextCol(c, bkwNum, bkwStart, bkwBase, bkwSz, Paint.Align.LEFT, bkwTxtCol);
-        drawOutlinedTextCol(c, "kW", bkwStart + bkwW + 1f, bkwBase, kwUnitSz, Paint.Align.LEFT, 0xFFCFD8DC);
+        drawOutlinedTextCol(c, "kW", bkwStart + bkwW + 0.8f, bkwBase, kwUnitSz, Paint.Align.LEFT, 0xFFCFD8DC);
 
-        // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan
-        float btCy = (pillBot + divY2) * 0.5f;
+        // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan (nudged cleanly down toward divY2)
+        float btCy = (pillBot + divY2) * 0.5f + 1.0f;
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
-        float btSz = fit(btStr, 34f, 25f, tfBlack);
+        float btSz = fit(btStr, 34f, 24f, tfBlack);
         text(c, btStr, bx1 + 5f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
-            text(c, "°", bx1 + 5f + btW, btCy - btSz * 0.14f, 11.5f, LBL, Paint.Align.LEFT, tfBlack);
+            text(c, "°", bx1 + 5f + btW, btCy - btSz * 0.14f, 11f, LBL, Paint.Align.LEFT, tfBlack);
         }
-        drawTurbineFan(c, bx2 - 18.5f, btCy, 15.5f, d);
+        drawTurbineFan(c, bx2 - 18f, btCy, 14.5f, d);
 
         // 4. Bottom strip: Ambient + Cabin/Intake Temp
         pFill.setColor(0x20FFFFFF);
@@ -898,14 +900,25 @@ final class HudV3 {
      *   Right:  Efficiency η + % pinned to right edge
      */
     private void drawCoachBarFixed3Cols(Canvas c, float x1, float x2, float y1, float y2, ObdData d, Band b) {
+        boolean showHp = HudSlots.ecoShowHp;
+        boolean showFuel = HudSlots.ecoShowFuel;
+        boolean showEta = HudSlots.ecoShowEta;
+        int cnt = (showHp ? 1 : 0) + (showFuel ? 1 : 0) + (showEta ? 1 : 0);
+        if (cnt == 0) return;
+
         float bw = x2 - x1;
         float bh = y2 - y1;
-        // Bigger digits + smaller units so KM, instant fuel & η% pop at a glance with ZERO jumping!
-        float numSz = Math.min(19.5f, bh * 0.62f);
+        // Maximize font size according to how many items are enabled, always anchored to worst-case templates (ZERO jumping!)
+        float maxByH = (cnt == 1) ? Math.min(28f, bh * 0.78f)
+            : ((cnt == 2) ? Math.min(23.5f, bh * 0.70f) : Math.min(19.5f, bh * 0.62f));
+        String worstTpl = (cnt == 1) ? "15,5 L/100" : ((cnt == 2) ? "120KM   15,5L/100" : "120KM 15,5L/100 η38%");
+        float numSz = fit(worstTpl, bw - 10f, maxByH, tfBlack);
+        // Scale down only if 3-item template needs more room; for 1-2 items keep huge digits + crisp small units
+        if (cnt == 3) numSz = Math.min(19.5f, bh * 0.62f);
         float unitSz = numSz * 0.42f;
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
 
-        // 1. Left column: Horsepower (KM / HP)
+        // Compute live values
         String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
         int hpVal = 0;
         String hpSign = "";
@@ -917,34 +930,46 @@ final class HudV3 {
             hpVal = Math.round(Math.max(0f, -d.hvPowerKw) * 1.35962f);
             if (hpVal > 0) hpSign = "+";
         }
-        float hpUnitX = x1 + bw * 0.225f;
-        if (hpVal > 0) {
-            drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
-            drawOutlinedText(c, hpUnit, hpUnitX + 1.0f, baseY, unitSz, Paint.Align.LEFT);
-        }
 
-        // 2. Center column: Instant Fuel with PINNED decimal comma + tiny L/100 or L/h
         boolean iceOn = d.iceRpm >= 100;
         float fuelVal = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
         String fuelUnit = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
         int whole = (int) fuelVal;
         int tenths = Math.min(9, Math.max(0, Math.round((fuelVal - whole) * 10f)));
         if (tenths == 10) { whole++; tenths = 0; }
-        float commaX = x1 + bw * 0.46f;
-        drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
-        String frac = "," + tenths;
-        drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
-        pText.setTypeface(tfBlack);
-        pText.setTextSize(numSz);
-        float fracW = pText.measureText(frac);
-        drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
 
-        // 3. Right column: Live smoothed Efficiency η% pinned to right edge
         int rawEta = computeLiveEtaPct(d, b);
+        int dispEta = 0;
         if (rawEta > 0) {
             smoothEta = (smoothEta <= 1f) ? rawEta : (smoothEta * 0.65f + rawEta * 0.35f);
-            int dispEta = Math.round(smoothEta);
-            float rx = x2 - 3.5f;
+            dispEta = Math.round(smoothEta);
+        } else {
+            smoothEta = 0f;
+        }
+
+        // Fixed anchor X positions based on enabled count (zero jumping!)
+        if (showHp && hpVal > 0) {
+            float hpUnitX = (cnt == 1) ? (x1 + bw * 0.54f) : ((cnt == 2) ? (x1 + bw * 0.32f) : (x1 + bw * 0.225f));
+            drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
+            drawOutlinedText(c, hpUnit, hpUnitX + 1.0f, baseY, unitSz, Paint.Align.LEFT);
+        }
+
+        if (showFuel) {
+            float commaX;
+            if (cnt == 1) commaX = x1 + bw * 0.44f;
+            else if (cnt == 2) commaX = showHp ? (x1 + bw * 0.68f) : (x1 + bw * 0.26f);
+            else commaX = x1 + bw * 0.46f;
+            drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
+            String frac = "," + tenths;
+            drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(numSz);
+            float fracW = pText.measureText(frac);
+            drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
+        }
+
+        if (showEta && dispEta > 0) {
+            float rx = (cnt == 1) ? (x1 + bw * 0.62f) : (x2 - 4f);
             drawOutlinedText(c, "%", rx, baseY, unitSz, Paint.Align.RIGHT);
             pText.setTextSize(unitSz);
             float pctW = pText.measureText("%");
@@ -953,8 +978,6 @@ final class HudV3 {
             pText.setTextSize(numSz);
             float enW = pText.measureText(etaNum);
             drawOutlinedText(c, "η", rx - pctW - enW - 1.2f, baseY, unitSz * 1.15f, Paint.Align.RIGHT);
-        } else {
-            smoothEta = 0f;
         }
     }
 
@@ -993,6 +1016,121 @@ final class HudV3 {
         pText.setStyle(Paint.Style.FILL);
         pText.setColor(0xFFFFFFFF);
         c.drawText(txt, cx, cy, pText);
+    }
+
+    /** Universal dispatcher: ANY of the 4 left slots can render ANY parameter (Power / Fuel / Temp / Diag)! */
+    private void drawAnySlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int id) {
+        if (id >= HudSlots.CAT_DIAG) {
+            drawDiagSlot(c, x1, y1, x2, y2, d, live, id);
+        } else if (id >= HudSlots.CAT_TEMP) {
+            drawTempSlot(c, x1, y1, x2, y2, d, live, id - HudSlots.CAT_TEMP);
+        } else if (id >= HudSlots.CAT_FUEL) {
+            drawFuelSlot(c, x1, y1, x2, y2, d, live, id - HudSlots.CAT_FUEL);
+        } else {
+            drawPowerSlot(c, x1, y1, x2, y2, d, live, id);
+        }
+    }
+
+    private void drawDiagSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int id) {
+        String ico = "⚙";
+        String unit = "";
+        String valStr = "--";
+        String sign = "";
+        int col = TXT;
+        switch (id) {
+            case HudSlots.DIAG_IGN:
+                ico = "⚡"; unit = "°";
+                if (live && d.iceRpm >= 100) {
+                    float v = d.ignTimingDeg;
+                    sign = v < -0.2f ? "−" : "";
+                    valStr = String.valueOf(Math.round(Math.abs(v)));
+                    col = v < 5f ? AMBER[2] : GREEN[2];
+                }
+                break;
+            case HudSlots.DIAG_AUX12V:
+                ico = "🔋"; unit = "12V";
+                if (live && d.aux12vV > 5f) {
+                    valStr = String.format("%.1f", d.aux12vV);
+                    col = d.aux12vV < 12.2f ? 0xFFFF6B6B : (d.aux12vV < 13.0f ? AMBER[2] : GREEN[2]);
+                }
+                break;
+            case HudSlots.DIAG_EGR:
+                ico = "♻"; unit = "EGR";
+                if (live && d.egrPct >= 0f) {
+                    valStr = Math.round(d.egrPct) + "%";
+                    col = d.egrPct >= 15f ? GREEN[2] : TXT;
+                }
+                break;
+            case HudSlots.DIAG_STFT:
+                ico = "±"; unit = "STFT";
+                if (live) {
+                    sign = d.stftPct > 0.2f ? "+" : (d.stftPct < -0.2f ? "−" : "");
+                    valStr = String.format("%.1f", Math.abs(d.stftPct));
+                    col = Math.abs(d.stftPct) > 8f ? AMBER[2] : TXT;
+                }
+                break;
+            case HudSlots.DIAG_LTFT:
+                ico = "±"; unit = "LTFT";
+                if (live) {
+                    sign = d.ltftPct > 0.2f ? "+" : (d.ltftPct < -0.2f ? "−" : "");
+                    valStr = String.format("%.1f", Math.abs(d.ltftPct));
+                    col = Math.abs(d.ltftPct) > 8f ? AMBER[2] : TXT;
+                }
+                break;
+            case HudSlots.DIAG_LOAD:
+                ico = "⚙"; unit = "LOAD";
+                if (live) {
+                    valStr = Math.round(d.iceLoadPct) + "%";
+                    col = d.iceLoadPct >= 85f ? AMBER[2] : (d.iceLoadPct >= 55f ? GREEN[2] : TXT);
+                }
+                break;
+            case HudSlots.DIAG_PEDAL:
+                ico = "🦶"; unit = "GAZ";
+                if (live) {
+                    valStr = Math.round(d.accelPedalPct) + "%";
+                    col = d.accelPedalPct >= 60f ? AMBER[2] : TXT;
+                }
+                break;
+            case HudSlots.DIAG_HV_AMP:
+                ico = "🔋"; unit = "A";
+                if (live) {
+                    float a = -d.hvCurrentA;
+                    sign = a > 0.5f ? "+" : (a < -0.5f ? "−" : "");
+                    valStr = String.valueOf(Math.round(Math.abs(a)));
+                    col = a > 0.5f ? BLUE[2] : (a < -0.5f ? GREEN[2] : TXT);
+                }
+                break;
+            case HudSlots.DIAG_HV_VOLT:
+                ico = "⚡"; unit = "V";
+                if (live && d.hvVoltageV > 50f) {
+                    valStr = String.valueOf(Math.round(d.hvVoltageV));
+                    col = TXT;
+                }
+                break;
+            case HudSlots.DIAG_REGEN_PCT:
+                ico = "♻"; unit = "REKU";
+                if (live && d.sessionBrakesTotal > 0) {
+                    int rp = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
+                    valStr = rp + "%";
+                    col = rp >= 85 ? GREEN[2] : (rp >= 65 ? AMBER[2] : 0xFFFF6B6B);
+                }
+                break;
+        }
+        float metaCx = x1 + 9.5f;
+        text(c, ico, metaCx, y1 + 13.5f, 13.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        float uSz = fit(unit, 23f, 8.8f, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        float maxSz = Math.min(33f, (y2 - y1) * 0.94f);
+        float numSz = fit(valStr.length() >= 4 ? valStr : "888", (x2 - x1) - 16f, maxSz, tfBlack);
+        float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
+        text(c, valStr, x2, baseY, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        if (!sign.isEmpty()) {
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(numSz);
+            float numW = pText.measureText(valStr);
+            float signSz = numSz * 0.66f;
+            text(c, sign, x2 - numW - 0.4f, (y1 + y2) * 0.5f + signSz * 0.36f, signSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        }
     }
 
     private void drawPowerSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int src) {
@@ -1087,8 +1225,7 @@ final class HudV3 {
         }
     }
 
-    private void drawFuelSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
-        int src = HudSlots.fuelSource;
+    private void drawFuelSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int src) {
         String ico = "⛽";
         String unit = "L/100";
         String valStr = "--";
@@ -1105,6 +1242,46 @@ final class HudV3 {
                 } else {
                     col = LBL;
                 }
+                break;
+            case HudSlots.FUEL_TANK_AVG:
+                ico = "🛢"; unit = "BAK";
+                if (HudSlots.tankDistKm > 0.2) {
+                    double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
+                    valStr = String.format("%.1f", tAvg);
+                    col = tAvg <= 4.8 ? GREEN[2] : (tAvg <= 6.0 ? TXT : AMBER[2]);
+                } else { col = LBL; }
+                break;
+            case HudSlots.FUEL_TANK_L:
+                ico = "⛽"; unit = "L";
+                if (live && d.fuelLevelPct >= 0f) {
+                    float lit = d.fuelLevelPct * 0.45f;
+                    valStr = String.format("%.1f", lit);
+                    col = d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? AMBER[2] : BLUE[2]);
+                } else { col = LBL; }
+                break;
+            case HudSlots.FUEL_TANK_PCT:
+                ico = "⛽"; unit = "BAK%";
+                if (live && d.fuelLevelPct >= 0f) {
+                    valStr = Math.round(d.fuelLevelPct) + "%";
+                    col = d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? AMBER[2] : BLUE[2]);
+                } else { col = LBL; }
+                break;
+            case HudSlots.FUEL_RANGE_KM:
+                ico = "🛣"; unit = "km";
+                if (live && d.fuelLevelPct >= 0f) {
+                    float lit = d.fuelLevelPct * 0.45f;
+                    float refAvg = d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (HudSlots.tankDistKm > 2.0 ? (float)((HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0) : 5.5f);
+                    int rng = Math.round((lit / Math.max(2.5f, refAvg)) * 100f);
+                    valStr = String.valueOf(rng);
+                    col = rng < 80 ? 0xFFFF6B6B : (rng < 160 ? AMBER[2] : TXT);
+                } else { col = LBL; }
+                break;
+            case HudSlots.FUEL_BSFC:
+                ico = "🔥"; unit = "g/kW";
+                if (live && d.instantBsfcGkwh > 100f) {
+                    valStr = String.valueOf(Math.round(d.instantBsfcGkwh));
+                    col = d.instantBsfcGkwh <= 235f ? GREEN[2] : (d.instantBsfcGkwh <= 265f ? AMBER[2] : 0xFFFF6B6B);
+                } else { col = LBL; }
                 break;
             case HudSlots.FUEL_LKWH:
                 ico = "⚡"; unit = "L/kWh"; col = AMBER[2];
@@ -1127,7 +1304,7 @@ final class HudV3 {
                 boolean perKm = !live || d.speedKmh >= 3 || !iceOn;
                 unit = perKm ? "L/100" : "L/h";
                 if (live) {
-                    float f = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
+                    float f = (perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh) * HudSlots.fuelCalib;
                     valStr = String.format("%.1f", f);
                     col = iceOn ? TXT : GREEN[2];
                 }
@@ -1141,12 +1318,14 @@ final class HudV3 {
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
-    private void drawTempSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
-        int src = HudSlots.tempSource;
+    private void drawTempSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int src) {
         int t = -99;
         String ico = null;
         int col = TXT;
         switch (src) {
+            case HudSlots.TEMP_CAT:
+                ico = "🔥";
+                if (live) { t = d.catTempC; col = t >= 750 ? 0xFFFF6B6B : (t >= 300 ? GREEN[2] : BLUE[2]); } break;
             case HudSlots.TEMP_BAT:
                 ico = "🔋";
                 if (live) { t = d.hvTempMaxC; col = t >= 42 ? 0xFFFF6B6B : (t >= 36 ? AMBER[2] : (t < 15 ? BLUE[2] : GREEN[2])); } break;

@@ -40,6 +40,12 @@ final class DemoSim {
         d.mg2TempC = 58 + (int) (wave * 8);
         d.hvFanSpeed = d.hvTempMaxC >= 33 ? 2 : 1;
         d.fuelLevelPct = 64f;
+        d.aux12vV = 14.1f;
+        d.catTempC = 485 + (int) (wave * 60);
+        d.egrPct = d.iceRpm >= 100 ? (28f + wave * 18f) : 0f;
+        d.stftPct = -1.5f + wave * 3.0f;
+        d.ltftPct = 1.8f;
+        d.iceLoadPct = d.iceRpm >= 100 ? (58f + wave * 20f) : 0f;
 
         d.isBraking = false;
         d.isPureRegen = false;

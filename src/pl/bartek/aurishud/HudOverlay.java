@@ -471,18 +471,17 @@ public final class HudOverlay extends View {
         // Open ALL popups & options directly as TYPE_APPLICATION_OVERLAY windows over Android Auto / Maps
         // without EVER launching MainActivity!
         if (v3.hitTemps.contains(x, y)) {
-            HudPopups.showTemps(app, redraw);
+            HudPopups.showUniversalSlotPicker(app, 3, redraw);
         } else if (v3.hitFuel.contains(x, y)) {
-            HudPopups.showFuel(app, new Runnable() {
-                @Override public void run() {
-                    ObdService.DATA.resetTrip();
-                    android.widget.Toast.makeText(app, "Statystyki trasy wyzerowane", android.widget.Toast.LENGTH_SHORT).show();
-                }
-            }, redraw);
+            HudPopups.showUniversalSlotPicker(app, 2, redraw);
         } else if (v3.hitPower2.contains(x, y)) {
-            HudPopups.showEcvt(app, redraw, 1);
-        } else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) {
-            HudPopups.showEcvt(app, redraw, 0);
+            HudPopups.showUniversalSlotPicker(app, 0, redraw);
+        } else if (v3.hitPower.contains(x, y)) {
+            HudPopups.showUniversalSlotPicker(app, 1, redraw);
+        } else if (v3.hitRpm.contains(x, y)) {
+            HudPopups.showUniversalSlotPicker(app, 0, redraw);
+        } else if (v3.hitCoach.contains(x, y)) {
+            HudPopups.showEcoReport(app, redraw);
         } else if (v3.hitSoc.contains(x, y)) {
             if (ObdService.DATA.connected && !HudSlots.demoMode) {
                 try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK)); } catch (Exception ignored) {}

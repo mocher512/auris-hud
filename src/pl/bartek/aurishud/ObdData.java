@@ -122,6 +122,9 @@ public class ObdData {
     public volatile int tripEvPct = 0;
     public volatile float fuelLevelPct = -1f;    // OBD 012F: 0..100% (-1 unknown, Auris TS tank = 45 L)
     public volatile boolean refuelDetected = false;
+    public volatile float aux12vV = -1f;         // 12V auxiliary battery voltage (ATRV)
+    public volatile int catTempC = -99;          // Catalyst temp Bank 1 Sensor 1 (013C)
+    public volatile float egrPct = -1f;          // Commanded EGR % (012C)
 
     // DTC Diagnostics
     public volatile boolean dtcBusy = false;

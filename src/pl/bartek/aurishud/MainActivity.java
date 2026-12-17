@@ -1465,12 +1465,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onSpeedCardClick() {
-        HudPopups.showFuel(this, new Runnable() {
-            @Override public void run() {
-                ObdService.DATA.resetTrip();
-                Toast.makeText(MainActivity.this, "Statystyki trasy wyzerowane", Toast.LENGTH_SHORT).show();
-            }
-        }, new Runnable() {
+        HudPopups.showUniversalSlotPicker(this, 2, new Runnable() {
             @Override public void run() {
                 if (hudView != null) hudView.invalidate();
                 HudOverlay.forceRedraw();
@@ -1529,6 +1524,16 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onBrakeCardClick() {
+        HudPopups.showEcoReport(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        });
+    }
+
+    @SuppressWarnings("unused")
+    private void legacyBrakeDialog() {
         ObdData d = ObdService.DATA;
         List<ObdData.BrakeEvent> list = d.getBrakeHistoryCopy();
         final float dp = getResources().getDisplayMetrics().density;
@@ -1598,7 +1603,7 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onTempsCardClick() {
-        HudPopups.showTemps(this, new Runnable() {
+        HudPopups.showUniversalSlotPicker(this, 3, new Runnable() {
             @Override public void run() {
                 if (hudView != null) hudView.invalidate();
                 HudOverlay.forceRedraw();
@@ -1608,22 +1613,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
 
     @Override
     public void onEcvtClick() {
-        HudPopups.showEcvt(this, new Runnable() {
+        HudPopups.showUniversalSlotPicker(this, 1, new Runnable() {
             @Override public void run() {
                 if (hudView != null) hudView.invalidate();
                 HudOverlay.forceRedraw();
             }
-        }, 0);
+        });
     }
 
     @Override
     public void onEcvt2Click() {
-        HudPopups.showEcvt(this, new Runnable() {
+        HudPopups.showUniversalSlotPicker(this, 0, new Runnable() {
             @Override public void run() {
                 if (hudView != null) hudView.invalidate();
                 HudOverlay.forceRedraw();
             }
-        }, 1);
+        });
     }
 
     private String buildTempsText() {

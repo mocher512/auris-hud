@@ -618,7 +618,7 @@ public class ObdService extends Service {
                         }
                     }
                 }
-                // Fuel tank level (012F) every 20s + auto-refuel detection (+10% jump resets tank trip)
+                // Rare slow 7E0 + ATRV (every 20s): Fuel level (012F), Catalyst temp (013C), EGR (012C), 12V Aux (ATRV)
                 if (now - lastFuelLvl > 20000L) {
                     lastFuelLvl = now;
                     String rFl = sendCmd("012F 1", 900);
@@ -636,6 +636,33 @@ public class ObdService extends Service {
                         }
                         HudSlots.saveTank(this);
                         lastTankSave = now;
+                    }
+                    // Catalyst temp (013C): 2 bytes (A*256+B)/10 - 40
+                    String rCat = sendCmd("013C 1", 800);
+                    if (rCat != null) {
+                        String cClean = rCat.replace("\r", "").replace("\n", "").replace(">", "").replace(" ", "").toUpperCase(Locale.US);
+                        int ci = cClean.indexOf("413C");
+                        if (ci >= 0 && ci + 8 <= cClean.length()) {
+                            try {
+                                int a = Integer.parseInt(cClean.substring(ci + 4, ci + 6), 16);
+                                int b = Integer.parseInt(cClean.substring(ci + 6, ci + 8), 16);
+                                DATA.catTempC = Math.round(((a * 256 + b) / 10f) - 40f);
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                    // Commanded EGR % (012C): A * 100 / 255
+                    int egrB = parseAcSingleByte(sendCmd("012C 1", 700), "412C");
+                    if (egrB >= 0 && egrB <= 255) DATA.egrPct = (egrB * 100f) / 255f;
+                    // 12V Aux Battery voltage via ATRV (e.g. "14.1V")
+                    String r12 = sendCmd("ATRV", 600);
+                    if (r12 != null) {
+                        String vStr = r12.replaceAll("[^0-9.]", "");
+                        if (!vStr.isEmpty()) {
+                            try {
+                                float v12 = Float.parseFloat(vStr);
+                                if (v12 >= 8f && v12 <= 17f) DATA.aux12vV = v12;
+                            } catch (Exception ignored) {}
+                        }
                     }
                 }
                 if (now - lastTankSave > 30000L) {
