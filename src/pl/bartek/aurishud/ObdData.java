@@ -120,6 +120,8 @@ public class ObdData {
     public volatile long tripTotalMs = 0;
     public volatile long tripEvMs = 0;
     public volatile int tripEvPct = 0;
+    public volatile float fuelLevelPct = -1f;    // OBD 012F: 0..100% (-1 unknown, Auris TS tank = 45 L)
+    public volatile boolean refuelDetected = false;
 
     // DTC Diagnostics
     public volatile boolean dtcBusy = false;
@@ -370,6 +372,10 @@ public class ObdData {
         double dFuel = instantFuelLh * dtHours;
         tripDistKm += dKm;
         tripFuelL += dFuel;
+        if (!HudSlots.demoMode) {
+            HudSlots.tankDistKm += dKm;
+            HudSlots.tankFuelL += dFuel;
+        }
         if (iceRpm >= 100 && icePowerKw >= 2.5f && instantFuelLh >= 0.35f) {
             tripIceEnergyKwh += icePowerKw * dtHours;
             tripIceFuelL += dFuel;

@@ -534,11 +534,14 @@ public class ObdService extends Service {
 
     private void pollingLoop() {
         long lastSlow7E0 = 0;
+        long lastFuelLvl = 0;
+        long lastTankSave = 0;
         long lastSoc2101 = 0;
         long lastTemp2187 = 0;
         long lastInv2170 = 0;
         long lastFan219B = 0;
         long lastFanSet = 0;
+        int smartFanTarget = 0;
         long lastTripTick = System.currentTimeMillis();
         long fpsWindowStart = System.currentTimeMillis();
         int framesInWindow = 0;
@@ -614,6 +617,30 @@ public class ObdService extends Service {
                             validInCycle++;
                         }
                     }
+                }
+                // Fuel tank level (012F) every 20s + auto-refuel detection (+10% jump resets tank trip)
+                if (now - lastFuelLvl > 20000L) {
+                    lastFuelLvl = now;
+                    String rFl = sendCmd("012F 1", 900);
+                    int flByte = parseAcSingleByte(rFl, "412F");
+                    if (flByte >= 0 && flByte <= 255) {
+                        float pct = (flByte * 100f) / 255f;
+                        DATA.fuelLevelPct = pct;
+                        if (HudSlots.lastFuelPct >= 0f && pct >= HudSlots.lastFuelPct + 10f) {
+                            HudSlots.tankDistKm = 0.0;
+                            HudSlots.tankFuelL = 0.0;
+                            DATA.refuelDetected = true;
+                        }
+                        if (HudSlots.lastFuelPct < 0f || DATA.speedKmh < 5 || Math.abs(pct - HudSlots.lastFuelPct) < 8f) {
+                            HudSlots.lastFuelPct = pct;
+                        }
+                        HudSlots.saveTank(this);
+                        lastTankSave = now;
+                    }
+                }
+                if (now - lastTankSave > 30000L) {
+                    lastTankSave = now;
+                    HudSlots.saveTank(this);
                 }
             } else {
                 if (++consecutiveErrors >= 4) return;
@@ -722,25 +749,46 @@ public class ObdService extends Service {
                     }
                 }
 
-                // Manual HV Fan override or Periodic Test Mode (-2: 15s pulse at speed 4 every 10 min)
+                // Manual HV Fan override OR Smart Auto-Fan (-2: 15s equalization pulse every 10m + continuous temp-adaptive cooling!)
                 if (DATA.hvFanManual == -2) {
                     long elapsedPulse = now - fanTestPulseStartMs;
+                    // Compute temperature-based target speed with 1C hysteresis
+                    int tMax = DATA.hvTempMaxC;
+                    int desired = smartFanTarget;
+                    if (tMax > -90) {
+                        if (tMax >= 42) desired = 6;
+                        else if (tMax >= 40) desired = Math.max(desired == 6 && tMax >= 41 ? 6 : 5, 5);
+                        else if (tMax >= 38) desired = (desired >= 5 && tMax >= 39) ? 5 : 4;
+                        else if (tMax >= 35) desired = (desired >= 4 && tMax >= 37) ? 4 : 3;
+                        else if (tMax >= 32) desired = (desired >= 3 && tMax >= 34) ? 3 : 2;
+                        else if (tMax <= 30) desired = 0;
+                    } else {
+                        desired = 0;
+                    }
+                    smartFanTarget = desired;
+
                     if (elapsedPulse < 15000L) {
+                        // Equalization pulse (15s at speed >= 4 to draw air across center cells)
                         DATA.hvFanTestPulseActive = true;
                         DATA.hvFanTestSecLeft = (int) Math.max(1, (15000L - elapsedPulse + 999L) / 1000L);
+                        int pulseSpd = Math.max(4, smartFanTarget);
                         if (now - lastFanSet > 3500) {
                             lastFanSet = now;
-                            sendCmd("30810604 1", 1000);
+                            sendCmd("3081060" + pulseSpd + " 1", 1000);
                         }
                     } else {
                         if (DATA.hvFanTestPulseActive) {
-                            // Pulse finished -> release manual override back to Auto (speed 0 / ECU control)
                             DATA.hvFanTestPulseActive = false;
                             DATA.hvFanTestSecLeft = 0;
-                            sendCmd("30810600 1", 1000);
+                            lastFanSet = now;
+                            sendCmd("3081060" + smartFanTarget + " 1", 1000);
+                        } else if (smartFanTarget > 0 && (now - lastFanSet > 4000)) {
+                            // Continuously hold temperature-adapted fan speed
+                            lastFanSet = now;
+                            sendCmd("3081060" + smartFanTarget + " 1", 1000);
                         }
-                        // Trigger next 15s equalization pulse every 10 minutes (600,000 ms)
-                        if (now - fanTestLastCycleMs >= 600000L) {
+                        // Trigger next 15s equalization pulse every 10 minutes if fan is idle
+                        if (smartFanTarget == 0 && now - fanTestLastCycleMs >= 600000L) {
                             fanTestPulseStartMs = now;
                             fanTestLastCycleMs = now;
                             DATA.hvFanTestPulseActive = true;
@@ -750,8 +798,11 @@ public class ObdService extends Service {
                         }
                     }
                 } else if (DATA.hvFanManual >= 0 && DATA.hvFanManual <= 6 && (now - lastFanSet > 4000)) {
+                    smartFanTarget = 0;
                     lastFanSet = now;
                     sendCmd("3081060" + DATA.hvFanManual + " 1", 1000);
+                } else {
+                    smartFanTarget = 0;
                 }
             }
 
@@ -1145,6 +1196,12 @@ public class ObdService extends Service {
             acLastSendMs = 0;
             DATA.acStatus = "TEST: MAX grzanie (5s)...";
             out.append("Uruchomiono 5s test MAX grzania (7C4: 30 02 00 1F + 30 21 00 5D)");
+        } else if ("AC_TEST_HEATER_ZERO".equals(cmd)) {
+            acTestMode = 3;
+            acTestStartMs = System.currentTimeMillis();
+            acLastSendMs = 0;
+            DATA.acStatus = "TEST: Grzałka 0 / 30 13 (5s)...";
+            out.append("Uruchomiono 5s test Heater Active Level 0 (7C4: 30 13 00 00)");
         } else if ("TRACTION_OFF".equals(cmd)) {
             // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610040 (requires IG-ON, NOT READY!)
             DATA.driveStatus = "Wysyłanie 30610040 do 7E2...";
@@ -1802,10 +1859,14 @@ public class ObdService extends Service {
                     if (acTestMode == 1) {
                         sendCmd("30020000", 700);
                         DATA.acStatus = "TEST: Dmuchawa 0 (" + Math.max(1, (5000L - el + 999L) / 1000L) + "s)";
-                    } else {
+                    } else if (acTestMode == 2) {
                         sendCmd("3002001F", 700);
                         sendCmd("3021005D", 700);
                         DATA.acStatus = "TEST: MAX grzanie (" + Math.max(1, (5000L - el + 999L) / 1000L) + "s)";
+                    } else {
+                        String rh = sendCmd("30130000", 700);
+                        String cl = rh == null ? "timeout" : rh.replace("\r", " ").replace("\n", " ").replace(">", "").trim();
+                        DATA.acStatus = "TEST 30 13 (" + Math.max(1, (5000L - el + 999L) / 1000L) + "s): " + cl;
                     }
                 }
             }
@@ -1871,8 +1932,8 @@ public class ObdService extends Service {
             return;
         }
 
-        // Respect panel overrides: front defrost (0x05) or high manual blower (>= override threshold)
-        if (DATA.acOutletMode == 0x05) {
+        // Respect panel overrides: optional front defrost (0x05) or high manual blower (>= override threshold)
+        if (HudSlots.acEcoProtectDefrost && DATA.acOutletMode == 0x05) {
             DATA.acEcoPaused = false;
             DATA.acStatus = "Nadpisanie: odparowanie szyby (05)";
             return;

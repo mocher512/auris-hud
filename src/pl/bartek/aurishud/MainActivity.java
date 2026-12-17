@@ -1478,6 +1478,22 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
         });
     }
 
+    @Override
+    public void onTripSummaryClick() {
+        HudPopups.showTripSummary(this, new Runnable() {
+            @Override public void run() {
+                ObdService.DATA.resetTrip();
+                Toast.makeText(MainActivity.this, "Statystyki trasy wyzerowane", Toast.LENGTH_SHORT).show();
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                HudSlots.resetTank(MainActivity.this);
+                ObdService.DATA.refuelDetected = false;
+                Toast.makeText(MainActivity.this, "Licznik od tankowania wyzerowany", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     private String buildTripText() {
         ObdData d = ObdService.DATA;
         StringBuilder sb = new StringBuilder();

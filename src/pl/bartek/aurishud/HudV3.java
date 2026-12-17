@@ -47,6 +47,7 @@ final class HudV3 {
 
     // Hit areas in SCREEN pixels (filled on every draw)
     final RectF hitTop = new RectF();
+    final RectF hitSpeed = new RectF();
     final RectF hitCoach = new RectF();
     final RectF hitRpm = new RectF();
     final RectF hitPower = new RectF();
@@ -59,6 +60,7 @@ final class HudV3 {
     final RectF hitLog = new RectF();
     float scale = 1f;
     float ox = 0f, oy = 0f;
+    float lastBarBotPx = 0f;
     private final android.graphics.Path engPath = new android.graphics.Path();
 
     HudV3() {
@@ -387,7 +389,9 @@ final class HudV3 {
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
         text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
-        setHitC(hitTop, frameX1, topY, frameX2, topY + 62f);
+        float splitXL = ix2 - 58f;
+        setHitC(hitTop, splitXL, topY, frameX2, topY + 48f);
+        setHitC(hitSpeed, frameX1, topY, splitXL, topY + 62f);
 
         // Row 2: State word | Clickable RPM/EV
         float r2Top = topY + 67f, r2Bot = r2Top + 36f;
@@ -646,7 +650,10 @@ final class HudV3 {
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
         text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
-        setHitC(hitTop, x1, y1, x2, y1 + 60f);
+        // Split top row: right corner (ELM Hz + S4) = BT/USB picker, speed digits = Trip Summary!
+        float splitX = ix2 - 58f;
+        setHitC(hitTop, splitX, y1, x2, y1 + 48f);
+        setHitC(hitSpeed, x1, y1, splitX, y1 + 60f);
 
         // ===== ROW 2: State word | Clickable RPM slot =====
         float r2Top = y1 + 62f, r2Bot = r2Top + 34f;
@@ -711,6 +718,7 @@ final class HudV3 {
         // ===== ROW 3: Thick Coach Bar (keeps economizer visible during warm-up & overheat!) =====
         float extraH = Math.max(0f, (y2 - y1) - 272f);
         float barTop = r2Bot + 4f, barBot = barTop + 32f + extraH;
+        lastBarBotPx = oy + barBot * scale;
         drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
         // ===== ROW 4: Left = 3 Big Numerical Slots (Power + Avg Fuel + Temp) | Right = Battery Icon =====
@@ -858,18 +866,23 @@ final class HudV3 {
 
         drawCoach(c, ix1, ix2, ecoTop, barBot, barBot + 10f, 13f, b);
         if (b.kind == K_BRAKE_HARD) {
-            drawBarCenterText(c, ix1, ix2, ecoTop, barBot,
-                (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki"));
+            String brkTxt = (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki");
+            float brkSz = fit(brkTxt, (ix2 - ix1) - 10f, Math.min(22f, (barBot - ecoTop) * 0.72f), tfBlack);
+            drawBarCenterTextSized(c, ix1, ix2, ecoTop, barBot, brkTxt, brkSz);
         } else if (live) {
             String lbl = buildCoachBarLabel(d, b);
-            if (!lbl.isEmpty()) drawBarCenterText(c, ix1, ix2, ecoTop, barBot, lbl);
+            if (!lbl.isEmpty()) {
+                // Constant font size anchored to worst-case template so digits NEVER jump or flicker!
+                float fixedSz = fit("120KM·15,5L·η38%", (ix2 - ix1) - 8f, Math.min(18f, (barBot - ecoTop) * 0.64f), tfBlack);
+                drawBarCenterTextSized(c, ix1, ix2, ecoTop, barBot, lbl, fixedSz);
+            }
         }
     }
 
-    /** Formats live Horsepower (KM / HP) · Instant Fuel · Efficiency (η %) in crisp white for the coach bar. */
+    /** Formats live Horsepower (KM/HP)·Instant Fuel·Efficiency (η%) compactly in crisp white. */
     private static String buildCoachBarLabel(ObdData d, Band b) {
         int eta = computeLiveEtaPct(d, b);
-        String hpUnit = (HudSlots.hudLang == 2) ? " HP" : " KM";
+        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
         int hpVal = 0;
         String sign = "";
         if (b.kind == K_METER) {
@@ -886,17 +899,17 @@ final class HudV3 {
         boolean iceOn = d.iceRpm >= 100;
         String fuelTxt;
         if (!iceOn) {
-            fuelTxt = "0,0 L";
+            fuelTxt = "0,0L";
         } else if (d.speedKmh < 3) {
-            fuelTxt = String.format("%.1f L/h", d.instantFuelLh);
+            fuelTxt = String.format("%.1fL/h", d.instantFuelLh);
         } else {
-            fuelTxt = String.format("%.1f L", d.instantFuelL100);
+            fuelTxt = String.format("%.1fL", d.instantFuelL100);
         }
         StringBuilder sb = new StringBuilder();
         if (hpVal > 0) sb.append(sign).append(hpVal).append(hpUnit);
-        if (sb.length() > 0) sb.append(" · ");
+        if (sb.length() > 0) sb.append("·");
         sb.append(fuelTxt);
-        if (eta > 0) sb.append(" · η ").append(eta).append("%");
+        if (eta > 0) sb.append("·η").append(eta).append("%");
         return sb.toString();
     }
 
@@ -987,12 +1000,12 @@ final class HudV3 {
 
         // Left mini-column: icon slightly higher + unit directly underneath.
         // Only for 3-digit numbers does +/- tuck smoothly between the icon and unit!
-        float metaCx = x1 + 11f;
+        float metaCx = x1 + 9.5f;
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 3f, y1 + 2f, 15f, 11f, icoCol);
+            drawEngineIcon(c, x1 + 2f, y1 + 2f, 15f, 11f, icoCol);
         } else if (motorTag != null) {
-            drawMotorIcon(c, x1 + 3f, y1 + 1f, 15f, 13f, motorTag, icoCol);
+            drawMotorIcon(c, x1 + 2f, y1 + 1f, 15f, 13f, motorTag, icoCol);
         } else {
             text(c, ico, metaCx, y1 + 12f, 11f, icoCol, Paint.Align.CENTER, tfBold);
         }
@@ -1001,10 +1014,10 @@ final class HudV3 {
         }
         text(c, unit, metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number; fixed constant size for "+8,8" / "−88" / "888"!
+        // For 1-2 digit numbers, sign sits RIGHT NEXT to the number; bigger constant size still fits "+8,8" / "−88" / "888"!
         String disp = is3Digit ? numStr : (sign + numStr);
-        float numRoom = (x2 - x1) - 22f;
-        float numSz = fit("+8,8", numRoom, 30f, tfBlack);
+        float numRoom = (x2 - x1) - 19f;
+        float numSz = fit("+8,8", numRoom, 33.5f, tfBlack);
         text(c, disp, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1054,11 +1067,11 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 11f;
+        float metaCx = x1 + 9.5f;
         text(c, ico, metaCx, y1 + 14f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
-        float uSz = fit(unit, 24f, 8.2f, tfBlack);
+        float uSz = fit(unit, 22f, 8.2f, tfBlack);
         text(c, unit, metaCx, y2 - 3f, uSz, LBL, Paint.Align.CENTER, tfBlack);
-        float numSz = fit("88,8", (x2 - x1) - 23f, 30f, tfBlack);
+        float numSz = fit("88,8", (x2 - x1) - 19f, 33.5f, tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1096,21 +1109,21 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 11f;
+        float metaCx = x1 + 9.5f;
         int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
-            drawEngineIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
+            drawEngineIcon(c, x1 + 1f, y1 + 3f, 17f, 13f, icoCol);
         } else if ("CABIN".equals(ico)) {
-            drawCabinIcon(c, x1 + 2f, y1 + 3f, 17f, 13f, icoCol);
+            drawCabinIcon(c, x1 + 1f, y1 + 3f, 17f, 13f, icoCol);
         } else if ("M1".equals(ico) || "M2".equals(ico)) {
-            drawMotorIcon(c, x1 + 3f, y1 + 1f, 15f, 13f, ico.substring(1), icoCol);
+            drawMotorIcon(c, x1 + 2f, y1 + 1f, 15f, 13f, ico.substring(1), icoCol);
         } else {
             text(c, ico, metaCx, y1 + 14f, 12.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
         text(c, "°C", metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
-        float numSz = fit("888", (x2 - x1) - 23f, 32f, tfBlack);
+        float numSz = fit("888", (x2 - x1) - 19f, 35f, tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1188,8 +1201,8 @@ final class HudV3 {
         String hubTxt;
         int litCol, hubBd, hubTxtCol;
         if (d.hvFanManual == -2) {
-            speed = Math.max(4, d.hvFanSpeed);
-            hubTxt = "T";
+            speed = Math.max(d.hvFanTestPulseActive ? 4 : 0, d.hvFanSpeed);
+            hubTxt = "S" + speed;
             litCol = 0xFF40A9FF; hubBd = 0xFF40A9FF; hubTxtCol = 0xFFFFFFFF;
         } else if (d.hvFanManual >= 0) {
             speed = d.hvFanManual;

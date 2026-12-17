@@ -39,6 +39,7 @@ final class DemoSim {
         d.mg1TempC = 52 + (int) (wave * 6);
         d.mg2TempC = 58 + (int) (wave * 8);
         d.hvFanSpeed = d.hvTempMaxC >= 33 ? 2 : 1;
+        d.fuelLevelPct = 64f;
 
         d.isBraking = false;
         d.isPureRegen = false;

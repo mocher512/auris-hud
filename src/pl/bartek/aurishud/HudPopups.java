@@ -47,10 +47,13 @@ public final class HudPopups {
         }
     }
 
+    /** Screen Y (px) of the bottom of the coach bar in fullscreen MainActivity so popups keep speed & bar visible! */
+    public static volatile int fullscreenTopAnchorPx = 0;
+
     /**
      * Computes {x, y, width, height, hidFloating(0/1)} for a popup.
-     * In floating overlay mode, tries to place the popup in the largest free area BESIDE
-     * (or above/below) the floating HUD so the HUD stays visible! Falls back to fullscreen if cramped.
+     * - In floating overlay mode: places popup in the largest free area BESIDE (or above/below) the floating HUD.
+     * - In fullscreen Activity mode (portrait): places popup BELOW the coach bar so speed + economizer stay visible!
      */
     private static int[] computePopupBounds(Context act, boolean isOverlay) {
         android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
@@ -80,6 +83,14 @@ public final class HudPopups {
                     return new int[] { m, hy + hh + gap, sw - 2 * m, botH, 0 };
                 }
                 return new int[] { m, m, sw - 2 * m, sh - 2 * m, 1 };
+            }
+        }
+        // Fullscreen portrait mode: keep speed + economizer bar visible above the popup!
+        if (!isOverlay && sh > sw && fullscreenTopAnchorPx > dp(act, 120)) {
+            int topY = fullscreenTopAnchorPx + dp(act, 4);
+            int availH = sh - topY - m;
+            if (availH >= dp(act, 250)) {
+                return new int[] { m, topY, sw - 2 * m, availH, 0 };
             }
         }
         return new int[] { m, m, sw - 2 * m, sh - 2 * m, 0 };
@@ -270,7 +281,7 @@ public final class HudPopups {
                 wlp.height = Math.min(b[3], act.getResources().getDisplayMetrics().heightPixels - dp(act, 16));
             }
             wlp.dimAmount = hidFloating ? 0.45f : 0.0f;
-            if (!hidFloating && isOverlay) {
+            if (!hidFloating) {
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             }
             w.setAttributes(wlp);
@@ -785,6 +796,209 @@ public final class HudPopups {
                     float bkw = -d.hvPowerKw;
                     batBtn.setText("🔋 Bateria HV (" + fmtDec(bkw) + " kW)");
                     batBtn.setBackground(box(batSel ? 0xFF0D2B1C : 0xFF182230, batSel ? 0xFF00E676 : 0xFF334155, dp(act, 8), dp(act, batSel ? 2 : 1)));
+                }
+            }
+        };
+        showCardDialog(act, root, updater, true, b);
+    }
+
+    // =========================================================================
+    // 3b. TRIP SUMMARY & FUEL TANK POPUP (opened by tapping Speed)
+    // =========================================================================
+    public static void showTripSummary(final Context act, final Runnable onResetTrip, final Runnable onResetTank) {
+        final boolean isOverlay = !(act instanceof Activity);
+        final int[] b = computePopupBounds(act, isOverlay);
+        boolean wide = b[2] > b[3] * 1.12f;
+        int cols = wide ? 3 : 2;
+        int rows = wide ? 2 : 3;
+        float valSp = wide ? 32f : 28f;
+
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(act, 8);
+        root.setPadding(p, p, p, p);
+
+        final TextView head = new TextView(act);
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(15f);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 6));
+        root.addView(head);
+
+        final String[] icons = { "⛽", "🛣", "🌿", "📈", "🔋", "🛢" };
+        final String[] names = { "Śr. spalanie", "Trasa", "Jazda na EV", "Sprawność / Ham.", "Poziom paliwa", "Od tankowania" };
+        final LinearLayout[] tiles = new LinearLayout[6];
+        final TextView[] vals = new TextView[6];
+        final TextView[] subs = new TextView[6];
+
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+            rlp.bottomMargin = dp(act, 6);
+            row.setLayoutParams(rlp);
+
+            for (int c = 0; c < cols; c++) {
+                int idx = r * cols + c;
+                if (idx >= 6) break;
+                LinearLayout tile = new LinearLayout(act);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setPadding(dp(act, 8), dp(act, 7), dp(act, 8), dp(act, 7));
+                tile.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 10), dp(act, 1)));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                if (c < cols - 1) tlp.rightMargin = dp(act, 6);
+                tile.setLayoutParams(tlp);
+
+                LinearLayout top = new LinearLayout(act);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                top.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                TextView ic = new TextView(act);
+                ic.setText(icons[idx]);
+                ic.setTextSize(20f);
+                top.addView(ic);
+                TextView nm = new TextView(act);
+                nm.setText(" " + names[idx]);
+                nm.setTextColor(0xFFE2ECF4);
+                nm.setTextSize(13f);
+                nm.setTypeface(Typeface.DEFAULT_BOLD);
+                nm.setSingleLine(true);
+                top.addView(nm);
+                tile.addView(top);
+
+                TextView vl = new TextView(act);
+                vl.setTextSize(valSp);
+                vl.setTypeface(Typeface.DEFAULT_BOLD);
+                vl.setGravity(Gravity.CENTER);
+                applyTnum(vl);
+                vl.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+                tile.addView(vl);
+                vals[idx] = vl;
+
+                TextView sb = new TextView(act);
+                sb.setTextColor(0xFFB0C4D4);
+                sb.setTextSize(11.5f);
+                sb.setTypeface(Typeface.DEFAULT_BOLD);
+                sb.setGravity(Gravity.CENTER);
+                tile.addView(sb);
+                subs[idx] = sb;
+                tiles[idx] = tile;
+
+                row.addView(tile);
+            }
+            root.addView(row);
+        }
+
+        // Footer: Reset trasy | Zatankowano | Zamknij
+        LinearLayout foot = new LinearLayout(act);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setPadding(0, dp(act, 4), 0, 0);
+        TextView btnTrip = new TextView(act);
+        btnTrip.setText("Reset trasy");
+        btnTrip.setTextColor(0xFFFFAB91);
+        btnTrip.setTextSize(12.5f);
+        btnTrip.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTrip.setGravity(Gravity.CENTER);
+        btnTrip.setPadding(dp(act, 8), dp(act, 10), dp(act, 8), dp(act, 10));
+        btnTrip.setBackground(box(0xFF261614, 0xFF7F3228, dp(act, 8), dp(act, 1)));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = dp(act, 6);
+        btnTrip.setLayoutParams(lp1);
+        btnTrip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (onResetTrip != null) onResetTrip.run(); }
+        });
+        foot.addView(btnTrip);
+
+        TextView btnTank = new TextView(act);
+        btnTank.setText("Zatankowano");
+        btnTank.setTextColor(0xFF81D4FA);
+        btnTank.setTextSize(12.5f);
+        btnTank.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTank.setGravity(Gravity.CENTER);
+        btnTank.setPadding(dp(act, 8), dp(act, 10), dp(act, 8), dp(act, 10));
+        btnTank.setBackground(box(0xFF102230, 0xFF2A5B7C, dp(act, 8), dp(act, 1)));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp2.rightMargin = dp(act, 6);
+        btnTank.setLayoutParams(lp2);
+        btnTank.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (onResetTank != null) onResetTank.run(); }
+        });
+        foot.addView(btnTank);
+
+        TextView btnClose = new TextView(act);
+        btnClose.setText("Zamknij");
+        btnClose.setTextColor(Color.WHITE);
+        btnClose.setTextSize(13f);
+        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
+        btnClose.setGravity(Gravity.CENTER);
+        btnClose.setPadding(dp(act, 10), dp(act, 10), dp(act, 10), dp(act, 10));
+        btnClose.setBackground(box(0xFF1C2736, 0xFF3A4D63, dp(act, 8), dp(act, 1)));
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissActive(); }
+        });
+        foot.addView(btnClose);
+        root.addView(foot);
+
+        Runnable updater = new Runnable() {
+            @Override public void run() {
+                ObdData d = ObdService.DATA;
+                int mins = (int) (d.tripTotalMs / 60000L);
+                head.setText(String.format("🚘 Podsumowanie jazdy  (%d min · %.1f km)", mins, d.tripDistKm));
+
+                vals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--");
+                int avgCol = d.avgFuelL100 <= 0.05f ? 0xFF8FA3B3
+                    : (d.avgFuelL100 <= 4.5f ? 0xFF7CFFB2
+                    : (d.avgFuelL100 <= 5.8f ? 0xFFE8EEF2
+                    : (d.avgFuelL100 <= 7.2f ? 0xFFFFD966 : 0xFFFF6B6B)));
+                vals[0].setTextColor(avgCol);
+                subs[0].setText(String.format("L/100 · zużyto %.2f L", d.tripFuelL));
+
+                vals[1].setText(String.format("%.1f km", d.tripDistKm));
+                vals[1].setTextColor(0xFFE8EEF2);
+                float avgSpd = d.tripTotalMs > 5000L ? (float) (d.tripDistKm / (d.tripTotalMs / 3600000.0)) : 0f;
+                subs[1].setText(avgSpd > 0.5f ? String.format("Śr. %.0f km/h · %d min", avgSpd, mins) : "Czas jazdy: " + mins + " min");
+
+                int evT = HudSlots.evTimePct(d);
+                int evMins = (int) (d.tripEvMs / 60000L);
+                vals[2].setText(evT + "%");
+                vals[2].setTextColor(0xFF7CFFB2);
+                subs[2].setText(evMins + " min · " + d.tripEvPct + "% dystansu");
+
+                float eta = HudSlots.avgEtaPct(d);
+                vals[3].setText(eta > 1f ? ("η " + Math.round(eta) + "%") : "--");
+                vals[3].setTextColor(eta >= 34f ? 0xFF7CFFB2 : 0xFFFFD966);
+                if (d.sessionBrakesTotal > 0) {
+                    int regPct = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
+                    subs[3].setText("Ham. reku: " + regPct + "% (" + d.sessionBrakesPure + "/" + d.sessionBrakesTotal + ")");
+                } else {
+                    subs[3].setText("Sprawność silnika ICE");
+                }
+
+                if (d.fuelLevelPct >= 0f) {
+                    float liters = d.fuelLevelPct * 0.45f;
+                    vals[4].setText(String.format("%.0f%%", d.fuelLevelPct));
+                    vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
+                    subs[4].setText(String.format("~%.1f L / 45 L", liters));
+                } else {
+                    vals[4].setText("--");
+                    vals[4].setTextColor(0xFF8FA3B3);
+                    subs[4].setText("Oczekiwanie na 012F");
+                }
+
+                if (HudSlots.tankDistKm > 0.2) {
+                    double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
+                    vals[5].setText(String.format("%.1f", tAvg));
+                    vals[5].setTextColor(tAvg <= 4.8 ? 0xFF7CFFB2 : (tAvg <= 6.0 ? 0xFFE8EEF2 : 0xFFFFD966));
+                    subs[5].setText(String.format("L/100 · %.0f km · %.1f L", HudSlots.tankDistKm, HudSlots.tankFuelL));
+                } else {
+                    vals[5].setText("--");
+                    vals[5].setTextColor(0xFF8FA3B3);
+                    subs[5].setText(d.refuelDetected ? "Wykryto tankowanie!" : "Auto-reset przy +10% baku");
                 }
             }
         };

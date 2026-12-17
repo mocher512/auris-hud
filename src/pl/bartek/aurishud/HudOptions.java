@@ -931,6 +931,21 @@ public final class HudOptions {
         });
         ecoOvrRow.addView(btnOvrP);
         acEcoCard.addView(ecoOvrRow);
+
+        // Optional toggle: Protect front defrost (05)
+        final android.widget.Switch swAcDef = new android.widget.Switch(dCtx);
+        swAcDef.setText("Chroń odparowanie szyby (05) przed pauzą");
+        swAcDef.setTextColor(Color.parseColor("#CFD8DC"));
+        swAcDef.setTextSize(12f);
+        swAcDef.setPadding(0, Math.round(6 * dp), 0, 0);
+        swAcDef.setChecked(HudSlots.acEcoProtectDefrost);
+        swAcDef.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                HudSlots.acEcoProtectDefrost = on;
+                HudSlots.save(ctx);
+            }
+        });
+        acEcoCard.addView(swAcDef);
         tabAuto.addView(acEcoCard);
 
         // Card 2: Emergency Overheat Cooling (MAX Heat) + 2 Test Buttons
@@ -1037,6 +1052,26 @@ public final class HudOptions {
         });
         acTestRow.addView(btnTestH);
         acOhCard.addView(acTestRow);
+
+        TextView btnTest3013 = new TextView(dCtx);
+        btnTest3013.setText("Test: grzałka 0 / 30 13 (5s)");
+        btnTest3013.setTextColor(Color.parseColor("#FFE082"));
+        btnTest3013.setTextSize(12f);
+        btnTest3013.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTest3013.setGravity(Gravity.CENTER);
+        btnTest3013.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp));
+        btnTest3013.setBackground(makeRoundedBg("#241F10", "#FFC400", 8 * dp, dp));
+        LinearLayout.LayoutParams t13Lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        t13Lp.topMargin = Math.round(6 * dp);
+        btnTest3013.setLayoutParams(t13Lp);
+        btnTest3013.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sendComfortSilent(ctx, "AC_TEST_HEATER_ZERO");
+                tvAcStat.setText("Status 7C4: wysłano 5s test grzałki 0 (30 13 00 00)");
+            }
+        });
+        acOhCard.addView(btnTest3013);
         acOhCard.addView(tvAcStat);
         tabAuto.addView(acOhCard);
 

@@ -525,6 +525,19 @@ public final class HudOverlay extends View {
                     dlg.show();
                 }
             });
+        } else if (v3.hitSpeed.contains(x, y)) {
+            HudPopups.showTripSummary(app, new Runnable() {
+                @Override public void run() {
+                    ObdService.DATA.resetTrip();
+                    android.widget.Toast.makeText(app, "Statystyki trasy wyzerowane", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }, new Runnable() {
+                @Override public void run() {
+                    HudSlots.resetTank(app);
+                    ObdService.DATA.refuelDetected = false;
+                    android.widget.Toast.makeText(app, "Licznik od tankowania wyzerowany", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
         } else if (v3.hitTop.contains(x, y)) {
             setTemporarilyHidden(true);
             HudOptions.showBtPicker(app);

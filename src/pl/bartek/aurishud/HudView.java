@@ -32,6 +32,7 @@ public class HudView extends View {
         void onSocCardClick();
         void onTempsCardClick();
         void onEcvtClick();
+        void onTripSummaryClick();
     }
 
     private OnActionListener listener;
@@ -41,6 +42,7 @@ public class HudView extends View {
     private final Paint pTextBold = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF topStatusRect = new RectF();
+    private final RectF speedBigRect = new RectF();
     private final RectF cardSpeedRect = new RectF();
     private final RectF cardBrakeRect = new RectF();
     private final RectF cardSocRect = new RectF();
@@ -104,6 +106,7 @@ public class HudView extends View {
         if (HudV3.wants(w, h) || HudV3.wantsWide(w, h)) {
             v3.draw(c, w, h, d);
             topStatusRect.set(v3.hitTop);
+            speedBigRect.set(v3.hitSpeed);
             cardBrakeRect.set(v3.hitCoach);
             cardSpeedRect.set(v3.hitFuel);
             cardSocRect.set(v3.hitSoc);
@@ -114,6 +117,11 @@ public class HudView extends View {
             btnDtc.set(v3.hitDtc);
             btnFan.set(v3.hitFan);
             btnLog.set(v3.hitLog);
+            if (v3.lastBarBotPx > 0f && dataOverride == null) {
+                int[] loc = new int[2];
+                getLocationOnScreen(loc);
+                HudPopups.fullscreenTopAnchorPx = loc[1] + Math.round(v3.lastBarBotPx);
+            }
             if (pressedRect != null) {
                 float rr = 10f * v3.scale;
                 pFill.setColor(0x28FFFFFF);
@@ -1513,6 +1521,9 @@ public class HudView extends View {
             if (topStatusRect.contains(x, y)) {
                 listener.onBtButtonClick();
                 return true;
+            } else if (speedBigRect.contains(x, y)) {
+                listener.onTripSummaryClick();
+                return true;
             } else if (btnBt.contains(x, y)) {
                 listener.onOptionsButtonClick();
                 return true;
@@ -1557,6 +1568,7 @@ public class HudView extends View {
         if (cardSocRect.contains(x, y)) return cardSocRect;
         if (cardTempsRect.contains(x, y)) return cardTempsRect;
         if (topStatusRect.contains(x, y)) return topStatusRect;
+        if (speedBigRect.contains(x, y)) return speedBigRect;
         return null;
     }
 }

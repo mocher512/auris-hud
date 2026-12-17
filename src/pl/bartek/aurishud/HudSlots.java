@@ -72,10 +72,15 @@ public final class HudSlots {
     // Smart A/C (ECU 7C4) control
     public static volatile boolean acEcoEnabled = false;
     public static volatile int acEcoMaxIceTempC = 55;
-    public static volatile int acEcoOverrideBlower = 26;
+    public static volatile int acEcoOverrideBlower = 30;
+    public static volatile boolean acEcoProtectDefrost = false;
     public static volatile boolean acOverheatEnabled = false;
     public static volatile int acOverheatOnC = 95;
     public static volatile int acOverheatOffC = 88;
+    // Persisted "Since last refuel" tracker
+    public static volatile double tankDistKm = 0.0;
+    public static volatile double tankFuelL = 0.0;
+    public static volatile float lastFuelPct = -1f;
 
     private static volatile boolean loaded = false;
 
@@ -99,10 +104,14 @@ public final class HudSlots {
         btStartDelaySec = sp.getInt("bt_start_delay", 15);
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
         acEcoMaxIceTempC = sp.getInt("ac_eco_max_c", 55);
-        acEcoOverrideBlower = sp.getInt("ac_eco_ovr_blw", 26);
+        acEcoOverrideBlower = sp.getInt("ac_eco_ovr_blw", 30);
+        acEcoProtectDefrost = sp.getBoolean("ac_eco_prot_def", false);
         acOverheatEnabled = sp.getBoolean("ac_oh_en", false);
         acOverheatOnC = sp.getInt("ac_oh_on_c", 95);
         acOverheatOffC = sp.getInt("ac_oh_off_c", 88);
+        tankDistKm = Double.longBitsToDouble(sp.getLong("tank_dist_bits", Double.doubleToRawLongBits(0.0)));
+        tankFuelL = Double.longBitsToDouble(sp.getLong("tank_fuel_bits", Double.doubleToRawLongBits(0.0)));
+        lastFuelPct = sp.getFloat("last_fuel_pct", -1f);
         loaded = true;
     }
 
@@ -126,10 +135,27 @@ public final class HudSlots {
             .putBoolean("ac_eco_en", acEcoEnabled)
             .putInt("ac_eco_max_c", acEcoMaxIceTempC)
             .putInt("ac_eco_ovr_blw", acEcoOverrideBlower)
+            .putBoolean("ac_eco_prot_def", acEcoProtectDefrost)
             .putBoolean("ac_oh_en", acOverheatEnabled)
             .putInt("ac_oh_on_c", acOverheatOnC)
             .putInt("ac_oh_off_c", acOverheatOffC)
             .apply();
+    }
+
+    public static void saveTank(Context ctx) {
+        if (ctx == null) return;
+        SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        sp.edit()
+            .putLong("tank_dist_bits", Double.doubleToRawLongBits(tankDistKm))
+            .putLong("tank_fuel_bits", Double.doubleToRawLongBits(tankFuelL))
+            .putFloat("last_fuel_pct", lastFuelPct)
+            .apply();
+    }
+
+    public static void resetTank(Context ctx) {
+        tankDistKm = 0.0;
+        tankFuelL = 0.0;
+        saveTank(ctx);
     }
 
     // ---- Shared eCVT physics calculations ----
