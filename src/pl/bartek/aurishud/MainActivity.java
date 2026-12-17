@@ -125,6 +125,14 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 tripDialog.setMessage(buildTripText());
             }
             HudPopups.refreshActive();
+            if (ObdService.DATA.refuelPending && !HudPopups.isShowing() && !isFinishing()) {
+                HudPopups.showRefuelConfirm(MainActivity.this, new Runnable() {
+                    @Override public void run() {
+                        if (hudView != null) hudView.invalidate();
+                        HudOverlay.forceRedraw();
+                    }
+                });
+            }
             handler.postDelayed(this, 150); // ~6.7 Hz poll, redraws only on change or 2 Hz heartbeat
         }
     };

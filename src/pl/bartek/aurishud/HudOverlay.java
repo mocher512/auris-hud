@@ -65,6 +65,11 @@ public final class HudOverlay extends View {
                     lastDrawMs = now;
                     invalidate();
                 }
+                if (ObdService.DATA.refuelPending && !HudPopups.isShowing()) {
+                    HudPopups.showRefuelConfirm(getContext().getApplicationContext(), new Runnable() {
+                        @Override public void run() { postInvalidate(); }
+                    });
+                }
             }
             h.postDelayed(this, 180);
         }

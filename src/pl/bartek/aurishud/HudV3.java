@@ -721,20 +721,21 @@ final class HudV3 {
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
         float bBodyH = r4Bot - bBodyTop;
-        // Nudge SOC slightly higher and Temp/Fan lower -> MUCH taller & wider kW mini-economizer pill!
-        float pillTop = bBodyTop + bBodyH * 0.30f;
-        float pillBot = pillTop + Math.max(28f, bBodyH * 0.25f);
-        float divY2 = r4Bot - 20f;
+        // Tight top gap under SOC% and low Temp/Fan right above divY2 -> MUCH taller & bigger +/-kW mini-economizer pill!
+        float divY2 = r4Bot - 18.5f;
+        float btCy = divY2 - 15.5f;
+        float pillTop = bBodyTop + bBodyH * 0.265f;
+        float pillBot = Math.max(pillTop + 26f, btCy - 17.5f);
 
         // 1. Big SOC %
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 16f, Math.min(41f, (pillTop - bBodyTop) * 0.98f), tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 16f, Math.min(39f, (pillTop - bBodyTop) * 1.08f), tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
         float pctW = (live && d.socPct > 0.5f) ? 10.5f : 0f;
         float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
-        float socBase = (bBodyTop + pillTop) * 0.5f + socSize * 0.36f;
+        float socBase = (bBodyTop + pillTop) * 0.5f + socSize * 0.35f;
         text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
         if (live && d.socPct > 0.5f) {
             text(c, "%", sx + snW + 0.5f, socBase, 12f, socCol, Paint.Align.LEFT, tfBlack);
@@ -790,8 +791,8 @@ final class HudV3 {
             limitFrac = (batKw >= 0f) ? clamp01(batKw / ccl) : clamp01((-batKw) / dcl);
         }
         int bkwTxtCol = !live ? LBL : (limitFrac >= 0.88f ? 0xFFFF6B6B : (limitFrac >= 0.65f ? 0xFFFFE066 : 0xFFFFFFFF));
-        float bkwSz = fit("+27,0", pw - 13f, Math.min(23.5f, (pillBot - pillTop) * 0.82f), tfBlack);
-        float kwUnitSz = bkwSz * 0.36f;
+        float bkwSz = fit("+9,9", pw - 11f, Math.min(34f, (pillBot - pillTop) * 0.88f), tfBlack);
+        float kwUnitSz = bkwSz * 0.34f;
         pText.setTypeface(tfBlack);
         pText.setTextSize(bkwSz);
         float bkwW = pText.measureText(bkwNum);
@@ -802,8 +803,7 @@ final class HudV3 {
         drawOutlinedTextCol(c, bkwNum, bkwStart, bkwBase, bkwSz, Paint.Align.LEFT, bkwTxtCol);
         drawOutlinedTextCol(c, "kW", bkwStart + bkwW + 0.8f, bkwBase, kwUnitSz, Paint.Align.LEFT, 0xFFCFD8DC);
 
-        // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan (nudged cleanly down toward divY2)
-        float btCy = (pillBot + divY2) * 0.5f + 1.0f;
+        // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan (tucked right above divY2!)
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
@@ -908,18 +908,42 @@ final class HudV3 {
 
         float bw = x2 - x1;
         float bh = y2 - y1;
-        // Maximize font size according to how many items are enabled, always anchored to worst-case templates (ZERO jumping!)
-        float maxByH = (cnt == 1) ? Math.min(28f, bh * 0.78f)
-            : ((cnt == 2) ? Math.min(23.5f, bh * 0.70f) : Math.min(19.5f, bh * 0.62f));
-        String worstTpl = (cnt == 1) ? "15,5 L/100" : ((cnt == 2) ? "120KM   15,5L/100" : "120KM 15,5L/100 η38%");
-        float numSz = fit(worstTpl, bw - 10f, maxByH, tfBlack);
-        // Scale down only if 3-item template needs more room; for 1-2 items keep huge digits + crisp small units
-        if (cnt == 3) numSz = Math.min(19.5f, bh * 0.62f);
+        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
+
+        // Measure TRUE rendered width per 1px of numSz (digits at 1.0x, units at ~0.40x) using worst-case fixed templates!
+        // This guarantees ZERO jumping AND true auto-maximization when 1 or 2 items are unchecked!
+        float refSz = 20f;
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(refSz);
+        float wHpNum = pText.measureText("136");
+        float wFuelInt = pText.measureText("99");
+        float wFuelFrac = pText.measureText(",9");
+        float wEtaNum = pText.measureText("99");
+        pText.setTextSize(refSz * 0.42f);
+        float wHpUnit = pText.measureText(hpUnit);
+        float wPct = pText.measureText("%");
+        pText.setTextSize(refSz * 0.42f * 0.90f);
+        float wFuelUnit = pText.measureText("L/100");
+        pText.setTextSize(refSz * 0.42f * 1.15f);
+        float wEtaSym = pText.measureText("η");
+
+        float hpSlotRef   = wHpNum + 1.2f + wHpUnit;
+        float fuelSlotRef = wFuelInt + wFuelFrac + 1.2f + wFuelUnit;
+        float etaSlotRef  = wEtaSym + 1.2f + wEtaNum + 0.8f + wPct;
+
+        float totalRef = (showHp ? hpSlotRef : 0f) + (showFuel ? fuelSlotRef : 0f) + (showEta ? etaSlotRef : 0f);
+        float padX = (cnt == 1) ? 10f : 8f;
+        float minGap = (cnt == 1) ? 0f : ((cnt == 2) ? 10f : 5f);
+        float availW = Math.max(20f, bw - padX - minGap * (cnt - 1));
+        float maxByW = refSz * (availW / Math.max(1f, totalRef));
+        float maxByH = (cnt == 1) ? (bh * 0.86f)
+            : ((cnt == 2) ? (bh * 0.76f) : Math.min(20.5f, bh * 0.64f));
+        float numSz = Math.min(maxByW, maxByH);
         float unitSz = numSz * 0.42f;
+        float scale = numSz / refSz;
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
 
         // Compute live values
-        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
         int hpVal = 0;
         String hpSign = "";
         if (b.kind == K_METER) {
@@ -947,37 +971,53 @@ final class HudV3 {
             smoothEta = 0f;
         }
 
-        // Fixed anchor X positions based on enabled count (zero jumping!)
-        if (showHp && hpVal > 0) {
-            float hpUnitX = (cnt == 1) ? (x1 + bw * 0.54f) : ((cnt == 2) ? (x1 + bw * 0.32f) : (x1 + bw * 0.225f));
-            drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
-            drawOutlinedText(c, hpUnit, hpUnitX + 1.0f, baseY, unitSz, Paint.Align.LEFT);
+        // Distribute enabled fixed-width slots evenly across the bar (100% fixed anchors, ZERO jumping!)
+        float hpSlotW   = showHp ? hpSlotRef * scale : 0f;
+        float fuelSlotW = showFuel ? fuelSlotRef * scale : 0f;
+        float etaSlotW  = showEta ? etaSlotRef * scale : 0f;
+        float usedW = hpSlotW + fuelSlotW + etaSlotW;
+        float curX;
+        float gap;
+        if (cnt == 1) {
+            curX = x1 + (bw - usedW) * 0.5f;
+            gap = 0f;
+        } else {
+            float margin = Math.max(4f, (bw - usedW) / (cnt + 1f));
+            gap = margin;
+            curX = x1 + margin;
+        }
+
+        if (showHp) {
+            float hpUnitX = curX + wHpNum * scale;
+            if (hpVal > 0) {
+                drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
+                drawOutlinedText(c, hpUnit, hpUnitX + 1.2f * scale, baseY, unitSz, Paint.Align.LEFT);
+            }
+            curX += hpSlotW + gap;
         }
 
         if (showFuel) {
-            float commaX;
-            if (cnt == 1) commaX = x1 + bw * 0.44f;
-            else if (cnt == 2) commaX = showHp ? (x1 + bw * 0.68f) : (x1 + bw * 0.26f);
-            else commaX = x1 + bw * 0.46f;
+            float commaX = curX + wFuelInt * scale;
             drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
             String frac = "," + tenths;
             drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
             pText.setTypeface(tfBlack);
             pText.setTextSize(numSz);
             float fracW = pText.measureText(frac);
-            drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
+            drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f * scale, baseY, unitSz * 0.90f, Paint.Align.LEFT);
+            curX += fuelSlotW + gap;
         }
 
         if (showEta && dispEta > 0) {
-            float rx = (cnt == 1) ? (x1 + bw * 0.62f) : (x2 - 4f);
+            float rx = curX + etaSlotW;
             drawOutlinedText(c, "%", rx, baseY, unitSz, Paint.Align.RIGHT);
             pText.setTextSize(unitSz);
             float pctW = pText.measureText("%");
             String etaNum = String.valueOf(dispEta);
-            drawOutlinedText(c, etaNum, rx - pctW - 0.6f, baseY, numSz, Paint.Align.RIGHT);
+            drawOutlinedText(c, etaNum, rx - pctW - 0.8f * scale, baseY, numSz, Paint.Align.RIGHT);
             pText.setTextSize(numSz);
             float enW = pText.measureText(etaNum);
-            drawOutlinedText(c, "η", rx - pctW - enW - 1.2f, baseY, unitSz * 1.15f, Paint.Align.RIGHT);
+            drawOutlinedText(c, "η", rx - pctW - enW - 1.2f * scale, baseY, unitSz * 1.15f, Paint.Align.RIGHT);
         }
     }
 

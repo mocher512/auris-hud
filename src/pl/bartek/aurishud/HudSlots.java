@@ -130,6 +130,7 @@ public final class HudSlots {
     public static volatile double tankDistKm = 0.0;
     public static volatile double tankFuelL = 0.0;
     public static volatile float lastFuelPct = -1f;
+    public static volatile long lastRefuelEpochMs = 0L;
 
     private static volatile boolean loaded = false;
 
@@ -170,6 +171,7 @@ public final class HudSlots {
         tankDistKm = Double.longBitsToDouble(sp.getLong("tank_dist_bits", Double.doubleToRawLongBits(0.0)));
         tankFuelL = Double.longBitsToDouble(sp.getLong("tank_fuel_bits", Double.doubleToRawLongBits(0.0)));
         lastFuelPct = sp.getFloat("last_fuel_pct", -1f);
+        lastRefuelEpochMs = sp.getLong("last_refuel_ms", 0L);
         loaded = true;
     }
 
@@ -216,13 +218,21 @@ public final class HudSlots {
             .putLong("tank_dist_bits", Double.doubleToRawLongBits(tankDistKm))
             .putLong("tank_fuel_bits", Double.doubleToRawLongBits(tankFuelL))
             .putFloat("last_fuel_pct", lastFuelPct)
+            .putLong("last_refuel_ms", lastRefuelEpochMs)
             .apply();
     }
 
     public static void resetTank(Context ctx) {
         tankDistKm = 0.0;
         tankFuelL = 0.0;
+        lastRefuelEpochMs = System.currentTimeMillis();
         saveTank(ctx);
+    }
+
+    public static String formatLastRefuelDate() {
+        if (lastRefuelEpochMs <= 0L) return "";
+        return new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
+            .format(new java.util.Date(lastRefuelEpochMs));
     }
 
     // ---- Shared eCVT physics calculations ----

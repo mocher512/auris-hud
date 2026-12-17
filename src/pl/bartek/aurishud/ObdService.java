@@ -626,15 +626,16 @@ public class ObdService extends Service {
                     if (flByte >= 0 && flByte <= 255) {
                         float pct = (flByte * 100f) / 255f;
                         DATA.fuelLevelPct = pct;
-                        if (HudSlots.lastFuelPct >= 0f && pct >= HudSlots.lastFuelPct + 10f) {
-                            HudSlots.tankDistKm = 0.0;
-                            HudSlots.tankFuelL = 0.0;
+                        if (!DATA.refuelPending && HudSlots.lastFuelPct >= 0f && pct >= HudSlots.lastFuelPct + 10f) {
+                            DATA.refuelOldPct = HudSlots.lastFuelPct;
+                            DATA.refuelNewPct = pct;
+                            DATA.refuelAddedLiters = Math.max(0f, (pct - HudSlots.lastFuelPct) * 0.45f);
+                            DATA.refuelPending = true;
                             DATA.refuelDetected = true;
-                        }
-                        if (HudSlots.lastFuelPct < 0f || DATA.speedKmh < 5 || Math.abs(pct - HudSlots.lastFuelPct) < 8f) {
+                        } else if (!DATA.refuelPending && (HudSlots.lastFuelPct < 0f || DATA.speedKmh < 5 || Math.abs(pct - HudSlots.lastFuelPct) < 8f)) {
                             HudSlots.lastFuelPct = pct;
+                            HudSlots.saveTank(this);
                         }
-                        HudSlots.saveTank(this);
                         lastTankSave = now;
                     }
                     // Catalyst temp (013C): 2 bytes (A*256+B)/10 - 40
