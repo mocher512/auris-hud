@@ -32,6 +32,7 @@ public class HudView extends View {
         void onSocCardClick();
         void onTempsCardClick();
         void onEcvtClick();
+        void onEcvt2Click();
         void onTripSummaryClick();
         void onCabinAcClick();
     }
@@ -50,6 +51,7 @@ public class HudView extends View {
     private final RectF cardTempsRect = new RectF();
     private final RectF cardRpmRect = new RectF();
     private final RectF cardPowerRect = new RectF();
+    private final RectF cardPower2Rect = new RectF();
     private final RectF btnBt = new RectF();
     private final RectF btnDtc = new RectF();
     private final RectF btnFan = new RectF();
@@ -115,6 +117,7 @@ public class HudView extends View {
             cardTempsRect.set(v3.hitTemps);
             cardRpmRect.set(v3.hitRpm);
             cardPowerRect.set(v3.hitPower);
+            cardPower2Rect.set(v3.hitPower2);
             btnBt.set(v3.hitOpt);
             btnDtc.set(v3.hitDtc);
             btnFan.set(v3.hitFan);
@@ -1542,6 +1545,9 @@ public class HudView extends View {
             } else if (btnLog.contains(x, y)) {
                 listener.onLogButtonClick();
                 return true;
+            } else if (cardPower2Rect.contains(x, y)) {
+                listener.onEcvt2Click();
+                return true;
             } else if (cardRpmRect.contains(x, y) || cardPowerRect.contains(x, y)) {
                 listener.onEcvtClick();
                 return true;
@@ -1570,6 +1576,7 @@ public class HudView extends View {
         if (btnLog.contains(x, y)) return btnLog;
         if (cardRpmRect.contains(x, y)) return cardRpmRect;
         if (cardPowerRect.contains(x, y)) return cardPowerRect;
+        if (cardPower2Rect.contains(x, y)) return cardPower2Rect;
         if (cardSpeedRect.contains(x, y)) return cardSpeedRect;
         if (cardBrakeRect.contains(x, y)) return cardBrakeRect;
         if (cardSocRect.contains(x, y)) return cardSocRect;

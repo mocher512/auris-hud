@@ -55,6 +55,7 @@ public final class HudSlots {
 
     public static volatile int rpmSource = RPM_ICE;
     public static volatile int pwrSource = PWR_BAT_KW;
+    public static volatile int pwrSource2 = PWR_VEH_NM;
     public static volatile int fuelSource = FUEL_AVG;
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
@@ -93,6 +94,7 @@ public final class HudSlots {
         SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         rpmSource = sp.getInt("rpm", RPM_ICE);
         pwrSource = sp.getInt("pwr", PWR_BAT_KW);
+        pwrSource2 = sp.getInt("pwr2", PWR_VEH_NM);
         fuelSource = sp.getInt("fuel", FUEL_AVG);
         tempSource = sp.getInt("temp", TEMP_ICE);
         floatingEnabled = sp.getBoolean("floating", true);
@@ -124,6 +126,7 @@ public final class HudSlots {
         sp.edit()
             .putInt("rpm", rpmSource)
             .putInt("pwr", pwrSource)
+            .putInt("pwr2", pwrSource2)
             .putInt("fuel", fuelSource)
             .putInt("temp", tempSource)
             .putBoolean("floating", floatingEnabled)

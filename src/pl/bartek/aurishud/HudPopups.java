@@ -620,6 +620,10 @@ public final class HudPopups {
     // 3. eCVT MATRIX POPUP (fullscreen / non-overlapping, huge live digits + big vector icons!)
     // =========================================================================
     public static void showEcvt(final Context act, final Runnable onChanged) {
+        showEcvt(act, onChanged, 0);
+    }
+
+    public static void showEcvt(final Context act, final Runnable onChanged, final int targetSlot) {
         final boolean isOverlay = !(act instanceof Activity);
         final int[] b = computePopupBounds(act, isOverlay);
         boolean wide = b[2] >= dp(act, 480);
@@ -736,7 +740,8 @@ public final class HudPopups {
                 } else if (c > 0) {
                     cell.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
-                            HudSlots.pwrSource = pwrIds[rr][cc - 1];
+                            if (targetSlot == 1) HudSlots.pwrSource2 = pwrIds[rr][cc - 1];
+                            else HudSlots.pwrSource = pwrIds[rr][cc - 1];
                             HudSlots.save(act);
                             dismissActive();
                             if (onChanged != null) onChanged.run();
@@ -751,7 +756,8 @@ public final class HudPopups {
         // Bottom row: Battery HV kW button + Close
         final TextView batBtn = addCloseBtn(act, root, "🔋 Moc baterii HV (kW)", new Runnable() {
             @Override public void run() {
-                HudSlots.pwrSource = HudSlots.PWR_BAT_KW;
+                if (targetSlot == 1) HudSlots.pwrSource2 = HudSlots.PWR_BAT_KW;
+                else HudSlots.pwrSource = HudSlots.PWR_BAT_KW;
                 HudSlots.save(act);
                 dismissActive();
                 if (onChanged != null) onChanged.run();
@@ -776,12 +782,13 @@ public final class HudPopups {
                     { fmtInt(wRpm), fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))) }
                 };
 
+                int activePwr = (targetSlot == 1) ? HudSlots.pwrSource2 : HudSlots.pwrSource;
                 for (int r = 0; r < 5; r++) {
                     for (int c = 0; c < 4; c++) {
                         cells[r][c].setText(txt[r][c]);
                         boolean sel = (c == 0)
                             ? (rpmIds[r] >= 0 && rpmIds[r] == HudSlots.rpmSource)
-                            : (pwrIds[r][c - 1] == HudSlots.pwrSource);
+                            : (pwrIds[r][c - 1] == activePwr);
                         int bg = sel ? (c == 0 ? 0xFF1D1433 : 0xFF0D2B1C) : 0xFF0D141F;
                         int bd = sel ? (c == 0 ? 0xFFA78BFA : 0xFF00E676) : 0xFF28374E;
                         int tc = (c == 0 && r == 0) ? 0xFF475569
@@ -792,7 +799,7 @@ public final class HudPopups {
                     }
                 }
                 if (batBtn != null) {
-                    boolean batSel = (HudSlots.pwrSource == HudSlots.PWR_BAT_KW);
+                    boolean batSel = (activePwr == HudSlots.PWR_BAT_KW);
                     float bkw = -d.hvPowerKw;
                     batBtn.setText("🔋 Bateria HV (" + fmtDec(bkw) + " kW)");
                     batBtn.setBackground(box(batSel ? 0xFF0D2B1C : 0xFF182230, batSel ? 0xFF00E676 : 0xFF334155, dp(act, 8), dp(act, batSel ? 2 : 1)));

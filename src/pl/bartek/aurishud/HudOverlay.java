@@ -479,8 +479,10 @@ public final class HudOverlay extends View {
                     android.widget.Toast.makeText(app, "Statystyki trasy wyzerowane", android.widget.Toast.LENGTH_SHORT).show();
                 }
             }, redraw);
+        } else if (v3.hitPower2.contains(x, y)) {
+            HudPopups.showEcvt(app, redraw, 1);
         } else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) {
-            HudPopups.showEcvt(app, redraw);
+            HudPopups.showEcvt(app, redraw, 0);
         } else if (v3.hitSoc.contains(x, y)) {
             if (ObdService.DATA.connected && !HudSlots.demoMode) {
                 try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK)); } catch (Exception ignored) {}

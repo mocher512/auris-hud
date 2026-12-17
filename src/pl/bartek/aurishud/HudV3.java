@@ -51,6 +51,7 @@ final class HudV3 {
     final RectF hitCoach = new RectF();
     final RectF hitRpm = new RectF();
     final RectF hitPower = new RectF();
+    final RectF hitPower2 = new RectF();
     final RectF hitFuel = new RectF();
     final RectF hitSoc = new RectF();
     final RectF hitTemps = new RectF();
@@ -191,8 +192,10 @@ final class HudV3 {
                 && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
             if (idleCheck) {
                 b.pal = AMBER;
-                b.word = fun ? "ZGAŚ!" : "CHECK";
-                b.kind = K_TEXT;
+                b.word = "CHECK";
+                b.kind = K_METER;
+                b.barFrac = 0.25f;
+                b.barCol = 0xFFFFC400;
                 b.line1 = "S3→S4 (~10 s)";
                 b.line2 = d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C") : "";
                 return b;
@@ -462,21 +465,23 @@ final class HudV3 {
         float barTop = r2Bot + 8f, barBot = botY - 10f;
         drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
-        // 3. Right telemetry panel (3 clickable numerical slots on LEFT + Battery icon on RIGHT)
+        // 3. Right telemetry panel (4 clickable numerical slots on LEFT + slimmer 74px Battery icon on RIGHT)
         roundBox(c, rightX1, topY, rightX2, botY, 12f, CARD, CARD_BD, 1.5f);
-        float rxIn1 = rightX1 + 8f, rxIn2 = rightX2 - 8f;
-        float ryIn1 = topY + 8f, ryIn2 = botY - 8f;
-        float batW = Math.min(84f, (rxIn2 - rxIn1) * 0.48f);
-        float sx1 = rxIn1, sx2 = rxIn2 - batW - 6f;
+        float rxIn1 = rightX1 + 7f, rxIn2 = rightX2 - 7f;
+        float ryIn1 = topY + 7f, ryIn2 = botY - 7f;
+        float batW = Math.min(76f, (rxIn2 - rxIn1) * 0.44f);
+        float sx1 = rxIn1, sx2 = rxIn2 - batW - 5f;
         float bx1 = rxIn2 - batW, bx2 = rxIn2;
 
-        float slotH = (ryIn2 - ryIn1) / 3f;
-        drawPowerSlot(c, sx1, ryIn1, sx2, ryIn1 + slotH, d, live);
-        setHitC(hitPower, sx1, ryIn1, sx2, ryIn1 + slotH);
-        drawFuelSlot(c, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH, d, live);
-        setHitC(hitFuel, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH);
-        drawTempSlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn2, d, live);
-        setHitC(hitTemps, sx1, ryIn1 + 2f * slotH, sx2, ryIn2 + 4f);
+        float slotH = (ryIn2 - ryIn1) / 4f;
+        drawPowerSlot(c, sx1, ryIn1, sx2, ryIn1 + slotH, d, live, HudSlots.pwrSource2);
+        setHitC(hitPower2, sx1, ryIn1, sx2, ryIn1 + slotH);
+        drawPowerSlot(c, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH, d, live, HudSlots.pwrSource);
+        setHitC(hitPower, sx1, ryIn1 + slotH, sx2, ryIn1 + 2f * slotH);
+        drawFuelSlot(c, sx1, ryIn1 + 2f * slotH, sx2, ryIn1 + 3f * slotH, d, live);
+        setHitC(hitFuel, sx1, ryIn1 + 2f * slotH, sx2, ryIn1 + 3f * slotH);
+        drawTempSlot(c, sx1, ryIn1 + 3f * slotH, sx2, ryIn2, d, live);
+        setHitC(hitTemps, sx1, ryIn1 + 3f * slotH, sx2, ryIn2 + 4f);
 
         float capW = 26f, capH = 6f;
         float bBodyTop = ryIn1 + capH;
@@ -576,7 +581,7 @@ final class HudV3 {
             roundBox(c, 0.5f, 0.5f, COMPACT_W - 0.5f, effH - 0.5f, 14f, outerBg, 0xFF2B3A4D, 1.5f);
         }
 
-        float pad = 5f, gap = 5f, btnH = 43f;
+        float pad = 5f, gap = 5f, btnH = 31f;
         float bandTop = pad, bandBot = effH - pad - gap - btnH;
         float botTop = bandBot + gap, botBot = effH - pad;
 
@@ -722,35 +727,35 @@ final class HudV3 {
         }
         setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
-        // ===== ROW 3: Thick Coach Bar (keeps economizer visible during warm-up & overheat!) =====
-        float extraH = Math.max(0f, (y2 - y1) - 272f);
-        float barTop = r2Bot + 4f, barBot = barTop + 32f + extraH;
+        // ===== ROW 3: Taller Coach Bar (tighter gap below RPM/thumb -> 37px tall in 195x330!) =====
+        float extraH = Math.max(0f, (y2 - y1) - 284f);
+        float barTop = r2Bot + 1f, barBot = barTop + 37f + extraH;
         lastBarBotPx = oy + barBot * scale;
         drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
-        // ===== ROW 4: Left = 3 Big Numerical Slots (Power + Avg Fuel + Temp) | Right = Battery Icon =====
-        float r4Top = barBot + 7f;
-        float r4Bot = y2 - 6f;
+        // ===== ROW 4: Left = 4 Big Numerical Slots | Right = Slimmer 74px Battery Icon =====
+        float r4Top = barBot + 5f;
+        float r4Bot = y2 - 5f;
 
-        // -- Left 3-row Stack: Power/Torque | Avg Fuel/Trip | Temperature --
-        float bx1 = ix2 - 82f, bx2 = ix2;
-        float rx1 = ix1, rx2 = bx1 - 5f;
-        float slotH = (r4Bot - r4Top) / 3f;
+        // -- Left 4-row Stack: Power/Torque 1 | Power/Torque 2 | Avg Fuel | Temperature --
+        float bx1 = ix2 - 74f, bx2 = ix2;
+        float rx1 = ix1, rx2 = bx1 - 4f;
+        float slotH = (r4Bot - r4Top) / 4f;
 
-        // Slot 1 (top-left): Power / Torque with prefix mini-column (icon / sign-gap / unit) + BIG number
-        drawPowerSlot(c, rx1, r4Top, rx2, r4Top + slotH, d, live);
-        setHitC(hitPower, rx1, r4Top, rx2, r4Top + slotH);
+        drawPowerSlot(c, rx1, r4Top, rx2, r4Top + slotH, d, live, HudSlots.pwrSource2);
+        setHitC(hitPower2, rx1, r4Top, rx2, r4Top + slotH);
 
-        // Slot 2 (mid-left): Fuel / Trip (default: AVG L/100) + BIG number
-        drawFuelSlot(c, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH, d, live);
-        setHitC(hitFuel, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH);
+        drawPowerSlot(c, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH, d, live, HudSlots.pwrSource);
+        setHitC(hitPower, rx1, r4Top + slotH, rx2, r4Top + 2f * slotH);
 
-        // Slot 3 (bot-left): Temperature with vector engine icon + BIG color-coded number
-        drawTempSlot(c, rx1, r4Top + 2f * slotH, rx2, r4Bot, d, live);
-        setHitC(hitTemps, rx1, r4Top + 2f * slotH, rx2, r4Bot + 4f);
+        drawFuelSlot(c, rx1, r4Top + 2f * slotH, rx2, r4Top + 3f * slotH, d, live);
+        setHitC(hitFuel, rx1, r4Top + 2f * slotH, rx2, r4Top + 3f * slotH);
 
-        // -- Battery Icon on RIGHT (width 82 logical px) --
-        float capW = 26f, capH = 6f;
+        drawTempSlot(c, rx1, r4Top + 3f * slotH, rx2, r4Bot, d, live);
+        setHitC(hitTemps, rx1, r4Top + 3f * slotH, rx2, r4Bot + 4f);
+
+        // -- Slimmer 74px Battery Icon on RIGHT (tight margins -> more room for left slots!) --
+        float capW = 24f, capH = 6f;
         float bBodyTop = r4Top + capH;
         int socCol = !live ? LBL : (d.socPct < 45f ? 0xFFFF6B6B
             : (d.socPct < 50f ? AMBER[2]
@@ -770,51 +775,51 @@ final class HudV3 {
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
         // Big SOC% inside upper part of battery shell
+        float bBodyH = r4Bot - bBodyTop;
+        float divY = bBodyTop + bBodyH * 0.41f;
+        float divY2 = r4Bot - 26f;
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socBase = bBodyTop + 40f;
-        float socSize = fit(socNum, (bx2 - bx1) - 18f, 44f, tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 15f, 44f, tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
-        float pctW = (live && d.socPct > 0.5f) ? 11f : 0f;
+        float pctW = (live && d.socPct > 0.5f) ? 10.5f : 0f;
         float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
+        float socBase = (bBodyTop + divY) * 0.5f + socSize * 0.36f;
         text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
         if (live && d.socPct > 0.5f) {
-            text(c, "%", sx + snW + 1f, socBase, 13f, socCol, Paint.Align.LEFT, tfBlack);
+            text(c, "%", sx + snW + 0.5f, socBase, 12.5f, socCol, Paint.Align.LEFT, tfBlack);
         }
 
-        // Dividers inside battery shell (extra room for bigger temp, turbine fan, ambient & cabin!)
-        float divY = bBodyTop + 47f;
-        float divY2 = r4Bot - 25f;
+        // Dividers inside battery shell
         pFill.setColor(0x28FFFFFF);
-        c.drawRect(bx1 + 6f, divY, bx2 - 6f, divY + 1f, pFill);
+        c.drawRect(bx1 + 5f, divY, bx2 - 5f, divY + 1f, pFill);
 
-        // Middle inside battery shell: BIGGER Battery Temp (color-coded!) + BIGGER 6-blade Turbine Fan
+        // Middle inside battery shell: Battery Temp + Swept 6-blade Turbine Fan
         float btCy = (divY + divY2) * 0.5f;
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
-        float btSz = fit(btStr, 36f, 25.5f, tfBlack);
-        text(c, btStr, bx1 + 5f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
+        float btSz = fit(btStr, 31f, 25f, tfBlack);
+        text(c, btStr, bx1 + 4f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
-            text(c, "°", bx1 + 5f + btW, btCy - btSz * 0.14f, 12f, LBL, Paint.Align.LEFT, tfBlack);
+            text(c, "°", bx1 + 4f + btW, btCy - btSz * 0.14f, 11.5f, LBL, Paint.Align.LEFT, tfBlack);
         }
 
-        // Bigger swept 6-blade turbine fan icon (r=16.5!)
-        drawTurbineFan(c, bx2 - 19f, btCy, 16.5f, d);
+        drawTurbineFan(c, bx2 - 17.5f, btCy, 15.5f, d);
 
-        // Bigger bottom strip inside battery shell: Ambient (outside) + Intake (cabin)
+        // Bottom strip inside battery shell: Ambient (outside) + Intake (cabin)
         pFill.setColor(0x20FFFFFF);
-        c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
-        float ambCy = (divY2 + r4Bot) * 0.5f + 4.5f;
+        c.drawRect(bx1 + 5f, divY2, bx2 - 5f, divY2 + 1f, pFill);
+        float ambCy = (divY2 + r4Bot) * 0.5f + 4.2f;
         String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
         String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
         int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
-        text(c, ambTxt, bx1 + 3.5f, ambCy, 11.8f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
-        text(c, inVal, bx2 - 3.5f, ambCy, 11.8f, inCol, Paint.Align.RIGHT, tfBold);
+        text(c, ambTxt, bx1 + 2.5f, ambCy, 11.0f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
+        text(c, inVal, bx2 - 2.5f, ambCy, 11.0f, inCol, Paint.Align.RIGHT, tfBold);
         float inW = pText.measureText(inVal);
-        drawCabinIcon(c, bx2 - 3.5f - inW - 14f, ambCy - 10.5f, 13f, 10.5f, inCol);
+        drawCabinIcon(c, bx2 - 2.5f - inW - 12f, ambCy - 9.5f, 11.5f, 9.5f, inCol);
 
         setHitC(hitSoc, bx1, r4Top, bx2, divY);
         setHitC(hitFan, bx1, divY, bx2, divY2);
@@ -891,8 +896,9 @@ final class HudV3 {
     private void drawCoachBarFixed3Cols(Canvas c, float x1, float x2, float y1, float y2, ObdData d, Band b) {
         float bw = x2 - x1;
         float bh = y2 - y1;
-        float numSz = Math.min(15.5f, bh * 0.56f);
-        float unitSz = numSz * 0.62f;
+        // Bigger digits + smaller units so KM, instant fuel & η% pop at a glance with ZERO jumping!
+        float numSz = Math.min(19.5f, bh * 0.62f);
+        float unitSz = numSz * 0.42f;
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
 
         // 1. Left column: Horsepower (KM / HP)
@@ -907,42 +913,42 @@ final class HudV3 {
             hpVal = Math.round(Math.max(0f, -d.hvPowerKw) * 1.35962f);
             if (hpVal > 0) hpSign = "+";
         }
-        float hpUnitX = x1 + bw * 0.23f;
+        float hpUnitX = x1 + bw * 0.225f;
         if (hpVal > 0) {
             drawOutlinedText(c, hpSign + hpVal, hpUnitX, baseY, numSz, Paint.Align.RIGHT);
-            drawOutlinedText(c, hpUnit, hpUnitX + 1.2f, baseY, unitSz, Paint.Align.LEFT);
+            drawOutlinedText(c, hpUnit, hpUnitX + 1.0f, baseY, unitSz, Paint.Align.LEFT);
         }
 
-        // 2. Center column: Instant Fuel with PINNED decimal comma + small L/100 or L/h
+        // 2. Center column: Instant Fuel with PINNED decimal comma + tiny L/100 or L/h
         boolean iceOn = d.iceRpm >= 100;
         float fuelVal = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
         String fuelUnit = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
         int whole = (int) fuelVal;
         int tenths = Math.min(9, Math.max(0, Math.round((fuelVal - whole) * 10f)));
         if (tenths == 10) { whole++; tenths = 0; }
-        float commaX = x1 + bw * 0.495f;
+        float commaX = x1 + bw * 0.50f;
         drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
         String frac = "," + tenths;
         drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
         pText.setTypeface(tfBlack);
         pText.setTextSize(numSz);
         float fracW = pText.measureText(frac);
-        drawOutlinedText(c, fuelUnit, commaX + fracW + 1.2f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
+        drawOutlinedText(c, fuelUnit, commaX + fracW + 1.0f, baseY, unitSz * 0.90f, Paint.Align.LEFT);
 
         // 3. Right column: Live smoothed Efficiency η% pinned to right edge
         int rawEta = computeLiveEtaPct(d, b);
         if (rawEta > 0) {
             smoothEta = (smoothEta <= 1f) ? rawEta : (smoothEta * 0.65f + rawEta * 0.35f);
             int dispEta = Math.round(smoothEta);
-            float rx = x2 - 4f;
+            float rx = x2 - 3.5f;
             drawOutlinedText(c, "%", rx, baseY, unitSz, Paint.Align.RIGHT);
             pText.setTextSize(unitSz);
             float pctW = pText.measureText("%");
             String etaNum = String.valueOf(dispEta);
-            drawOutlinedText(c, etaNum, rx - pctW - 0.8f, baseY, numSz, Paint.Align.RIGHT);
+            drawOutlinedText(c, etaNum, rx - pctW - 0.6f, baseY, numSz, Paint.Align.RIGHT);
             pText.setTextSize(numSz);
             float enW = pText.measureText(etaNum);
-            drawOutlinedText(c, "η", rx - pctW - enW - 1.5f, baseY, unitSz * 1.05f, Paint.Align.RIGHT);
+            drawOutlinedText(c, "η", rx - pctW - enW - 1.2f, baseY, unitSz * 1.15f, Paint.Align.RIGHT);
         } else {
             smoothEta = 0f;
         }
@@ -981,8 +987,7 @@ final class HudV3 {
         c.drawText(txt, cx, cy, pText);
     }
 
-    private void drawPowerSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
-        int src = HudSlots.pwrSource;
+    private void drawPowerSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live, int src) {
         float val = 0f;
         String ico = "🔋";
         String unit = "kW";
@@ -1048,25 +1053,29 @@ final class HudV3 {
 
         // Left mini-column: icon slightly higher + unit directly underneath.
         // Only for 3-digit numbers does +/- tuck smoothly between the icon and unit!
-        float metaCx = x1 + 9f;
+        float metaCx = x1 + 8.5f;
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
-            drawEngineIcon(c, x1 + 1.5f, y1 + 1f, 15f, 11f, icoCol);
+            drawEngineIcon(c, x1 + 1f, y1 + 1f, 14f, 10.5f, icoCol);
         } else if (motorTag != null) {
-            drawMotorIcon(c, x1 + 1.5f, y1 + 0.5f, 15f, 13f, motorTag, icoCol);
+            drawMotorIcon(c, x1 + 1f, y1 + 0.5f, 14f, 12f, motorTag, icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 11.5f, 11f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 10.5f, 10f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        if (is3Digit && !sign.isEmpty()) {
-            text(c, sign, metaCx, (y1 + y2) * 0.5f + 4.5f, 13.5f, col, Paint.Align.CENTER, tfBlack);
-        }
-        text(c, unit, metaCx, y2 - 2f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, 7.6f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // Keep sign tucked between icon & unit on 3-digit values so the digits themselves are MAXIMALLY HUGE!
-        String disp = is3Digit ? numStr : (sign + numStr);
-        float numRoom = (x2 - x1) - 18f;
-        float numSz = fit("+8,8", numRoom, 35.5f, tfBlack);
-        text(c, disp, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        // Big digits aligned to right; big bold +/- sign sits right next to the digits (only its left 1/3 peeks into the icon/unit gap!)
+        float slotH = y2 - y1;
+        float numSz = fit("88,8", (x2 - x1) - 21f, Math.min(31.5f, slotH * 0.92f), tfBlack);
+        float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
+        text(c, numStr, x2, baseY, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        if (!sign.isEmpty()) {
+            pText.setTypeface(tfBlack);
+            pText.setTextSize(numSz);
+            float numW = pText.measureText(numStr);
+            float signSz = numSz * 0.68f;
+            text(c, sign, x2 - numW - 0.5f, (y1 + y2) * 0.5f + signSz * 0.36f, signSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+        }
     }
 
     private void drawFuelSlot(Canvas c, float x1, float y1, float x2, float y2, ObdData d, boolean live) {
@@ -1115,11 +1124,11 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 9f;
-        text(c, ico, metaCx, y1 + 13.5f, 12.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
-        float uSz = fit(unit, 22f, 8.2f, tfBlack);
-        text(c, unit, metaCx, y2 - 2f, uSz, LBL, Paint.Align.CENTER, tfBlack);
-        float numSz = fit("88,8", (x2 - x1) - 18f, 35.5f, tfBlack);
+        float metaCx = x1 + 8.5f;
+        text(c, ico, metaCx, y1 + 11.5f, 11f, live ? col : LBL, Paint.Align.CENTER, tfBold);
+        float uSz = fit(unit, 20f, 7.4f, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        float numSz = fit("88,8", (x2 - x1) - 19f, Math.min(32f, (y2 - y1) * 0.92f), tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
@@ -1157,21 +1166,21 @@ final class HudV3 {
                 }
                 break;
         }
-        float metaCx = x1 + 9.5f;
+        float metaCx = x1 + 8.5f;
         int icoCol = (live && t > -90) ? col : LBL;
         if (ico == null) {
-            drawEngineIcon(c, x1 + 1f, y1 + 3f, 17f, 13f, icoCol);
+            drawEngineIcon(c, x1 + 0.5f, y1 + 2f, 15.5f, 11.5f, icoCol);
         } else if ("CABIN".equals(ico)) {
-            drawCabinIcon(c, x1 + 1f, y1 + 3f, 17f, 13f, icoCol);
+            drawCabinIcon(c, x1 + 0.5f, y1 + 2f, 15.5f, 11.5f, icoCol);
         } else if ("M1".equals(ico) || "M2".equals(ico)) {
-            drawMotorIcon(c, x1 + 2f, y1 + 1f, 15f, 13f, ico.substring(1), icoCol);
+            drawMotorIcon(c, x1 + 1.5f, y1 + 1f, 14f, 12f, ico.substring(1), icoCol);
         } else {
-            text(c, ico, metaCx, y1 + 14f, 12.5f, icoCol, Paint.Align.CENTER, tfBold);
+            text(c, ico, metaCx, y1 + 11.5f, 11f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        text(c, "°C", metaCx, y2 - 3f, 8.5f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, "°C", metaCx, y2 - 1.5f, 7.6f, LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
-        float numSz = fit("888", (x2 - x1) - 18f, 36.5f, tfBlack);
+        float numSz = fit("888", (x2 - x1) - 19f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
     }
 

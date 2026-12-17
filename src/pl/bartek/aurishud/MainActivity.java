@@ -1613,7 +1613,17 @@ public class MainActivity extends Activity implements HudView.OnActionListener {
                 if (hudView != null) hudView.invalidate();
                 HudOverlay.forceRedraw();
             }
-        });
+        }, 0);
+    }
+
+    @Override
+    public void onEcvt2Click() {
+        HudPopups.showEcvt(this, new Runnable() {
+            @Override public void run() {
+                if (hudView != null) hudView.invalidate();
+                HudOverlay.forceRedraw();
+            }
+        }, 1);
     }
 
     private String buildTempsText() {
