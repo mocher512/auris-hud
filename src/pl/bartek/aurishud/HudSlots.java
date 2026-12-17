@@ -114,9 +114,15 @@ public final class HudSlots {
     public static volatile boolean floatingEnabled = true;
     public static volatile boolean floatingLandscape = false;
     public static volatile boolean oledProtect = false;
+    /** false = Bottom (portrait) / Left (landscape); true = Top (portrait) / Right (landscape). */
+    public static volatile boolean buttonsAltSide = false;
     public static volatile boolean demoMode = false;
-    /** 0 = PL (klasyczny), 1 = PL+ (DAJ MU / LŻEJ / PUŚĆ!), 2 = EN */
+    /** 0 = PL (klasyczny), 1 = PL+ (DAJ MU / LŻEJ / PUŚĆ!), 2 = EN, 3 = EN+ (SEND IT / EASY / BACK OFF!) */
     public static volatile int hudLang = 0;
+
+    public static boolean isEn() {
+        return hudLang >= 2;
+    }
     public static volatile int iceAlarmTempC = 95;
     public static volatile boolean autoLaunchZlink = true;
     /** 0 = Auto (floating->factory bar, split->custom grip), 1 = Factory bar, 2 = Custom grip (overscan -48) */
@@ -162,6 +168,7 @@ public final class HudSlots {
         floatingEnabled = sp.getBoolean("floating", true);
         floatingLandscape = sp.getBoolean("floating_land", false);
         oledProtect = sp.getBoolean("oled_protect", false);
+        buttonsAltSide = sp.getBoolean("btns_alt_side", false);
         demoMode = sp.getBoolean("demo_mode", false);
         hudLang = sp.getInt("hud_lang", 0);
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
@@ -205,6 +212,7 @@ public final class HudSlots {
             .putBoolean("floating", floatingEnabled)
             .putBoolean("floating_land", floatingLandscape)
             .putBoolean("oled_protect", oledProtect)
+            .putBoolean("btns_alt_side", buttonsAltSide)
             .putBoolean("demo_mode", demoMode)
             .putInt("hud_lang", hudLang)
             .putInt("ice_alarm_c", iceAlarmTempC)
@@ -322,61 +330,63 @@ public final class HudSlots {
     }
 
     public static String shortLabel(int id) {
-        if (id < 0) return "WYŁ";
+        boolean en = isEn();
+        if (id < 0) return en ? "OFF" : "WYŁ";
         switch (id) {
-            case CAT_PWR + PWR_BAT_KW:  return "Bateria kW";
-            case CAT_PWR + PWR_VEH_KW:  return "Układ kW";
-            case CAT_PWR + PWR_VEH_NM:  return "Koła Nm";
-            case CAT_PWR + PWR_VEH_HP:  return "Układ KM";
+            case CAT_PWR + PWR_BAT_KW:  return en ? "Battery kW" : "Bateria kW";
+            case CAT_PWR + PWR_VEH_KW:  return en ? "System kW" : "Układ kW";
+            case CAT_PWR + PWR_VEH_NM:  return en ? "Wheels Nm" : "Koła Nm";
+            case CAT_PWR + PWR_VEH_HP:  return en ? "System HP" : "Układ KM";
             case CAT_PWR + PWR_ICE_NM:  return "ICE Nm";
             case CAT_PWR + PWR_ICE_KW:  return "ICE kW";
-            case CAT_PWR + PWR_ICE_HP:  return "ICE KM";
+            case CAT_PWR + PWR_ICE_HP:  return en ? "ICE HP" : "ICE KM";
             case CAT_PWR + PWR_MG1_NM:  return "MG1 Nm";
             case CAT_PWR + PWR_MG1_KW:  return "MG1 kW";
-            case CAT_PWR + PWR_MG1_HP:  return "MG1 KM";
+            case CAT_PWR + PWR_MG1_HP:  return en ? "MG1 HP" : "MG1 KM";
             case CAT_PWR + PWR_MG2_NM:  return "MG2 Nm";
             case CAT_PWR + PWR_MG2_KW:  return "MG2 kW";
-            case CAT_PWR + PWR_MG2_HP:  return "MG2 KM";
-            case CAT_PWR + PWR_WHL_NM:  return "Koła Nm";
-            case CAT_PWR + PWR_WHL_KW:  return "Koła kW";
-            case CAT_PWR + PWR_WHL_HP:  return "Koła KM";
-            case CAT_PWR + PWR_ETA_SYS: return "η Układu";
-            case CAT_PWR + PWR_ETA_ICE: return "η Silnika";
+            case CAT_PWR + PWR_MG2_HP:  return en ? "MG2 HP" : "MG2 KM";
+            case CAT_PWR + PWR_WHL_NM:  return en ? "Wheels Nm" : "Koła Nm";
+            case CAT_PWR + PWR_WHL_KW:  return en ? "Wheels kW" : "Koła kW";
+            case CAT_PWR + PWR_WHL_HP:  return en ? "Wheels HP" : "Koła KM";
+            case CAT_PWR + PWR_ETA_SYS: return en ? "η System" : "η Układu";
+            case CAT_PWR + PWR_ETA_ICE: return en ? "η Engine" : "η Silnika";
             case CAT_PWR + PWR_ETA_EV:  return "η EV";
             case CAT_PWR + PWR_ETA_AUTO:return "η Auto";
-            case CAT_FUEL + FUEL_INST:    return "Spal. chw.";
-            case CAT_FUEL + FUEL_AVG:     return "Śr. trasy";
-            case CAT_FUEL + FUEL_TANK_AVG:return "Śr. z baku";
-            case CAT_FUEL + FUEL_TANK_L:  return "Bak (L)";
-            case CAT_FUEL + FUEL_TANK_PCT:return "Bak (%)";
-            case CAT_FUEL + FUEL_RANGE_KM:return "Zasięg km";
+            case CAT_FUEL + FUEL_INST:    return en ? "Inst. Fuel" : "Spal. chw.";
+            case CAT_FUEL + FUEL_AVG:     return en ? "Trip Avg" : "Śr. trasy";
+            case CAT_FUEL + FUEL_TANK_AVG:return en ? "Tank Avg" : "Śr. z baku";
+            case CAT_FUEL + FUEL_TANK_L:  return en ? "Tank (L)" : "Bak (L)";
+            case CAT_FUEL + FUEL_TANK_PCT:return en ? "Tank (%)" : "Bak (%)";
+            case CAT_FUEL + FUEL_RANGE_KM:return en ? "Range km" : "Zasięg km";
             case CAT_FUEL + FUEL_BSFC:    return "BSFC";
-            case CAT_FUEL + FUEL_ETA:     return "Śr. η%";
-            case CAT_FUEL + FUEL_EV_TIME: return "Czas EV%";
-            case CAT_TEMP + TEMP_ICE:     return "Temp. ICE";
-            case CAT_TEMP + TEMP_BAT:     return "Temp. HV";
-            case CAT_TEMP + TEMP_INTAKE:  return "Kabina °C";
-            case CAT_TEMP + TEMP_INV:     return "Inwerter";
-            case CAT_TEMP + TEMP_MG1:     return "Temp. MG1";
-            case CAT_TEMP + TEMP_MG2:     return "Temp. MG2";
-            case CAT_TEMP + TEMP_AMB:     return "Zewn. °C";
-            case CAT_TEMP + TEMP_CAT:     return "Kataliz.";
-            case DIAG_IGN:       return "Zapłon °";
-            case DIAG_AUX12V:    return "Aku 12V";
+            case CAT_FUEL + FUEL_ETA:     return en ? "Avg η%" : "Śr. η%";
+            case CAT_FUEL + FUEL_EV_TIME: return en ? "EV Time%" : "Czas EV%";
+            case CAT_TEMP + TEMP_ICE:     return en ? "ICE Temp" : "Temp. ICE";
+            case CAT_TEMP + TEMP_BAT:     return en ? "HV Temp" : "Temp. HV";
+            case CAT_TEMP + TEMP_INTAKE:  return en ? "Cabin °C" : "Kabina °C";
+            case CAT_TEMP + TEMP_INV:     return en ? "Inverter" : "Inwerter";
+            case CAT_TEMP + TEMP_MG1:     return "MG1 °C";
+            case CAT_TEMP + TEMP_MG2:     return "MG2 °C";
+            case CAT_TEMP + TEMP_AMB:     return en ? "Ambient" : "Zewn. °C";
+            case CAT_TEMP + TEMP_CAT:     return en ? "Catalyst" : "Kataliz.";
+            case DIAG_IGN:       return en ? "Ignition °" : "Zapłon °";
+            case DIAG_AUX12V:    return en ? "12V Aux" : "Aku 12V";
             case DIAG_EGR:       return "EGR %";
             case DIAG_STFT:      return "STFT %";
             case DIAG_LTFT:      return "LTFT %";
-            case DIAG_LOAD:      return "Obciąż. %";
-            case DIAG_PEDAL:     return "Gaz %";
-            case DIAG_HV_AMP:    return "Prąd HV";
-            case DIAG_HV_VOLT:   return "Napięcie";
-            case DIAG_REGEN_PCT: return "Reku %";
-            default: return "Parametr";
+            case DIAG_LOAD:      return en ? "Load %" : "Obciąż. %";
+            case DIAG_PEDAL:     return en ? "Pedal %" : "Gaz %";
+            case DIAG_HV_AMP:    return en ? "HV Amp" : "Prąd HV";
+            case DIAG_HV_VOLT:   return en ? "HV Volt" : "Napięcie";
+            case DIAG_REGEN_PCT: return en ? "Regen %" : "Reku %";
+            default: return en ? "Metric" : "Parametr";
         }
     }
 
-    /** Detailed Polish description for long-press info card (what it measures, includes/excludes, expected values). */
+    /** Detailed description for long-press info card (PL or EN depending on HudSlots.isEn()). */
     public static String[] describeParam(int id) {
+        if (isEn()) return describeParamEn(id);
         switch (id) {
             case CAT_PWR + PWR_VEH_KW:
             case CAT_PWR + PWR_VEH_HP:
@@ -539,6 +549,172 @@ public final class HudSlots {
                     + "• Cel: ≥85% czystego reku." };
             default:
                 return new String[] { shortLabel(id), "Parametr telemetryczny OBD-II." };
+        }
+    }
+
+    private static String[] describeParamEn(int id) {
+        switch (id) {
+            case CAT_PWR + PWR_VEH_KW:
+            case CAT_PWR + PWR_VEH_HP:
+                return new String[] { "System Power (ICE + HV)",
+                    "Combined input power from the petrol engine and HV battery (ICE + HV).\n\n"
+                    + "• Includes: ICE crankshaft power, HV battery draw (incl. A/C compressor & 12V DC-DC), and eCVT/inverter losses.\n"
+                    + "• Excludes: compression engine braking (B mode).\n"
+                    + "• Typical values: 0–136 HP (0–100 kW); steady cruising 15–45 HP." };
+            case CAT_PWR + PWR_WHL_NM:
+            case CAT_PWR + PWR_VEH_NM:
+            case CAT_PWR + PWR_WHL_KW:
+            case CAT_PWR + PWR_WHL_HP:
+                return new String[] { "Wheel Drive (Wheels Nm / kW / HP)",
+                    "Pure mechanical power / torque delivered to the axles (calculated from PSD gearing and MG1/MG2).\n\n"
+                    + "• Includes: actual propulsion AND negative braking power (both regen and B-mode engine braking!).\n"
+                    + "• Excludes: A/C & 12V draw and inverter/gearbox losses (always 0 at standstill).\n"
+                    + "• Typical values: +10..+90 kW drive; −5..−35 kW regen / B-mode." };
+            case CAT_PWR + PWR_ICE_NM:
+            case CAT_PWR + PWR_ICE_KW:
+            case CAT_PWR + PWR_ICE_HP:
+                return new String[] { "2ZR-FXE Petrol Engine (ICE)",
+                    "Mechanical torque / power at the ICE crankshaft, derived from the fixed PSD planetary ratio (ICE_Nm = −3.6 × MG1_Nm).\n\n"
+                    + "• Includes: pure mechanical engine output (independent of inverter/battery efficiency).\n"
+                    + "• Typical values: max 99 HP (73 kW), 142 Nm; peak efficiency sweet spot is ~15–32 kW." };
+            case CAT_PWR + PWR_MG1_NM:
+            case CAT_PWR + PWR_MG1_KW:
+            case CAT_PWR + PWR_MG1_HP:
+                return new String[] { "Generator / Starter MG1",
+                    "Electric machine coupled to the PSD sun gear. Starts ICE, controls engine RPM (eCVT), and generates power for MG2/HV battery.\n\n"
+                    + "• Positive (+) = generating electricity; negative (−) = motoring (cranking ICE / overdrive).\n"
+                    + "• Typical values: 0..+25 kW during normal petrol acceleration." };
+            case CAT_PWR + PWR_MG2_NM:
+            case CAT_PWR + PWR_MG2_KW:
+            case CAT_PWR + PWR_MG2_HP:
+                return new String[] { "Traction Motor MG2",
+                    "Main electric traction motor driving the wheels and recovering energy during braking.\n\n"
+                    + "• Positive (+) = propulsion; negative (−) = regenerative braking.\n"
+                    + "• Typical values: max 82 HP (60 kW) / 207 Nm; regen braking up to ~−27 kW." };
+            case CAT_PWR + PWR_BAT_KW:
+                return new String[] { "HV Traction Battery Power (kW)",
+                    "Live electrical power at the NiMH battery terminals (V × I from sensor 2198).\n\n"
+                    + "• Sign: − = discharging (EV drive/assist), + = charging (regen/ICE).\n"
+                    + "• Includes: HV A/C compressor and 12V DC-DC converter load.\n"
+                    + "• Typical values: DCL/CCL limits around −27..+25 kW." };
+            case CAT_PWR + PWR_ETA_SYS:
+                return new String[] { "Whole-Drivetrain Efficiency (η System)",
+                    "Real tank-and-battery-to-wheel efficiency: mechanical wheel power ÷ (fuel chemical power + HV battery draw).\n\n"
+                    + "• Includes: ALL losses — ICE thermal, eCVT gears, inverter, MG1/MG2, plus A/C and 12V load.\n"
+                    + "• Typical values: 28–34% on petrol (excellent!), 75–88% in pure EV." };
+            case CAT_PWR + PWR_ETA_ICE:
+                return new String[] { "ICE Thermal Efficiency (η Engine)",
+                    "Pure conversion efficiency from fuel chemical energy to mechanical work at the crankshaft (from MAF+STFT/LTFT and PSD torque).\n\n"
+                    + "• Excludes: inverter, battery, and electrical accessory losses (blank in EV).\n"
+                    + "• Typical values: 36–38.5% = BSFC sweet spot (green zone!); <30% = too light throttle or cold engine." };
+            case CAT_PWR + PWR_ETA_EV:
+                return new String[] { "EV Electric-Path Efficiency (η EV)",
+                    "Ratio of mechanical wheel power to electrical power leaving the HV battery during EV driving.\n\n"
+                    + "• Includes: inverter, MG2, gear losses, AND A/C + 12V draw (clearly shows A/C impact on EV efficiency!).\n"
+                    + "• Typical values: 80–90% cruising without A/C; 60–75% at low load with A/C on." };
+            case CAT_PWR + PWR_ETA_AUTO:
+                return new String[] { "Smart Auto Efficiency (η Auto)",
+                    "Automatically shows ICE thermal efficiency (~37%) when petrol engine is running, EV efficiency (~85%) in EV mode, and regen % when braking." };
+            case CAT_FUEL + FUEL_INST:
+                return new String[] { "Instant Fuel Consumption (L/100 or L/h)",
+                    "Calculated live from MAF airflow (0110) + STFT/LTFT fuel trims + calibration multiplier (OPT → OBD).\n\n"
+                    + "• Automatically switches to L/h below 3 km/h.\n"
+                    + "• Typical values: 0.0 in EV; 4–8 L/100 in city; ~1.0 L/h idling during warm-up." };
+            case CAT_FUEL + FUEL_AVG:
+                return new String[] { "Trip Average Fuel Consumption",
+                    "Total fuel burned since app launch ÷ trip distance.\n\n"
+                    + "• Includes: fuel calibration multiplier from OBD settings.\n"
+                    + "• Typical Auris Hybrid values: 4.2–5.2 L/100 in summer, 5.2–6.5 L/100 in winter." };
+            case CAT_FUEL + FUEL_TANK_AVG:
+                return new String[] { "Tank Average (Since Refuel)",
+                    "Long-term counter persisted across drives — resets only after you confirm a refuel.\n\n"
+                    + "• Ideal for comparing against the pump and tuning your fuel calibration factor." };
+            case CAT_FUEL + FUEL_TANK_L:
+            case CAT_FUEL + FUEL_TANK_PCT:
+            case CAT_FUEL + FUEL_RANGE_KM:
+                return new String[] { "Fuel Tank Level / Range (PID 012F)",
+                    "Polled every 20 s from the fuel tank sender (Auris TS capacity: 45 L). Range is estimated from average consumption.\n\n"
+                    + "• Low-fuel light triggers at ~15% (~6–7 L)." };
+            case CAT_FUEL + FUEL_BSFC:
+                return new String[] { "BSFC — Brake Specific Fuel Consumption (g/kWh)",
+                    "Grams of petrol burned to produce 1 kWh of mechanical work at the crankshaft (inverse of η ICE).\n\n"
+                    + "• LOWER is better!\n"
+                    + "• Typical values: 215–228 g/kWh = sweet spot (green zone!); 250–280 = average; >320 = inefficient light throttle." };
+            case CAT_FUEL + FUEL_ETA:
+                return new String[] { "Trip Average ICE Efficiency (η%)",
+                    "Energy-weighted average thermal efficiency of the petrol engine across the current trip.\n\n"
+                    + "• Typical values: >35% great Pulse & Glide driving, 32–34% normal, <30% short cold trips." };
+            case CAT_FUEL + FUEL_EV_TIME:
+                return new String[] { "EV Time Share (%)",
+                    "Percentage of trip time spent with the petrol engine completely off (RPM < 100).\n\n"
+                    + "• Typical values: 50–70% in city traffic, 10–30% on highways." };
+            case CAT_TEMP + TEMP_ICE:
+                return new String[] { "Engine Coolant Temperature (ICE)",
+                    "Petrol engine coolant temp (PID 0105).\n\n"
+                    + "• HSD stages: <40°C S1a cat heat, 40–70°C warm-up, 70–92°C optimal (S4), ≥95°C overheat alarm." };
+            case CAT_TEMP + TEMP_BAT:
+                return new String[] { "HV Battery Temperature (MAX)",
+                    "Highest of the 3 temperature sensors inside the NiMH pack.\n\n"
+                    + "• Typical values: 20–34°C optimal; >36°C accelerated wear (Smart Auto-Fan ramps up); >42°C power limited!" };
+            case CAT_TEMP + TEMP_INTAKE:
+                return new String[] { "Battery Intake / Cabin Temperature",
+                    "Temperature of cabin air drawn into the HV battery cooling fan.\n\n"
+                    + "• Cooler cabin air (20–24°C with A/C) keeps the HV battery significantly healthier." };
+            case CAT_TEMP + TEMP_INV:
+                return new String[] { "Inverter Temperature",
+                    "Power electronics controlling MG1 & MG2 (separate coolant loop).\n\n"
+                    + "• Typical values: 30–55°C normal; >70°C heavy load or inverter coolant pump issue." };
+            case CAT_TEMP + TEMP_MG1:
+            case CAT_TEMP + TEMP_MG2:
+                return new String[] { "MG1 / MG2 Stator Temperature",
+                    "Electric motor winding temperatures inside the eCVT transaxle.\n\n"
+                    + "• Typical values: 35–70°C normal; >90°C steep mountain climbs or sustained high speed." };
+            case CAT_TEMP + TEMP_AMB:
+                return new String[] { "Ambient (Outside) Temperature",
+                    "Outside air temperature sensor reading.\n\n"
+                    + "• Highlights blue below 4°C (icing risk)." };
+            case CAT_TEMP + TEMP_CAT:
+                return new String[] { "Catalyst Temperature (013C)",
+                    "Polled every 20 s from Bank 1 Sensor 1.\n\n"
+                    + "• Typical values: <300°C cold (S1a cat heating); 400–700°C normal; >800°C sustained high load." };
+            case DIAG_IGN:
+                return new String[] { "Ignition Timing Advance (010E)",
+                    "Spark advance before TDC (°).\n\n"
+                    + "• Negative (−10..0°) in S1a = intentional catalyst heating; 10–35° = normal economical cruise." };
+            case DIAG_AUX12V:
+                return new String[] { "12V Auxiliary Battery Voltage (ATRV)",
+                    "Measured every 20 s via ELM ATRV.\n\n"
+                    + "• Typical values: 13.8–14.4 V in READY (DC-DC active); <12.2 V in IG-ON = weak 12V battery." };
+            case DIAG_EGR:
+                return new String[] { "Commanded EGR Valve (012C)",
+                    "Exhaust Gas Recirculation reducing pumping losses in the 2ZR-FXE.\n\n"
+                    + "• Typical values: 0% at idle and WOT; 15–55% in the economical mid-load range." };
+            case DIAG_STFT:
+            case DIAG_LTFT:
+                return new String[] { "Fuel Trims STFT / LTFT",
+                    "Short-Term (STFT) and Long-Term (LTFT) closed-loop fuel correction from the O2 sensor.\n\n"
+                    + "• Typical values: −5%..+5% healthy; persistently >±10% hints at intake leak, dirty MAF, or fuel issue." };
+            case DIAG_LOAD:
+                return new String[] { "Calculated Engine Load (0104)",
+                    "Percentage of peak cylinder filling at current RPM.\n\n"
+                    + "• On 2ZR-FXE, peak BSFC efficiency happens high up: around 70–85% load!" };
+            case DIAG_PEDAL:
+                return new String[] { "Accelerator Pedal Position (0149)",
+                    "Driver throttle pedal input (0–100%)." };
+            case DIAG_HV_AMP:
+                return new String[] { "HV Battery Current (A)",
+                    "Traction battery current (+ charging, − discharging).\n\n"
+                    + "• Typical values: −120..+110 A peaks; 1–10 A gentle glide." };
+            case DIAG_HV_VOLT:
+                return new String[] { "HV Battery Voltage (V)",
+                    "Total voltage across 28 NiMH modules (14 blocks).\n\n"
+                    + "• Typical values: 205–230 V resting; 185–250 V under heavy load / regen." };
+            case DIAG_REGEN_PCT:
+                return new String[] { "Regen Braking Score (%)",
+                    "Percentage of braking events this session completed with 100% electric regeneration (zero pad wear).\n\n"
+                    + "• Target: ≥85% pure regen." };
+            default:
+                return new String[] { shortLabel(id), "OBD-II telemetry parameter." };
         }
     }
 

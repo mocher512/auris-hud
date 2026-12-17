@@ -127,7 +127,7 @@ final class HudV3 {
         Band b = computeBandInner(d);
         boolean live = d.connected && d.canResponding;
         if (live && d.iceTempC >= HudSlots.iceAlarmTempC) {
-            boolean en = (HudSlots.hudLang == 2);
+            boolean en = HudSlots.isEn();
             b.pal = RED;
             b.pulse = true;
             b.word = (en ? "ENGINE " : "SILNIK ") + d.iceTempC + "°";
@@ -142,7 +142,8 @@ final class HudV3 {
         boolean live = d.connected && d.canResponding;
         boolean iceOn = d.iceRpm >= 100;
         int lang = HudSlots.hudLang;
-        boolean en = (lang == 2);
+        boolean en = (lang >= 2);
+        boolean enFun = (lang == 3);
         boolean fun = (lang == 1);
         if (!live) {
             b.pal = GREY;
@@ -159,7 +160,7 @@ final class HudV3 {
             float regenKw = Math.max(0f, -d.hvPowerKw);
             if (d.isPureRegen) {
                 b.pal = GREEN;
-                b.word = en ? "REGEN" : (fun ? "ZBIERAM" : "REKUPERACJA");
+                b.word = enFun ? "JUICE!" : (en ? "REGEN" : (fun ? "ZBIERAM" : "REKUPERACJA"));
                 b.kind = K_BRAKE_OK;
                 b.barFrac = d.brakeRegenLoadPct / 100f;
                 b.barCol = d.brakeRegenLoadPct >= 90 ? 0xFFFFC400 : 0xFF00C853;
@@ -177,7 +178,7 @@ final class HudV3 {
                     return b;
                 }
                 b.pal = RED_STILL;
-                b.word = en ? "BRAKE SOFT" : (fun ? "KLOCKI!" : "HAMUJ LŻEJ");
+                b.word = enFun ? "PADS!" : (en ? "BRAKE SOFT" : (fun ? "KLOCKI!" : "HAMUJ LŻEJ"));
                 b.kind = K_BRAKE_HARD;
                 b.barFrac = d.brakeRegenPct / 100f;
                 b.big = (100 - d.brakeRegenPct) + (en ? "% friction" : "% w klocki");
@@ -244,20 +245,20 @@ final class HudV3 {
                     b.word = "ICE";
                 } else {
                     b.pal = AMBER;
-                    b.word = en ? "PUSH" : (fun ? "DAJ MU" : "DODAJ");
+                    b.word = enFun ? "SEND IT" : (en ? "PUSH" : (fun ? "DAJ MU" : "DODAJ"));
                 }
             } else if (inPeakSweetSpot) {
                 pos = 0.30f + 0.40f * clamp01((pwr - 13f) / 14f);
                 b.pal = GREEN;
-                b.word = "OPTIMUM";
+                b.word = enFun ? "SWEET!" : "OPTIMUM";
             } else {
                 pos = 0.70f + 0.30f * Math.min(1f, Math.max(0f, (pwr - 25f) / 25f));
                 if (pwr <= 25f) pos = 0.72f;
                 b.pal = AMBER;
                 if (pwr > 32f) {
-                    b.word = en ? "LIFT!" : (fun ? "PUŚĆ!" : "ODPUŚĆ!");
+                    b.word = enFun ? "BACK OFF!" : (en ? "LIFT!" : (fun ? "PUŚĆ!" : "ODPUŚĆ!"));
                 } else {
-                    b.word = en ? "EASE" : (fun ? "LŻEJ" : "UJMIJ");
+                    b.word = enFun ? "EASY" : (en ? "EASE" : (fun ? "LŻEJ" : "UJMIJ"));
                 }
             }
             b.kind = K_METER;
@@ -348,16 +349,23 @@ final class HudV3 {
         float pad = 5f, gap = 5f;
         float topY = pad, botY = landH - pad;
 
-        // 1. Far-left vertical control buttons: OPCJE / DTC / LOG
-        float btnX1 = pad, btnX2 = pad + 48f;
+        // 1. Vertical control buttons: OPCJE / DTC / LOG (Left by default, or Right when buttonsAltSide is ON)
+        float btnW = 48f;
+        float btnX1, btnX2, remX1, remX2;
+        if (HudSlots.buttonsAltSide) {
+            btnX1 = landW - pad - btnW; btnX2 = landW - pad;
+            remX1 = pad; remX2 = btnX1 - gap;
+        } else {
+            btnX1 = pad; btnX2 = pad + btnW;
+            remX1 = btnX2 + gap; remX2 = landW - pad;
+        }
         drawButtons3Vertical(c, btnX1, topY, btnX2, botY, d);
 
         // Split remaining width: 50% colored coaching frame (left), 50% telemetry panel (right)
-        float remX1 = btnX2 + gap;
-        float remW = (landW - pad) - remX1 - gap;
+        float remW = remX2 - remX1 - gap;
         float frameW = remW * 0.50f;
         float frameX1 = remX1, frameX2 = frameX1 + frameW;
-        float rightX1 = frameX2 + gap, rightX2 = landW - pad;
+        float rightX1 = frameX2 + gap, rightX2 = remX2;
 
         Band b = computeBand(d);
         boolean live = d.connected && d.canResponding;
@@ -453,8 +461,8 @@ final class HudV3 {
         } else {
             boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
-                ? (isS1a ? (HudSlots.hudLang == 2 ? "CAT HEAT" : "KATALIZATOR")
-                         : (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE"))
+                ? (isS1a ? (HudSlots.isEn() ? "CAT HEAT" : "KATALIZATOR")
+                         : (HudSlots.isEn() ? "WARM UP" : "ROZGRZEWANIE"))
                 : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 18f : 22f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
@@ -519,8 +527,14 @@ final class HudV3 {
         }
 
         float pad = 5f, gap = 5f, btnH = 43f;
-        float bandTop = pad, bandBot = effH - pad - gap - btnH;
-        float botTop = bandBot + gap, botBot = effH - pad;
+        float bandTop, bandBot, botTop, botBot;
+        if (HudSlots.buttonsAltSide) {
+            botTop = pad; botBot = pad + btnH;
+            bandTop = botBot + gap; bandBot = effH - pad;
+        } else {
+            bandTop = pad; bandBot = effH - pad - gap - btnH;
+            botTop = bandBot + gap; botBot = effH - pad;
+        }
 
         Band b = computeBand(d);
         drawBandCompact(c, pad, bandTop, COMPACT_W - pad, bandBot, d, b, flash);
@@ -656,8 +670,8 @@ final class HudV3 {
         } else {
             boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
-                ? (isS1a ? (HudSlots.hudLang == 2 ? "CAT HEAT" : "KATALIZATOR")
-                         : (HudSlots.hudLang == 2 ? "WARM UP" : "ROZGRZEWANIE"))
+                ? (isS1a ? (HudSlots.isEn() ? "CAT HEAT" : "KATALIZATOR")
+                         : (HudSlots.isEn() ? "WARM UP" : "ROZGRZEWANIE"))
                 : b.word;
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 19f : 23f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
@@ -885,7 +899,7 @@ final class HudV3 {
 
         drawCoach(c, ix1, ix2, ecoTop, barBot, barBot + 10f, 13f, b);
         if (b.kind == K_BRAKE_HARD) {
-            String brkTxt = (100 - d.brakeRegenPct) + (HudSlots.hudLang == 2 ? "% friction" : "% w klocki");
+            String brkTxt = (100 - d.brakeRegenPct) + (HudSlots.isEn() ? "% friction" : "% w klocki");
             float brkSz = fit(brkTxt, (ix2 - ix1) - 10f, Math.min(22f, (barBot - ecoTop) * 0.72f), tfBlack);
             drawBarCenterTextSized(c, ix1, ix2, ecoTop, barBot, brkTxt, brkSz);
         } else if (live) {
@@ -990,7 +1004,7 @@ final class HudV3 {
     /** Formats ANY parameter ID for the Economizer bar: out = {prefix, liveVal, unit, worstValTpl, worstUnitTpl}. */
     private void formatEcoCell(int id, ObdData d, Band b, String[] out) {
         out[0] = ""; out[1] = ""; out[2] = ""; out[3] = "888"; out[4] = "";
-        String hpUnit = (HudSlots.hudLang == 2) ? "HP" : "KM";
+        String hpUnit = HudSlots.isEn() ? "HP" : "KM";
         boolean iceOn = d.iceRpm >= 100;
 
         if (id >= HudSlots.CAT_DIAG) {
@@ -1352,7 +1366,7 @@ final class HudV3 {
             text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
         float uSz = fit(unit, 23f, 8.8f, tfBlack);
-        text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, uSz, live ? 0xFFF1F5F9 : LBL, Paint.Align.CENTER, tfBlack);
         float maxSz = Math.min(33f, (y2 - y1) * 0.94f);
         float numSz = fit(valStr.length() >= 4 ? valStr : "888", (x2 - x1) - 16f, maxSz, tfBlack);
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
@@ -1453,7 +1467,7 @@ final class HudV3 {
         } else {
             text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        text(c, unit, metaCx, y2 - 1.5f, 9.2f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, 9.2f, live ? 0xFFF1F5F9 : LBL, Paint.Align.CENTER, tfBlack);
 
         // Match full 33px height of temp slot; +/- sign sits cleanly next to digits with its left edge in the icon/unit gap!
         float slotH = y2 - y1;
@@ -1558,7 +1572,7 @@ final class HudV3 {
         float metaCx = x1 + 9.5f;
         text(c, ico, metaCx, y1 + 13.5f, 13.5f, live ? col : LBL, Paint.Align.CENTER, tfBold);
         float uSz = fit(unit, 23f, 8.8f, tfBlack);
-        text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, unit, metaCx, y2 - 1.5f, uSz, live ? 0xFFF1F5F9 : LBL, Paint.Align.CENTER, tfBlack);
         float numSz = fit(valStr.length() >= 4 ? valStr : "888", (x2 - x1) - 16f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
@@ -1610,7 +1624,7 @@ final class HudV3 {
         } else {
             text(c, ico, metaCx, y1 + 13.5f, 13.5f, icoCol, Paint.Align.CENTER, tfBold);
         }
-        text(c, "°C", metaCx, y2 - 1.5f, 9.2f, LBL, Paint.Align.CENTER, tfBlack);
+        text(c, "°C", metaCx, y2 - 1.5f, 9.2f, live ? 0xFFF1F5F9 : LBL, Paint.Align.CENTER, tfBlack);
         String tStr = (live && t > -90) ? String.valueOf(t) : "--";
         float cy = (y1 + y2) * 0.5f;
         float numSz = fit("888", (x2 - x1) - 19f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
@@ -1812,7 +1826,7 @@ final class HudV3 {
             String l1;
             boolean redDot = false;
             if (i == 0) {
-                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
+                l1 = HudSlots.isEn() ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";
@@ -1847,7 +1861,7 @@ final class HudV3 {
             String l1;
             boolean redDot = false;
             if (i == 0) {
-                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
+                l1 = HudSlots.isEn() ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";
@@ -2455,7 +2469,7 @@ final class HudV3 {
             String l1, l2 = null;
             String dot = null;
             if (i == 0) {
-                l1 = HudSlots.hudLang == 2 ? "OPT" : "OPCJE";
+                l1 = HudSlots.isEn() ? "OPT" : "OPCJE";
             } else if (i == 1) {
                 int n = d.getDtcCopy().size();
                 l1 = n > 0 ? "DTC " + n : "DTC";

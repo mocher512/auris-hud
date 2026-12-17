@@ -194,8 +194,9 @@ public final class HudOptions {
         tabHost.addView(tabAuto);
         scroll.addView(tabHost);
 
+        final boolean en = HudSlots.isEn();
         final LinearLayout[] pages = {tabHud, tabObd, tabRadio, tabAuto};
-        final String[] tabNames = {"HUD", "OBD", "RADIO", "AUTO"};
+        final String[] tabNames = en ? new String[] {"HUD", "OBD", "RADIO", "CAR"} : new String[] {"HUD", "OBD", "RADIO", "AUTO"};
         final TextView[] tabBtns = new TextView[4];
         final int[] curTab = { Math.max(0, Math.min(3, initialTab)) };
 
@@ -249,14 +250,18 @@ public final class HudOptions {
         floatHdr.setOrientation(LinearLayout.VERTICAL);
         floatHdr.setClickable(true);
         final TextView tvFloatTitle = new TextView(dCtx);
-        tvFloatTitle.setText(floatOn ? "🪟  Pływające okno HUD: WŁĄCZONE" : "🪟  Pływające okno HUD: WYŁĄCZONE");
+        tvFloatTitle.setText(en
+            ? (floatOn ? "🪟  Floating HUD window: ON" : "🪟  Floating HUD window: OFF")
+            : (floatOn ? "🪟  Pływające okno HUD: WŁĄCZONE" : "🪟  Pływające okno HUD: WYŁĄCZONE"));
         tvFloatTitle.setTextSize(15f);
         tvFloatTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvFloatTitle.setTextColor(Color.WHITE);
         floatHdr.addView(tvFloatTitle);
 
         TextView tvFloatSub = new TextView(dCtx);
-        tvFloatSub.setText("Kliknij tutaj, aby włączyć/wyłączyć okno nad Android Auto / mapami");
+        tvFloatSub.setText(en
+            ? "Tap here to toggle floating overlay over Android Auto / Maps"
+            : "Kliknij tutaj, aby włączyć/wyłączyć okno nad Android Auto / mapami");
         tvFloatSub.setTextSize(11.5f);
         tvFloatSub.setTextColor(Color.parseColor(floatOn ? "#A7F3D0" : "#CBD5E1"));
         tvFloatSub.setPadding(0, Math.round(2 * dp), 0, Math.round(6 * dp));
@@ -406,8 +411,10 @@ public final class HudOptions {
         // OLED Protection + CSV Logger card
         LinearLayout dispCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
         dispCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
-        final TextView btnOled = makePillToggle(dCtx, "🌑  Ochrona ekranu OLED",
-            "Czarne tło + pływające czarne punkty na jasnych elementach", dp, dispCard,
+        final TextView btnOled = makePillToggle(dCtx,
+            en ? "🌑  OLED Burn-in Protection" : "🌑  Ochrona ekranu OLED",
+            en ? "Pure black bg + gentle pixel shift + micro-dots" : "Czarne tło + mikro-przesuwanie + niewidoczna siatka anty-wypaleniowa",
+            dp, dispCard,
             new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     HudSlots.oledProtect = !HudSlots.oledProtect;
@@ -417,49 +424,49 @@ public final class HudOptions {
                     if (activeSync != null) activeSync.run();
                 }
             });
-        // Language / Coaching style row: PL | PL+ (DAJ MU / LŻEJ / PUŚĆ!) | EN
+        // Language / Coaching style row: PL | PL+ | EN | EN+
         dispCard.addView(makeDivider(dCtx, dp));
         LinearLayout langRow = new LinearLayout(dCtx);
         langRow.setOrientation(LinearLayout.HORIZONTAL);
         langRow.setGravity(Gravity.CENTER_VERTICAL);
         langRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
         TextView tvLang = new TextView(dCtx);
-        tvLang.setText("🌐  Język / styl:");
+        tvLang.setText(en ? "🌐  Language:" : "🌐  Język / styl:");
         tvLang.setTextColor(Color.WHITE);
         tvLang.setTextSize(13.5f);
         tvLang.setTypeface(Typeface.DEFAULT_BOLD);
         tvLang.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         langRow.addView(tvLang);
 
-        final TextView[] langBtns = new TextView[3];
-        final String[] langLbls = {"PL", "PL+", "EN"};
+        final TextView[] langBtns = new TextView[4];
+        final String[] langLbls = {"PL", "PL+", "EN", "EN+"};
         final Runnable syncLangBtns = new Runnable() {
             @Override public void run() {
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 4; i++) {
                     boolean sel = (HudSlots.hudLang == i);
                     langBtns[i].setTextColor(sel ? Color.WHITE : Color.parseColor("#94A3B8"));
                     langBtns[i].setBackground(makeRoundedBg(sel ? "#00A854" : "#1A2937", sel ? "#69F0AE" : "#334155", 7 * dp, dp));
                 }
             }
         };
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             TextView lb = new TextView(dCtx);
             lb.setText(langLbls[i]);
-            lb.setTextSize(12.5f);
+            lb.setTextSize(12f);
             lb.setTypeface(Typeface.DEFAULT_BOLD);
-            lb.setPadding(Math.round(11 * dp), Math.round(6 * dp), Math.round(11 * dp), Math.round(6 * dp));
+            lb.setPadding(Math.round(9 * dp), Math.round(6 * dp), Math.round(9 * dp), Math.round(6 * dp));
             LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lbp.leftMargin = Math.round(6 * dp);
+            if (i > 0) lbp.leftMargin = Math.round(5 * dp);
             lb.setLayoutParams(lbp);
             lb.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     HudSlots.hudLang = idx;
                     HudSlots.save(dCtx);
-                    syncLangBtns.run();
                     if (onRedraw != null) onRedraw.run();
                     HudOverlay.forceRedraw();
+                    show(ctx, onRedraw, curTab[0]);
                 }
             });
             langBtns[i] = lb;
@@ -467,6 +474,57 @@ public final class HudOptions {
         }
         syncLangBtns.run();
         dispCard.addView(langRow);
+
+        // Button position row: Bottom/Left vs Top/Right
+        dispCard.addView(makeDivider(dCtx, dp));
+        LinearLayout btnPosRow = new LinearLayout(dCtx);
+        btnPosRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnPosRow.setGravity(Gravity.CENTER_VERTICAL);
+        btnPosRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
+        TextView tvBtnPos = new TextView(dCtx);
+        tvBtnPos.setText(en ? "🎛  Buttons:" : "🎛  Przyciski:");
+        tvBtnPos.setTextColor(Color.WHITE);
+        tvBtnPos.setTextSize(13.5f);
+        tvBtnPos.setTypeface(Typeface.DEFAULT_BOLD);
+        tvBtnPos.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnPosRow.addView(tvBtnPos);
+
+        final TextView[] bpBtns = new TextView[2];
+        String[] bpLbls = en ? new String[] {"Bottom / Left", "Top / Right"} : new String[] {"Dół / Lewo", "Góra / Prawo"};
+        final Runnable syncBp = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 2; i++) {
+                    boolean sel = (HudSlots.buttonsAltSide == (i == 1));
+                    bpBtns[i].setTextColor(sel ? Color.WHITE : Color.parseColor("#94A3B8"));
+                    bpBtns[i].setBackground(makeRoundedBg(sel ? "#00A854" : "#1A2937", sel ? "#69F0AE" : "#334155", 7 * dp, dp));
+                }
+            }
+        };
+        for (int i = 0; i < 2; i++) {
+            final boolean alt = (i == 1);
+            TextView bb = new TextView(dCtx);
+            bb.setText(bpLbls[i]);
+            bb.setTextSize(11.5f);
+            bb.setTypeface(Typeface.DEFAULT_BOLD);
+            bb.setPadding(Math.round(9 * dp), Math.round(6 * dp), Math.round(9 * dp), Math.round(6 * dp));
+            LinearLayout.LayoutParams bblp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) bblp.leftMargin = Math.round(5 * dp);
+            bb.setLayoutParams(bblp);
+            bb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.buttonsAltSide = alt;
+                    HudSlots.save(dCtx);
+                    syncBp.run();
+                    if (onRedraw != null) onRedraw.run();
+                    HudOverlay.forceRedraw();
+                }
+            });
+            bpBtns[i] = bb;
+            btnPosRow.addView(bb);
+        }
+        syncBp.run();
+        dispCard.addView(btnPosRow);
 
         // Configurable Engine Overheat Alarm threshold (85..110°C, default 95°C)
         dispCard.addView(makeDivider(dCtx, dp));
@@ -476,7 +534,7 @@ public final class HudOptions {
         alarmRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
 
         final TextView tvAlarm = new TextView(dCtx);
-        tvAlarm.setText("🌡  Alarm temp. silnika: " + HudSlots.iceAlarmTempC + "°C");
+        tvAlarm.setText((en ? "🌡  Engine overheat alarm: " : "🌡  Alarm temp. silnika: ") + HudSlots.iceAlarmTempC + "°C");
         tvAlarm.setTextColor(Color.WHITE);
         tvAlarm.setTextSize(13.5f);
         tvAlarm.setTypeface(Typeface.DEFAULT_BOLD);

@@ -860,8 +860,11 @@ public final class HudPopups {
         head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 6));
         root.addView(head);
 
+        final boolean en = HudSlots.isEn();
         final String[] icons = { "⛽", "🛣", "🌿", "📈", "🔋", "🛢" };
-        final String[] names = { "Śr. spalanie", "Trasa", "Jazda na EV", "Sprawność / Ham.", "Poziom paliwa", "Od tankowania" };
+        final String[] names = en
+            ? new String[] { "Avg Fuel", "Trip", "EV Driving", "Eff. / Brake", "Fuel Level", "Since Refuel" }
+            : new String[] { "Śr. spalanie", "Trasa", "Jazda na EV", "Sprawność / Ham.", "Poziom paliwa", "Od tankowania" };
         final LinearLayout[] tiles = new LinearLayout[6];
         final TextView[] vals = new TextView[6];
         final TextView[] subs = new TextView[6];
@@ -933,7 +936,7 @@ public final class HudPopups {
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setPadding(0, dp(act, 4), 0, 0);
         TextView btnTrip = new TextView(act);
-        btnTrip.setText("Reset trasy");
+        btnTrip.setText(en ? "Reset trip" : "Reset trasy");
         btnTrip.setTextColor(0xFFFFAB91);
         btnTrip.setTextSize(12.5f);
         btnTrip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -949,7 +952,7 @@ public final class HudPopups {
         foot.addView(btnTrip);
 
         TextView btnTank = new TextView(act);
-        btnTank.setText("Zatankowano");
+        btnTank.setText(en ? "Refueled" : "Zatankowano");
         btnTank.setTextColor(0xFF81D4FA);
         btnTank.setTextSize(12.5f);
         btnTank.setTypeface(Typeface.DEFAULT_BOLD);
@@ -968,7 +971,7 @@ public final class HudPopups {
             @Override public void run() {
                 ObdData d = ObdService.DATA;
                 int mins = (int) (d.tripTotalMs / 60000L);
-                head.setText(String.format("🚘 Podsumowanie jazdy  (%d min · %.1f km)", mins, d.tripDistKm));
+                head.setText(String.format(en ? "🚘 Trip Summary  (%d min · %.1f km)" : "🚘 Podsumowanie jazdy  (%d min · %.1f km)", mins, d.tripDistKm));
 
                 vals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--");
                 int avgCol = d.avgFuelL100 <= 0.05f ? 0xFF8FA3B3
@@ -976,27 +979,29 @@ public final class HudPopups {
                     : (d.avgFuelL100 <= 5.8f ? 0xFFE8EEF2
                     : (d.avgFuelL100 <= 7.2f ? 0xFFFFD966 : 0xFFFF6B6B)));
                 vals[0].setTextColor(avgCol);
-                subs[0].setText(String.format("L/100 · zużyto %.2f L", d.tripFuelL));
+                subs[0].setText(String.format(en ? "L/100 · burned %.2f L" : "L/100 · zużyto %.2f L", d.tripFuelL));
 
                 vals[1].setText(String.format("%.1f km", d.tripDistKm));
                 vals[1].setTextColor(0xFFE8EEF2);
                 float avgSpd = d.tripTotalMs > 5000L ? (float) (d.tripDistKm / (d.tripTotalMs / 3600000.0)) : 0f;
-                subs[1].setText(avgSpd > 0.5f ? String.format("Śr. %.0f km/h · %d min", avgSpd, mins) : "Czas jazdy: " + mins + " min");
+                subs[1].setText(avgSpd > 0.5f
+                    ? String.format(en ? "Avg %.0f km/h · %d min" : "Śr. %.0f km/h · %d min", avgSpd, mins)
+                    : (en ? "Drive time: " : "Czas jazdy: ") + mins + " min");
 
                 int evT = HudSlots.evTimePct(d);
                 int evMins = (int) (d.tripEvMs / 60000L);
                 vals[2].setText(evT + "%");
                 vals[2].setTextColor(0xFF7CFFB2);
-                subs[2].setText(evMins + " min · " + d.tripEvPct + "% dystansu");
+                subs[2].setText(evMins + " min · " + d.tripEvPct + (en ? "% distance" : "% dystansu"));
 
                 float eta = HudSlots.avgEtaPct(d);
                 vals[3].setText(eta > 1f ? ("η " + Math.round(eta) + "%") : "--");
                 vals[3].setTextColor(eta >= 34f ? 0xFF7CFFB2 : 0xFFFFD966);
                 if (d.sessionBrakesTotal > 0) {
                     int regPct = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
-                    subs[3].setText("Ham. reku: " + regPct + "% (" + d.sessionBrakesPure + "/" + d.sessionBrakesTotal + ")");
+                    subs[3].setText((en ? "Regen brake: " : "Ham. reku: ") + regPct + "% (" + d.sessionBrakesPure + "/" + d.sessionBrakesTotal + ")");
                 } else {
-                    subs[3].setText("Sprawność silnika ICE");
+                    subs[3].setText(en ? "ICE thermal efficiency" : "Sprawność silnika ICE");
                 }
 
                 if (d.fuelLevelPct >= 0f) {
@@ -1007,7 +1012,7 @@ public final class HudPopups {
                 } else {
                     vals[4].setText("--");
                     vals[4].setTextColor(0xFF8FA3B3);
-                    subs[4].setText("Oczekiwanie na 012F");
+                    subs[4].setText(en ? "Waiting for 012F" : "Oczekiwanie na 012F");
                 }
 
                 String refDate = HudSlots.formatLastRefuelDate();
@@ -1016,11 +1021,12 @@ public final class HudPopups {
                     vals[5].setText(String.format("%.1f", tAvg));
                     vals[5].setTextColor(tAvg <= 4.8 ? 0xFF7CFFB2 : (tAvg <= 6.0 ? 0xFFE8EEF2 : 0xFFFFD966));
                     subs[5].setText(String.format("%.0f km · %.1f L%s", HudSlots.tankDistKm, HudSlots.tankFuelL,
-                        refDate.isEmpty() ? "" : (" · od " + refDate)));
+                        refDate.isEmpty() ? "" : ((en ? " · since " : " · od ") + refDate)));
                 } else {
                     vals[5].setText("--");
                     vals[5].setTextColor(0xFF8FA3B3);
-                    subs[5].setText(refDate.isEmpty() ? "Reset po potwierdzeniu +10%" : ("Od: " + refDate));
+                    subs[5].setText(refDate.isEmpty() ? (en ? "Resets after +10% confirm" : "Reset po potwierdzeniu +10%")
+                        : ((en ? "Since: " : "Od: ") + refDate));
                 }
             }
         };
@@ -1038,8 +1044,9 @@ public final class HudPopups {
         int p = dp(act, 12);
         root.setPadding(p, p, p, p);
 
+        final boolean en = HudSlots.isEn();
         TextView head = new TextView(act);
-        head.setText("⛽ Wykryto tankowanie!");
+        head.setText(en ? "⛽ Refuel detected!" : "⛽ Wykryto tankowanie!");
         head.setTextColor(0xFF7CFFB2);
         head.setTextSize(17f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1047,7 +1054,7 @@ public final class HudPopups {
         root.addView(head);
 
         TextView added = new TextView(act);
-        added.setText(String.format("Zatankowano ok. +%.1f L  (%.0f%% → %.0f%%)",
+        added.setText(String.format(en ? "Added approx. +%.1f L  (%.0f%% → %.0f%%)" : "Zatankowano ok. +%.1f L  (%.0f%% → %.0f%%)",
             d.refuelAddedLiters, d.refuelOldPct, d.refuelNewPct));
         added.setTextColor(Color.WHITE);
         added.setTextSize(15f);
@@ -1063,15 +1070,16 @@ public final class HudPopups {
         // Previous tank summary before resetting
         String prevDate = HudSlots.formatLastRefuelDate();
         StringBuilder sb = new StringBuilder();
-        sb.append("Poprzedni bak");
-        if (!prevDate.isEmpty()) sb.append(" (od ").append(prevDate).append(")");
+        sb.append(en ? "Previous tank" : "Poprzedni bak");
+        if (!prevDate.isEmpty()) sb.append(en ? " (since " : " (od ").append(prevDate).append(")");
         sb.append(":\n");
         if (HudSlots.tankDistKm > 0.2) {
             double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
-            sb.append(String.format("• Dystans: %.1f km\n• Zużyto (OBD): %.1f L\n• Średnie: %.1f L/100",
+            sb.append(String.format(en ? "• Distance: %.1f km\n• Fuel used (OBD): %.1f L\n• Average: %.1f L/100"
+                : "• Dystans: %.1f km\n• Zużyto (OBD): %.1f L\n• Średnie: %.1f L/100",
                 HudSlots.tankDistKm, HudSlots.tankFuelL, tAvg));
         } else {
-            sb.append("• Brak zapisanego dystansu z poprzedniego baku");
+            sb.append(en ? "• No distance recorded for previous tank" : "• Brak zapisanego dystansu z poprzedniego baku");
         }
         TextView prev = new TextView(act);
         prev.setText(sb.toString());
@@ -1089,7 +1097,7 @@ public final class HudPopups {
         btns.setOrientation(LinearLayout.HORIZONTAL);
 
         TextView btnCancel = new TextView(act);
-        btnCancel.setText("✕ Nie resetuj");
+        btnCancel.setText(en ? "✕ Don't reset" : "✕ Nie resetuj");
         btnCancel.setTextColor(0xFFCBD5E1);
         btnCancel.setTextSize(13.5f);
         btnCancel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1111,7 +1119,7 @@ public final class HudPopups {
         btns.addView(btnCancel);
 
         TextView btnOk = new TextView(act);
-        btnOk.setText("✓ Potwierdź i resetuj");
+        btnOk.setText(en ? "✓ Confirm & reset" : "✓ Potwierdź i resetuj");
         btnOk.setTextColor(0xFF042214);
         btnOk.setTextSize(13.5f);
         btnOk.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1155,6 +1163,7 @@ public final class HudPopups {
     }
 
     public static void showUniversalSlotPicker(final Context act, final boolean targetIsEco, final int slotIdx, final Runnable onChanged) {
+        final boolean en = HudSlots.isEn();
         final boolean isOverlay = !(act instanceof Activity);
         final int[] b = computePopupBounds(act, isOverlay);
         final boolean wide = b[2] > b[3] * 1.12f;
@@ -1174,7 +1183,7 @@ public final class HudPopups {
             ecoHdr.setLayoutParams(ehlp);
 
             TextView eTitle = new TextView(act);
-            eTitle.setText("Ekonomizer · Pozycja " + (slotIdx + 1));
+            eTitle.setText((en ? "Economizer · Slot " : "Ekonomizer · Pozycja ") + (slotIdx + 1));
             eTitle.setTextColor(0xFFE2ECF4);
             eTitle.setTextSize(13.5f);
             eTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1182,7 +1191,7 @@ public final class HudPopups {
             ecoHdr.addView(eTitle);
 
             TextView btnOff = new TextView(act);
-            btnOff.setText("✕ Wyłącz ten slot");
+            btnOff.setText(en ? "✕ Disable slot" : "✕ Wyłącz ten slot");
             btnOff.setTextColor(0xFFFFAB91);
             btnOff.setTextSize(12f);
             btnOff.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1208,7 +1217,8 @@ public final class HudPopups {
         tblp.bottomMargin = dp(act, 6);
         tabBar.setLayoutParams(tblp);
 
-        final String[] tabNames = { "NAPĘD", "PALIWO", "TEMP", "DIAG" };
+        final String[] tabNames = en ? new String[] { "DRIVE", "FUEL", "TEMP", "DIAG" }
+                                     : new String[] { "NAPĘD", "PALIWO", "TEMP", "DIAG" };
         final TextView[] tabBtns = new TextView[4];
         final LinearLayout[] pages = new LinearLayout[4];
         int initId = targetIsEco
@@ -1268,7 +1278,7 @@ public final class HudPopups {
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setPadding(dp(act, 3), 0, dp(act, 3), dp(act, 3));
-        String[] hCols = { "", "RPM", "Nm", "kW", "KM", "η%" };
+        String[] hCols = { "", "RPM", "Nm", "kW", en ? "HP" : "KM", "η%" };
         float[] wts = ecvtWide ? new float[] { 0.92f, 0.98f, 0.90f, 0.90f, 0.86f, 0.84f }
                                : new float[] { 0.66f, 0.96f, 0.88f, 0.88f, 0.84f, 0.82f };
         for (int c = 0; c < 6; c++) {
@@ -1283,7 +1293,8 @@ public final class HudPopups {
         }
         pages[0].addView(hdr);
 
-        final String[] rNames = { "Układ", "Koła", "Silnik", "MG1", "MG2" };
+        final String[] rNames = en ? new String[] { "System", "Wheels", "Engine", "MG1", "MG2" }
+                                   : new String[] { "Układ", "Koła", "Silnik", "MG1", "MG2" };
         final String[] rIcons = { "🚗", "🛞", null, "⚡1", "⚡2" };
         final int[] rRpmIds = { -1, HudSlots.RPM_WHEELS, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2 };
         final int[][] rPwrIds = {
@@ -1412,7 +1423,9 @@ public final class HudPopups {
             HudSlots.CAT_FUEL + HudSlots.FUEL_TANK_L, HudSlots.CAT_FUEL + HudSlots.FUEL_TANK_PCT, HudSlots.CAT_FUEL + HudSlots.FUEL_RANGE_KM,
             HudSlots.CAT_FUEL + HudSlots.FUEL_BSFC, HudSlots.CAT_FUEL + HudSlots.FUEL_ETA, HudSlots.CAT_FUEL + HudSlots.FUEL_EV_TIME
         };
-        final String[] fNames = { "📊 Średnie", "🛢 Od tank.", "⛽ Chwilowe", "⛽ Bak (L)", "⛽ Bak (%)", "🛣 Zasięg", "🔥 BSFC", "📈 Śr. η%", "🔋 EV %" };
+        final String[] fNames = en
+            ? new String[] { "📊 Trip Avg", "🛢 Tank Avg", "⛽ Instant", "⛽ Tank (L)", "⛽ Tank (%)", "🛣 Range", "🔥 BSFC", "📈 Avg η%", "🔋 EV %" }
+            : new String[] { "📊 Średnie", "🛢 Od tank.", "⛽ Chwilowe", "⛽ Bak (L)", "⛽ Bak (%)", "🛣 Zasięg", "🔥 BSFC", "📈 Śr. η%", "🔋 EV %" };
         final LinearLayout[] fTiles = new LinearLayout[fIds.length];
         final TextView[] fVals = new TextView[fIds.length];
         final TextView[] fSubs = new TextView[fIds.length];
@@ -1425,7 +1438,9 @@ public final class HudPopups {
             HudSlots.CAT_TEMP + HudSlots.TEMP_ICE, HudSlots.CAT_TEMP + HudSlots.TEMP_CAT,
             HudSlots.CAT_TEMP + HudSlots.TEMP_INTAKE, HudSlots.CAT_TEMP + HudSlots.TEMP_AMB
         };
-        final String[] tNames = { "@M1:MG1", "@M2:MG2", "⚡ Inwert.", "🔋 Bateria", "@ENG:Silnik", "🔥 Kataliz.", "@CABIN:Kabina", "🌤 Zewn." };
+        final String[] tNames = en
+            ? new String[] { "@M1:MG1", "@M2:MG2", "⚡ Invert.", "🔋 Battery", "@ENG:Engine", "🔥 Catal.", "@CABIN:Cabin", "🌤 Amb." }
+            : new String[] { "@M1:MG1", "@M2:MG2", "⚡ Inwert.", "🔋 Bateria", "@ENG:Silnik", "🔥 Kataliz.", "@CABIN:Kabina", "🌤 Zewn." };
         final LinearLayout[] tTiles = new LinearLayout[tIds.length];
         final TextView[] tVals = new TextView[tIds.length];
         final TextView[] tSubs = new TextView[tIds.length];
@@ -1436,7 +1451,9 @@ public final class HudPopups {
             HudSlots.DIAG_IGN, HudSlots.DIAG_AUX12V, HudSlots.DIAG_EGR, HudSlots.DIAG_STFT, HudSlots.DIAG_LTFT,
             HudSlots.DIAG_LOAD, HudSlots.DIAG_PEDAL, HudSlots.DIAG_HV_AMP, HudSlots.DIAG_HV_VOLT, HudSlots.DIAG_REGEN_PCT
         };
-        final String[] dNames = { "@PLUG:Zapłon", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
+        final String[] dNames = en
+            ? new String[] { "@PLUG:Ignition", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Load", "🦶 Pedal", "🔋 HV Amp", "⚡ HV Volt", "♻ Regen" }
+            : new String[] { "@PLUG:Zapłon", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
         final LinearLayout[] dTiles = new LinearLayout[dIds.length];
         final TextView[] dVals = new TextView[dIds.length];
         final TextView[] dSubs = new TextView[dIds.length];
@@ -1444,7 +1461,8 @@ public final class HudPopups {
 
         // Subtle long-press hint at the bottom
         TextView hint = new TextView(act);
-        hint.setText("ℹ Przytrzymaj dowolny parametr, aby zobaczyć opis i typowe wartości");
+        hint.setText(en ? "ℹ Hold any parameter for description & typical values"
+                        : "ℹ Przytrzymaj dowolny parametr, aby zobaczyć opis i typowe wartości");
         hint.setTextColor(0xFF64748B);
         hint.setTextSize(10.5f);
         hint.setGravity(Gravity.CENTER);
@@ -1503,7 +1521,7 @@ public final class HudPopups {
                 int batId = HudSlots.CAT_PWR + HudSlots.PWR_BAT_KW;
                 boolean batSel = (selId == batId);
                 String batOther = batSel ? null : usedElsewhereTag(batId, targetIsEco, slotIdx);
-                batPwrTile.setText("🔋 Bateria HV (" + fmtDec(-d.hvPowerKw) + " kW)"
+                batPwrTile.setText((en ? "🔋 HV Battery (" : "🔋 Bateria HV (") + fmtDec(-d.hvPowerKw) + " kW)"
                     + (batSel ? " · ✓" : (batOther != null ? (" · ● " + batOther) : "")));
                 batPwrTile.setTextColor(batSel ? 0xFF7CFFB2 : (batOther != null ? 0xFFFFE066 : Color.WHITE));
                 batPwrTile.setBackground(box(batSel ? 0xFF0D2B1C : (batOther != null ? 0xFF2B220B : 0xFF141C27),
@@ -1532,11 +1550,11 @@ public final class HudPopups {
                 fVals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--"); fSubs[0].setText("L/100");
                 fVals[1].setText(tAvg > 0.1 ? String.format("%.1f", tAvg) : "--"); fSubs[1].setText(String.format("L/100 · %.0f km", HudSlots.tankDistKm));
                 fVals[2].setText(String.format("%.1f", inst)); fSubs[2].setText(perKm ? "L/100" : "L/h");
-                fVals[3].setText(lit >= 0f ? String.format("%.1f L", lit) : "--"); fSubs[3].setText("z 45 L");
+                fVals[3].setText(lit >= 0f ? String.format("%.1f L", lit) : "--"); fSubs[3].setText(en ? "of 45 L" : "z 45 L");
                 fVals[4].setText(d.fuelLevelPct >= 0f ? Math.round(d.fuelLevelPct) + "%" : "--"); fSubs[4].setText("012F");
-                fVals[5].setText(rng >= 0 ? (rng + " km") : "--"); fSubs[5].setText("szacowany");
+                fVals[5].setText(rng >= 0 ? (rng + " km") : "--"); fSubs[5].setText(en ? "estimated" : "szacowany");
                 fVals[6].setText(d.instantBsfcGkwh > 100f ? String.valueOf(Math.round(d.instantBsfcGkwh)) : "--"); fSubs[6].setText("g/kWh");
-                fVals[7].setText(eta > 1f ? (Math.round(eta) + "%") : "--"); fSubs[7].setText("sprawność ICE");
+                fVals[7].setText(eta > 1f ? (Math.round(eta) + "%") : "--"); fSubs[7].setText(en ? "ICE efficiency" : "sprawność ICE");
                 fVals[8].setText(HudSlots.evTimePct(d) + "%"); fSubs[8].setText((d.tripEvMs / 60000L) + " min EV");
                 for (int i = 0; i < fIds.length; i++) {
                     String ot = (fIds[i] == selId) ? null : usedElsewhereTag(fIds[i], targetIsEco, slotIdx);
@@ -1561,17 +1579,17 @@ public final class HudPopups {
                 }
 
                 // Update Page 3 (Diag)
-                dVals[0].setText(d.iceRpm >= 100 ? (Math.round(d.ignTimingDeg) + "°") : "--"); dSubs[0].setText("wyprzedzenie");
-                dVals[1].setText(d.aux12vV > 5f ? String.format("%.1fV", d.aux12vV) : "--"); dSubs[1].setText("aku 12V");
-                dVals[2].setText(d.egrPct >= 0f ? (Math.round(d.egrPct) + "%") : "--"); dSubs[2].setText("zawór 012C");
-                dVals[3].setText(String.format("%+.1f%%", d.stftPct)); dSubs[3].setText("krótka kor.");
-                dVals[4].setText(String.format("%+.1f%%", d.ltftPct)); dSubs[4].setText("długa kor.");
-                dVals[5].setText(Math.round(d.iceLoadPct) + "%"); dSubs[5].setText("obciąż. ICE");
-                dVals[6].setText(Math.round(d.accelPedalPct) + "%"); dSubs[6].setText("pedał gazu");
-                dVals[7].setText(String.format("%+.0f A", -d.hvCurrentA)); dSubs[7].setText("prąd HV");
-                dVals[8].setText(d.hvVoltageV > 50f ? (Math.round(d.hvVoltageV) + " V") : "--"); dSubs[8].setText("napięcie HV");
+                dVals[0].setText(d.iceRpm >= 100 ? (Math.round(d.ignTimingDeg) + "°") : "--"); dSubs[0].setText(en ? "advance" : "wyprzedzenie");
+                dVals[1].setText(d.aux12vV > 5f ? String.format("%.1fV", d.aux12vV) : "--"); dSubs[1].setText(en ? "12V aux" : "aku 12V");
+                dVals[2].setText(d.egrPct >= 0f ? (Math.round(d.egrPct) + "%") : "--"); dSubs[2].setText(en ? "valve 012C" : "zawór 012C");
+                dVals[3].setText(String.format("%+.1f%%", d.stftPct)); dSubs[3].setText(en ? "short trim" : "krótka kor.");
+                dVals[4].setText(String.format("%+.1f%%", d.ltftPct)); dSubs[4].setText(en ? "long trim" : "długa kor.");
+                dVals[5].setText(Math.round(d.iceLoadPct) + "%"); dSubs[5].setText(en ? "ICE load" : "obciąż. ICE");
+                dVals[6].setText(Math.round(d.accelPedalPct) + "%"); dSubs[6].setText(en ? "throttle" : "pedał gazu");
+                dVals[7].setText(String.format("%+.0f A", -d.hvCurrentA)); dSubs[7].setText(en ? "HV current" : "prąd HV");
+                dVals[8].setText(d.hvVoltageV > 50f ? (Math.round(d.hvVoltageV) + " V") : "--"); dSubs[8].setText(en ? "HV voltage" : "napięcie HV");
                 int rp = d.sessionBrakesTotal > 0 ? Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal) : -1;
-                dVals[9].setText(rp >= 0 ? (rp + "%") : "--"); dSubs[9].setText(d.sessionBrakesTotal + " hamowań");
+                dVals[9].setText(rp >= 0 ? (rp + "%") : "--"); dSubs[9].setText(d.sessionBrakesTotal + (en ? " brakes" : " hamowań"));
                 for (int i = 0; i < dIds.length; i++) {
                     String ot = (dIds[i] == selId) ? null : usedElsewhereTag(dIds[i], targetIsEco, slotIdx);
                     if (dIds[i] == selId) dSubs[i].setText(targetIsEco ? "✓ EKO" : "✓ SLOT");
@@ -1725,8 +1743,9 @@ public final class HudPopups {
         int p = dp(act, 10);
         root.setPadding(p, p, p, p);
 
+        final boolean en = HudSlots.isEn();
         TextView head = new TextView(act);
-        head.setText("📊 Ekonomizer i Raport Hamowań");
+        head.setText(en ? "📊 Economizer & Braking Report" : "📊 Ekonomizer i Raport Hamowań");
         head.setTextColor(Color.WHITE);
         head.setTextSize(15f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1735,7 +1754,8 @@ public final class HudPopups {
 
         // 3 customizable Economizer bar slot chips (tap to pick ANY parameter or turn off; long-press for description!)
         TextView subLbl = new TextView(act);
-        subLbl.setText("Parametry na pasku (klik = zmień/wyłącz · przytrzymaj = opis):");
+        subLbl.setText(en ? "Bar parameters (tap = change/off · hold = info):"
+                          : "Parametry na pasku (klik = zmień/wyłącz · przytrzymaj = opis):");
         subLbl.setTextColor(0xFF94A3B8);
         subLbl.setTextSize(11.5f);
         subLbl.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 5));
@@ -1816,10 +1836,12 @@ public final class HudPopups {
                 float eta = HudSlots.avgEtaPct(d);
                 if (d.sessionBrakesTotal > 0) {
                     int pct = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
-                    tvSummary.setText(String.format("♻ Hamowania: %d/%d czystym reku (%d%%)  ·  Śr. η: %s",
+                    tvSummary.setText(String.format(en ? "♻ Braking: %d/%d pure regen (%d%%)  ·  Avg η: %s"
+                        : "♻ Hamowania: %d/%d czystym reku (%d%%)  ·  Śr. η: %s",
                         d.sessionBrakesPure, d.sessionBrakesTotal, pct, eta > 1f ? (Math.round(eta) + "%") : "--"));
                 } else {
-                    tvSummary.setText("♻ Brak zarejestrowanych hamowań w tej sesji  ·  Śr. η: " + (eta > 1f ? (Math.round(eta) + "%") : "--"));
+                    tvSummary.setText((en ? "♻ No braking events yet  ·  Avg η: " : "♻ Brak zarejestrowanych hamowań w tej sesji  ·  Śr. η: ")
+                        + (eta > 1f ? (Math.round(eta) + "%") : "--"));
                 }
                 java.util.List<ObdData.BrakeEvent> list = d.getBrakeHistoryCopy();
                 int sz = list.size();
@@ -1828,7 +1850,8 @@ public final class HudPopups {
                     listBox.removeAllViews();
                     if (sz == 0) {
                         TextView emp = new TextView(act);
-                        emp.setText("Wykonaj hamowanie podczas jazdy, aby zobaczyć ocenę odzysku energii.");
+                        emp.setText(en ? "Brake while driving to see your energy recovery score."
+                                       : "Wykonaj hamowanie podczas jazdy, aby zobaczyć ocenę odzysku energii.");
                         emp.setTextColor(0xFF8FA3B3);
                         emp.setTextSize(12.5f);
                         emp.setPadding(dp(act, 4), dp(act, 8), dp(act, 4), dp(act, 8));
@@ -1837,7 +1860,8 @@ public final class HudPopups {
                         for (int i = sz - 1; i >= Math.max(0, sz - 12); i--) {
                             ObdData.BrakeEvent ev = list.get(i);
                             TextView row = new TextView(act);
-                            String badge = ev.pureRegen ? "✓ 100% REKU" : (ev.avgRegenPct + "% reku");
+                            String badge = ev.pureRegen ? (en ? "✓ 100% REGEN" : "✓ 100% REKU")
+                                : (ev.avgRegenPct + (en ? "% regen" : "% reku"));
                             row.setText(String.format("%d → %d km/h  ·  %.1f s  ·  %s",
                                 ev.startSpeed, ev.endSpeed, ev.durationTenths / 10f, badge));
                             row.setTextColor(ev.pureRegen ? 0xFF7CFFB2 : (ev.avgRegenPct >= 75 ? 0xFFFFD966 : 0xFFFF8A8A));
@@ -2012,7 +2036,7 @@ public final class HudPopups {
     // =========================================================================
     public static void showBattery(final Context act, final Runnable onRefresh) {
         final Context dCtx = dialogContext(act);
-        final boolean en = (HudSlots.hudLang == 2);
+        final boolean en = HudSlots.isEn();
         LinearLayout root = new LinearLayout(dCtx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 10));

@@ -188,6 +188,21 @@ final class DemoSim {
                 break;
         }
 
+        // Keep instantFuelLh & instantBsfcGkwh consistent across ALL phases so η ICE, η System & BSFC work live in Demo!
+        if (d.iceRpm < 100) {
+            d.instantFuelLh = 0f;
+            d.instantFuelLkwh = 0f;
+            d.instantBsfcGkwh = 0f;
+        } else {
+            if (d.instantFuelLh <= 0.01f && d.instantFuelL100 > 0.1f && d.speedKmh >= 3) {
+                d.instantFuelLh = (d.instantFuelL100 * d.speedKmh) / 100f;
+            }
+            if (d.instantFuelLkwh <= 0.05f && d.icePowerKw > 1.0f && d.instantFuelLh > 0.2f) {
+                d.instantFuelLkwh = d.instantFuelLh / d.icePowerKw;
+            }
+            d.instantBsfcGkwh = d.instantFuelLkwh > 0.10f ? (d.instantFuelLkwh * 745f) : 0f;
+        }
+
         d.hvCurrentA = d.hvVoltageV > 10f ? (d.hvPowerKw * 1000f / d.hvVoltageV) : 0f;
         d.avgFuelL100 = 4.4f;
         d.avgFuelLkwh = 0.248f;
