@@ -619,6 +619,64 @@ public final class HudOptions {
             }
         ));
 
+        // Configurable Bluetooth startup delay (waiting for Android Auto / ZLINK on radio)
+        LinearLayout btDelayCard = makeDarkCard(dCtx, "#131C28", "#2B3D54", dp);
+        btDelayCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        LinearLayout btDelayRow = new LinearLayout(dCtx);
+        btDelayRow.setOrientation(LinearLayout.HORIZONTAL);
+        btDelayRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout btDelayLblCol = new LinearLayout(dCtx);
+        btDelayLblCol.setOrientation(LinearLayout.VERTICAL);
+        btDelayLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView tvBtDelay = new TextView(dCtx);
+        tvBtDelay.setText("⏱  Opóźnienie startu BT: " + HudSlots.btStartDelaySec + " s");
+        tvBtDelay.setTextColor(Color.WHITE);
+        tvBtDelay.setTextSize(14f);
+        tvBtDelay.setTypeface(Typeface.DEFAULT_BOLD);
+        btDelayLblCol.addView(tvBtDelay);
+        TextView tvBtDelaySub = new TextView(dCtx);
+        tvBtDelaySub.setText("Czas oczekiwania po starcie radia, żeby Android Auto zdążył się połączyć (0–60 s)");
+        tvBtDelaySub.setTextColor(Color.parseColor("#90A4AE"));
+        tvBtDelaySub.setTextSize(11f);
+        btDelayLblCol.addView(tvBtDelaySub);
+        btDelayRow.addView(btDelayLblCol);
+        TextView btnBtMinus = new TextView(dCtx);
+        btnBtMinus.setText(" −5 ");
+        btnBtMinus.setTextColor(Color.WHITE);
+        btnBtMinus.setTextSize(15f);
+        btnBtMinus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnBtMinus.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnBtMinus.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        btnBtMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.btStartDelaySec = Math.max(0, HudSlots.btStartDelaySec - 5);
+                HudSlots.save(ctx);
+                tvBtDelay.setText("⏱  Opóźnienie startu BT: " + HudSlots.btStartDelaySec + " s");
+            }
+        });
+        btDelayRow.addView(btnBtMinus);
+        TextView btnBtPlus = new TextView(dCtx);
+        btnBtPlus.setText(" +5 ");
+        btnBtPlus.setTextColor(Color.WHITE);
+        btnBtPlus.setTextSize(15f);
+        btnBtPlus.setTypeface(Typeface.DEFAULT_BOLD);
+        btnBtPlus.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnBtPlus.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        LinearLayout.LayoutParams btpLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        btpLp.leftMargin = Math.round(6 * dp);
+        btnBtPlus.setLayoutParams(btpLp);
+        btnBtPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.btStartDelaySec = Math.min(60, HudSlots.btStartDelaySec + 5);
+                HudSlots.save(ctx);
+                tvBtDelay.setText("⏱  Opóźnienie startu BT: " + HudSlots.btStartDelaySec + " s");
+            }
+        });
+        btDelayRow.addView(btnBtPlus);
+        btDelayCard.addView(btDelayRow);
+        tabObd.addView(btDelayCard);
+
         // ==================================================================
         // TAB 3: RADIO (Auto-start ZLINK5 + Split-screen width chips + Old HA)
         // ==================================================================
@@ -765,8 +823,223 @@ public final class HudOptions {
         ));
 
         // ==================================================================
-        // TAB 4: AUTO (Funkcje zaawansowane: ESP / Komfort 7C0 / Nadwozie 750)
+        // TAB 4: AUTO (Klima 7C4 / ESP 7E2 / Komfort 7C0 / Nadwozie 750)
         // ==================================================================
+        tabAuto.addView(makeSectionHeader(dCtx, "KLIMATYZACJA SMART (ECU 7C4 → 7CC)", "#40C4FF", dp));
+
+        // Card 1: Eco-Pause Blower (< threshold ICE temp)
+        LinearLayout acEcoCard = makeDarkCard(dCtx, "#10202C", "#254A66", dp);
+        acEcoCard.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
+        final android.widget.Switch swAcEco = new android.widget.Switch(dCtx);
+        swAcEco.setText("❄  Eko-pauza dmuchawy (gasi ICE na postoju/żeglowaniu)");
+        swAcEco.setTextColor(Color.WHITE);
+        swAcEco.setTextSize(13.5f);
+        swAcEco.setTypeface(Typeface.DEFAULT_BOLD);
+        swAcEco.setChecked(HudSlots.acEcoEnabled);
+        swAcEco.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                HudSlots.acEcoEnabled = on;
+                HudSlots.save(ctx);
+            }
+        });
+        acEcoCard.addView(swAcEco);
+
+        TextView tvAcEcoDesc = new TextView(dCtx);
+        tvAcEcoDesc.setText("Pauzuje TYLKO dmuchawę (30 02 00 00) przy <70 km/h bez gazu — nigdy nie ustawia LO (bezpieczne przy A/C ON) i zawsze chroni odparowanie szyby.");
+        tvAcEcoDesc.setTextColor(Color.parseColor("#90A4AE"));
+        tvAcEcoDesc.setTextSize(11f);
+        tvAcEcoDesc.setPadding(0, Math.round(3 * dp), 0, Math.round(6 * dp));
+        acEcoCard.addView(tvAcEcoDesc);
+
+        // Threshold row: Max ICE temp
+        LinearLayout ecoTempRow = new LinearLayout(dCtx);
+        ecoTempRow.setOrientation(LinearLayout.HORIZONTAL);
+        ecoTempRow.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView tvEcoTemp = new TextView(dCtx);
+        tvEcoTemp.setText("Działaj poniżej temp. ICE: < " + HudSlots.acEcoMaxIceTempC + "°C");
+        tvEcoTemp.setTextColor(Color.parseColor("#E2ECF4"));
+        tvEcoTemp.setTextSize(12.5f);
+        tvEcoTemp.setTypeface(Typeface.DEFAULT_BOLD);
+        tvEcoTemp.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ecoTempRow.addView(tvEcoTemp);
+        TextView btnEcoTm = new TextView(dCtx);
+        btnEcoTm.setText(" − "); btnEcoTm.setTextColor(Color.WHITE); btnEcoTm.setTextSize(15f); btnEcoTm.setTypeface(Typeface.DEFAULT_BOLD);
+        btnEcoTm.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnEcoTm.setBackground(makeRoundedBg("#1E293B", "#475569", 7 * dp, dp));
+        btnEcoTm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acEcoMaxIceTempC = Math.max(35, HudSlots.acEcoMaxIceTempC - 1);
+                HudSlots.save(ctx);
+                tvEcoTemp.setText("Działaj poniżej temp. ICE: < " + HudSlots.acEcoMaxIceTempC + "°C");
+            }
+        });
+        ecoTempRow.addView(btnEcoTm);
+        TextView btnEcoTp = new TextView(dCtx);
+        btnEcoTp.setText(" + "); btnEcoTp.setTextColor(Color.WHITE); btnEcoTp.setTextSize(15f); btnEcoTp.setTypeface(Typeface.DEFAULT_BOLD);
+        btnEcoTp.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnEcoTp.setBackground(makeRoundedBg("#1E293B", "#475569", 7 * dp, dp));
+        LinearLayout.LayoutParams etpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        etpLp.leftMargin = Math.round(6 * dp);
+        btnEcoTp.setLayoutParams(etpLp);
+        btnEcoTp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acEcoMaxIceTempC = Math.min(75, HudSlots.acEcoMaxIceTempC + 1);
+                HudSlots.save(ctx);
+                tvEcoTemp.setText("Działaj poniżej temp. ICE: < " + HudSlots.acEcoMaxIceTempC + "°C");
+            }
+        });
+        ecoTempRow.addView(btnEcoTp);
+        acEcoCard.addView(ecoTempRow);
+
+        // Override row: Panel blower level >= N
+        LinearLayout ecoOvrRow = new LinearLayout(dCtx);
+        ecoOvrRow.setOrientation(LinearLayout.HORIZONTAL);
+        ecoOvrRow.setGravity(Gravity.CENTER_VERTICAL);
+        ecoOvrRow.setPadding(0, Math.round(6 * dp), 0, 0);
+        final TextView tvEcoOvr = new TextView(dCtx);
+        tvEcoOvr.setText("Nie wyłączaj przy biegu ≥: " + HudSlots.acEcoOverrideBlower + "/31");
+        tvEcoOvr.setTextColor(Color.parseColor("#E2ECF4"));
+        tvEcoOvr.setTextSize(12.5f);
+        tvEcoOvr.setTypeface(Typeface.DEFAULT_BOLD);
+        tvEcoOvr.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ecoOvrRow.addView(tvEcoOvr);
+        TextView btnOvrM = new TextView(dCtx);
+        btnOvrM.setText(" − "); btnOvrM.setTextColor(Color.WHITE); btnOvrM.setTextSize(15f); btnOvrM.setTypeface(Typeface.DEFAULT_BOLD);
+        btnOvrM.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnOvrM.setBackground(makeRoundedBg("#1E293B", "#475569", 7 * dp, dp));
+        btnOvrM.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acEcoOverrideBlower = Math.max(10, HudSlots.acEcoOverrideBlower - 2);
+                HudSlots.save(ctx);
+                tvEcoOvr.setText("Nie wyłączaj przy biegu ≥: " + HudSlots.acEcoOverrideBlower + "/31");
+            }
+        });
+        ecoOvrRow.addView(btnOvrM);
+        TextView btnOvrP = new TextView(dCtx);
+        btnOvrP.setText(" + "); btnOvrP.setTextColor(Color.WHITE); btnOvrP.setTextSize(15f); btnOvrP.setTypeface(Typeface.DEFAULT_BOLD);
+        btnOvrP.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnOvrP.setBackground(makeRoundedBg("#1E293B", "#475569", 7 * dp, dp));
+        LinearLayout.LayoutParams ovpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ovpLp.leftMargin = Math.round(6 * dp);
+        btnOvrP.setLayoutParams(ovpLp);
+        btnOvrP.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acEcoOverrideBlower = Math.min(31, HudSlots.acEcoOverrideBlower + 2);
+                HudSlots.save(ctx);
+                tvEcoOvr.setText("Nie wyłączaj przy biegu ≥: " + HudSlots.acEcoOverrideBlower + "/31");
+            }
+        });
+        ecoOvrRow.addView(btnOvrP);
+        acEcoCard.addView(ecoOvrRow);
+        tabAuto.addView(acEcoCard);
+
+        // Card 2: Emergency Overheat Cooling (MAX Heat) + 2 Test Buttons
+        LinearLayout acOhCard = makeDarkCard(dCtx, "#241416", "#662830", dp);
+        acOhCard.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
+        final android.widget.Switch swAcOh = new android.widget.Switch(dCtx);
+        swAcOh.setText("🔥  Awaryjne chłodzenie silnika (MAX grzanie)");
+        swAcOh.setTextColor(Color.WHITE);
+        swAcOh.setTextSize(13.5f);
+        swAcOh.setTypeface(Typeface.DEFAULT_BOLD);
+        swAcOh.setChecked(HudSlots.acOverheatEnabled);
+        swAcOh.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                HudSlots.acOverheatEnabled = on;
+                HudSlots.save(ctx);
+            }
+        });
+        acOhCard.addView(swAcOh);
+
+        LinearLayout ohRow = new LinearLayout(dCtx);
+        ohRow.setOrientation(LinearLayout.HORIZONTAL);
+        ohRow.setGravity(Gravity.CENTER_VERTICAL);
+        ohRow.setPadding(0, Math.round(6 * dp), 0, Math.round(6 * dp));
+        final TextView tvOhThr = new TextView(dCtx);
+        tvOhThr.setText("Włącz ≥ " + HudSlots.acOverheatOnC + "°C  ·  Wyłącz ≤ " + HudSlots.acOverheatOffC + "°C");
+        tvOhThr.setTextColor(Color.parseColor("#FFCDD2"));
+        tvOhThr.setTextSize(12.5f);
+        tvOhThr.setTypeface(Typeface.DEFAULT_BOLD);
+        tvOhThr.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ohRow.addView(tvOhThr);
+        TextView btnOhM = new TextView(dCtx);
+        btnOhM.setText(" − "); btnOhM.setTextColor(Color.WHITE); btnOhM.setTextSize(15f); btnOhM.setTypeface(Typeface.DEFAULT_BOLD);
+        btnOhM.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnOhM.setBackground(makeRoundedBg("#2E181B", "#7F2F39", 7 * dp, dp));
+        btnOhM.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acOverheatOnC = Math.max(88, HudSlots.acOverheatOnC - 1);
+                HudSlots.acOverheatOffC = Math.max(80, HudSlots.acOverheatOnC - 7);
+                HudSlots.save(ctx);
+                tvOhThr.setText("Włącz ≥ " + HudSlots.acOverheatOnC + "°C  ·  Wyłącz ≤ " + HudSlots.acOverheatOffC + "°C");
+            }
+        });
+        ohRow.addView(btnOhM);
+        TextView btnOhP = new TextView(dCtx);
+        btnOhP.setText(" + "); btnOhP.setTextColor(Color.WHITE); btnOhP.setTextSize(15f); btnOhP.setTypeface(Typeface.DEFAULT_BOLD);
+        btnOhP.setPadding(Math.round(10 * dp), Math.round(4 * dp), Math.round(10 * dp), Math.round(4 * dp));
+        btnOhP.setBackground(makeRoundedBg("#2E181B", "#7F2F39", 7 * dp, dp));
+        LinearLayout.LayoutParams ohpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ohpLp.leftMargin = Math.round(6 * dp);
+        btnOhP.setLayoutParams(ohpLp);
+        btnOhP.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.acOverheatOnC = Math.min(108, HudSlots.acOverheatOnC + 1);
+                HudSlots.acOverheatOffC = Math.max(80, HudSlots.acOverheatOnC - 7);
+                HudSlots.save(ctx);
+                tvOhThr.setText("Włącz ≥ " + HudSlots.acOverheatOnC + "°C  ·  Wyłącz ≤ " + HudSlots.acOverheatOffC + "°C");
+            }
+        });
+        ohRow.addView(btnOhP);
+        acOhCard.addView(ohRow);
+
+        // 2 quick 5-second test buttons
+        LinearLayout acTestRow = new LinearLayout(dCtx);
+        acTestRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView tvAcStat = new TextView(dCtx);
+        tvAcStat.setText(ObdService.DATA.acStatus.isEmpty() ? "Status 7C4: gotowy" : ("Status 7C4: " + ObdService.DATA.acStatus));
+        tvAcStat.setTextColor(Color.parseColor("#81D4FA"));
+        tvAcStat.setTextSize(11f);
+        tvAcStat.setPadding(0, Math.round(5 * dp), 0, 0);
+
+        TextView btnTest0 = new TextView(dCtx);
+        btnTest0.setText("Test: dmuchawa 0 (5s)");
+        btnTest0.setTextColor(Color.parseColor("#B3E5FC"));
+        btnTest0.setTextSize(12f);
+        btnTest0.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTest0.setGravity(Gravity.CENTER);
+        btnTest0.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp));
+        btnTest0.setBackground(makeRoundedBg("#142334", "#40C4FF", 8 * dp, dp));
+        LinearLayout.LayoutParams t0Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        t0Lp.rightMargin = Math.round(6 * dp);
+        btnTest0.setLayoutParams(t0Lp);
+        btnTest0.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sendComfortSilent(ctx, "AC_TEST_ZERO");
+                tvAcStat.setText("Status 7C4: wysłano 5s test dmuchawy 0 (30 02 00 00)");
+            }
+        });
+        acTestRow.addView(btnTest0);
+
+        TextView btnTestH = new TextView(dCtx);
+        btnTestH.setText("Test: MAX grzanie (5s)");
+        btnTestH.setTextColor(Color.parseColor("#FFCCBC"));
+        btnTestH.setTextSize(12f);
+        btnTestH.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTestH.setGravity(Gravity.CENTER);
+        btnTestH.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp), Math.round(8 * dp));
+        btnTestH.setBackground(makeRoundedBg("#2E181B", "#FF5252", 8 * dp, dp));
+        btnTestH.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnTestH.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sendComfortSilent(ctx, "AC_TEST_HEAT");
+                tvAcStat.setText("Status 7C4: wysłano 5s test MAX grzania (1F + 5D)");
+            }
+        });
+        acTestRow.addView(btnTestH);
+        acOhCard.addView(acTestRow);
+        acOhCard.addView(tvAcStat);
+        tabAuto.addView(acOhCard);
+
         tabAuto.addView(makeSectionHeader(dCtx, "NAPĘD I ESP (ECU 7E2 · WYMAGA IG-ON, NIE READY)", "#FFAB40", dp));
         tabAuto.addView(makeActionTile(dCtx,
             "⚠  Wyłącz ESP / kontrolę trakcji",

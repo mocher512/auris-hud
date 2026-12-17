@@ -252,12 +252,15 @@ public class ObdService extends Service {
 
     private void mainLoop() {
         boolean isRadio = new java.io.File("/data/local/tmp/autoha.sh").exists();
-        if (isRadio && !pendingStackReset && !forceReconnect) {
-            // Give gocsdk_8800 ~10 s after wake/start to finish phone HFP/AA setup before opening OBD SPP.
+        int btDelaySec = Math.max(0, Math.min(60, HudSlots.btStartDelaySec));
+        if (isRadio && btDelaySec > 0 && !pendingStackReset && !forceReconnect) {
+            // Give gocsdk_8800 time after wake/start to finish phone HFP/AA setup before opening OBD SPP.
             DATA.reconnecting = true;
-            DATA.statusText = "Czekam na BT radia...";
-            elmLog("Start na radiu: pauza 10s dla stabilizacji BT/AA");
-            for (int i = 0; i < 20 && running && !pendingStackReset && !forceReconnect; i++) {
+            elmLog("Start na radiu: pauza " + btDelaySec + "s dla stabilizacji BT/AA");
+            int steps = btDelaySec * 2;
+            for (int i = 0; i < steps && running && !pendingStackReset && !forceReconnect; i++) {
+                int secLeft = (steps - i + 1) / 2;
+                DATA.statusText = "BT/AA za " + secLeft + "s...";
                 sleepMs(500);
             }
         }
@@ -752,6 +755,9 @@ public class ObdService extends Service {
                 }
             }
 
+            // Smart A/C (ECU 7C4): Eco-pause blower (< threshold), Overheat MAX heat, or 5s Test
+            tickSmartAc(now);
+
             // Update trip, refresh Hz & CSV log
             long tNow = System.currentTimeMillis();
             long cycleMs = tNow - cycleStart;
@@ -1127,6 +1133,18 @@ public class ObdService extends Service {
                 out.append("Błąd ustawienia nagłówka 7C0.");
             }
             DATA.comfortStatus = out.toString();
+        } else if ("AC_TEST_ZERO".equals(cmd)) {
+            acTestMode = 1;
+            acTestStartMs = System.currentTimeMillis();
+            acLastSendMs = 0;
+            DATA.acStatus = "TEST: Dmuchawa 0 (5s)...";
+            out.append("Uruchomiono 5s test dmuchawy 0 (7C4: 30 02 00 00)");
+        } else if ("AC_TEST_HEAT".equals(cmd)) {
+            acTestMode = 2;
+            acTestStartMs = System.currentTimeMillis();
+            acLastSendMs = 0;
+            DATA.acStatus = "TEST: MAX grzanie (5s)...";
+            out.append("Uruchomiono 5s test MAX grzania (7C4: 30 02 00 1F + 30 21 00 5D)");
         } else if ("TRACTION_OFF".equals(cmd)) {
             // Exact Gen 3 command from Dr. Prius: ATSH 7E2 -> 30610040 (requires IG-ON, NOT READY!)
             DATA.driveStatus = "Wysyłanie 30610040 do 7E2...";
@@ -1733,6 +1751,150 @@ public class ObdService extends Service {
             return (n != null && !n.isEmpty()) ? n : d.getAddress();
         } catch (Exception e) {
             return d.getAddress();
+        }
+    }
+
+    // Smart A/C (ECU 7C4) runtime state
+    private volatile int acTestMode = 0; // 0=none, 1=blower 0 (5s), 2=max heat (5s)
+    private volatile long acTestStartMs = 0;
+    private long acLastReadMs = 0;
+    private long acLastSendMs = 0;
+
+    private static int parseAcSingleByte(String resp, String expectedPrefix) {
+        if (resp == null) return -1;
+        String clean = resp.replace("\r", " ").replace("\n", " ").replace(">", " ").trim().toUpperCase(Locale.US);
+        String compact = clean.replace(" ", "");
+        int idx = compact.indexOf(expectedPrefix);
+        if (idx < 0 || idx + expectedPrefix.length() + 2 > compact.length()) return -1;
+        try {
+            return Integer.parseInt(compact.substring(idx + expectedPrefix.length(), idx + expectedPrefix.length() + 2), 16);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Smart A/C controller (ECU 7C4 -> 7CC):
+     * - 5-second manual tests (Blower 0 or MAX Heat)
+     * - Emergency Overheat Cooling: ICE >= acOverheatOnC -> hold Blower MAX (30 02 00 1F) + Mix HI (30 21 00 5D) until <= acOverheatOffC
+     * - Eco-Pause Blower: ICE < acEcoMaxIceTempC AND speed < 70 AND gliding/stopped -> hold Blower 0 (30 02 00 00)
+     *   NEVER sets LO temp (safe when A/C compressor is ON). Respects panel override (Defrost 0x05 or blower >= acEcoOverrideBlower).
+     */
+    private void tickSmartAc(long now) {
+        if (acTestMode == 0 && !HudSlots.acEcoEnabled && !HudSlots.acOverheatEnabled) {
+            DATA.acEcoPaused = false;
+            DATA.acOverheatActive = false;
+            return;
+        }
+
+        // 1. Manual 5-second test modes (highest priority)
+        if (acTestMode != 0) {
+            long el = now - acTestStartMs;
+            if (el >= 5000L) {
+                acTestMode = 0;
+                DATA.acStatus = "Test zakończony (powrót do panelu)";
+                return;
+            }
+            long interval = (acTestMode == 2) ? 1200L : 1800L;
+            if (now - acLastSendMs >= interval) {
+                acLastSendMs = now;
+                if (setEcu("7C4", "7CC")) {
+                    if (acTestMode == 1) {
+                        sendCmd("30020000", 700);
+                        DATA.acStatus = "TEST: Dmuchawa 0 (" + Math.max(1, (5000L - el + 999L) / 1000L) + "s)";
+                    } else {
+                        sendCmd("3002001F", 700);
+                        sendCmd("3021005D", 700);
+                        DATA.acStatus = "TEST: MAX grzanie (" + Math.max(1, (5000L - el + 999L) / 1000L) + "s)";
+                    }
+                }
+            }
+            return;
+        }
+
+        // 2. Emergency Overheat MAX Heat
+        if (HudSlots.acOverheatEnabled && DATA.iceTempC > -90) {
+            if (!DATA.acOverheatActive && DATA.iceTempC >= HudSlots.acOverheatOnC) {
+                DATA.acOverheatActive = true;
+                acLastSendMs = 0;
+            } else if (DATA.acOverheatActive && DATA.iceTempC <= HudSlots.acOverheatOffC) {
+                DATA.acOverheatActive = false;
+                DATA.acStatus = "Chłodzenie zakończone (" + DATA.iceTempC + "°C)";
+            }
+        } else {
+            DATA.acOverheatActive = false;
+        }
+
+        if (DATA.acOverheatActive) {
+            DATA.acEcoPaused = false;
+            if (now - acLastSendMs >= 1200L) {
+                acLastSendMs = now;
+                if (setEcu("7C4", "7CC")) {
+                    sendCmd("3002001F", 700);
+                    sendCmd("3021005D", 700);
+                    DATA.acStatus = "AWARYJNE MAX GRZANIE (" + DATA.iceTempC + "°C)";
+                }
+            }
+            return;
+        }
+
+        // 3. Eco-Pause Blower (below configurable ICE temp, e.g. < 55C)
+        if (!HudSlots.acEcoEnabled || DATA.iceTempC <= -90) {
+            DATA.acEcoPaused = false;
+            return;
+        }
+
+        int maxT = HudSlots.acEcoMaxIceTempC;
+        boolean tempCold = DATA.acEcoPaused ? (DATA.iceTempC < maxT + 2) : (DATA.iceTempC < maxT);
+        boolean lowSpd = DATA.speedKmh < 70;
+        boolean gliding = DATA.acEcoPaused
+            ? (DATA.accelPedalPct < 14f && DATA.icePowerKw < 6.0f)
+            : (DATA.accelPedalPct < 10f && DATA.icePowerKw < 4.0f);
+        boolean wantPause = tempCold && lowSpd && gliding;
+
+        // Periodically read panel blower (213C) & outlet direction (2143) when not actively pausing
+        if (!DATA.acEcoPaused && (now - acLastReadMs >= 3500L)) {
+            acLastReadMs = now;
+            if (setEcu("7C4", "7CC")) {
+                int blw = parseAcSingleByte(sendCmd("213C", 600), "613C");
+                int out = parseAcSingleByte(sendCmd("2143", 600), "6143");
+                if (blw >= 0) DATA.acBlowerLevel = blw;
+                if (out >= 0) DATA.acOutletMode = out;
+            }
+        }
+
+        if (!wantPause) {
+            if (DATA.acEcoPaused) {
+                DATA.acEcoPaused = false;
+                DATA.acStatus = "Przywrócono nawiew (obciążenie / ≥70 / ciepły)";
+            }
+            return;
+        }
+
+        // Respect panel overrides: front defrost (0x05) or high manual blower (>= override threshold)
+        if (DATA.acOutletMode == 0x05) {
+            DATA.acEcoPaused = false;
+            DATA.acStatus = "Nadpisanie: odparowanie szyby (05)";
+            return;
+        }
+        if (DATA.acBlowerLevel >= HudSlots.acEcoOverrideBlower) {
+            DATA.acEcoPaused = false;
+            DATA.acStatus = "Nadpisanie: bieg dmuchawy " + DATA.acBlowerLevel + "/31";
+            return;
+        }
+        if (DATA.acBlowerLevel == 0) {
+            DATA.acEcoPaused = false;
+            return;
+        }
+
+        // Enter or maintain blower pause (30 02 00 00 every ~1.8s; never touches LO temp!)
+        if (!DATA.acEcoPaused || (now - acLastSendMs >= 1800L)) {
+            DATA.acEcoPaused = true;
+            acLastSendMs = now;
+            if (setEcu("7C4", "7CC")) {
+                sendCmd("30020000", 700);
+                DATA.acStatus = "Eko-pauza dmuchawy (ICE " + DATA.iceTempC + "°C)";
+            }
         }
     }
 

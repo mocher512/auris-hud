@@ -163,6 +163,13 @@ public class ObdData {
     public volatile String bodyStatus = "";
     public volatile String driveStatus = "";     // Inline status for ESP/VSC OFF & Maintenance Mode
 
+    // Smart A/C (ECU 7C4) live status
+    public volatile int acBlowerLevel = -1;      // 213C: 0..31 (-1 unknown)
+    public volatile int acOutletMode = -1;       // 2143: 0x05=DEF, 0x09=foot+def, 0x11=foot, 0x25=face+foot, 0x2F=face
+    public volatile boolean acEcoPaused = false;
+    public volatile boolean acOverheatActive = false;
+    public volatile String acStatus = "";
+
     /**
      * Full Toyota Gen 3 HSD warm-up stage state machine (S1a -> S1b -> S2 -> S3 -> S4).
      */

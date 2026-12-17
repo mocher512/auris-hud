@@ -36,10 +36,54 @@ public final class HudPopups {
         @Override public void run() {
             if (activeDialog != null && activeDialog.isShowing()) {
                 refreshActive();
-                popupHandler.postDelayed(this, 220);
+                popupHandler.postDelayed(this, 200);
             }
         }
     };
+
+    private static void applyTnum(TextView tv) {
+        if (Build.VERSION.SDK_INT >= 21) {
+            tv.setFontFeatureSettings("tnum");
+        }
+    }
+
+    /**
+     * Computes {x, y, width, height, hidFloating(0/1)} for a popup.
+     * In floating overlay mode, tries to place the popup in the largest free area BESIDE
+     * (or above/below) the floating HUD so the HUD stays visible! Falls back to fullscreen if cramped.
+     */
+    private static int[] computePopupBounds(Context act, boolean isOverlay) {
+        android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
+        int sw = dm.widthPixels, sh = dm.heightPixels;
+        int m = dp(act, 8);
+        int gap = dp(act, 8);
+        if (isOverlay && HudSlots.floatingEnabled && HudOverlay.isActive()) {
+            int[] hb = HudOverlay.getBounds();
+            if (hb != null && hb[2] > 0 && hb[3] > 0) {
+                int hx = hb[0], hy = hb[1], hw = hb[2], hh = hb[3];
+                int leftW = hx - m - gap;
+                int rightW = sw - (hx + hw) - m - gap;
+                int topH = hy - m - gap;
+                int botH = sh - (hy + hh) - m - gap;
+                int minSideW = dp(act, 290);
+                int minVertH = dp(act, 260);
+                if (leftW >= rightW && leftW >= minSideW) {
+                    return new int[] { m, m, leftW, sh - 2 * m, 0 };
+                }
+                if (rightW >= minSideW) {
+                    return new int[] { hx + hw + gap, m, rightW, sh - 2 * m, 0 };
+                }
+                if (topH >= botH && topH >= minVertH) {
+                    return new int[] { m, m, sw - 2 * m, topH, 0 };
+                }
+                if (botH >= minVertH) {
+                    return new int[] { m, hy + hh + gap, sw - 2 * m, botH, 0 };
+                }
+                return new int[] { m, m, sw - 2 * m, sh - 2 * m, 1 };
+            }
+        }
+        return new int[] { m, m, sw - 2 * m, sh - 2 * m, 0 };
+    }
 
     static Context dialogContext(Context ctx) {
         if (ctx instanceof Activity) return ctx;
@@ -169,16 +213,34 @@ public final class HudPopups {
     }
 
     private static void showCardDialog(final Context act, View content, Runnable updater) {
+        showCardDialog(act, content, updater, false, null);
+    }
+
+    private static void showCardDialog(final Context act, View content, Runnable updater, boolean fullFill, int[] preBounds) {
         dismissActive();
         final boolean isOverlay = !(act instanceof Activity);
+        final int[] b = (preBounds != null) ? preBounds : computePopupBounds(act, isOverlay);
+        final boolean hidFloating = (b[4] == 1);
+        if (hidFloating) {
+            HudOverlay.setTemporarilyHidden(true);
+        }
         Context dlgCtx = isOverlay
             ? new ContextThemeWrapper(act.getApplicationContext(), android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
             : act;
-        ScrollView sv = new ScrollView(dlgCtx);
-        sv.setBackgroundColor(0xFF0E141D);
-        sv.addView(content);
+        View rootWrap;
+        if (fullFill) {
+            content.setBackgroundColor(0xFF0E141D);
+            content.setLayoutParams(new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
+            rootWrap = content;
+        } else {
+            ScrollView sv = new ScrollView(dlgCtx);
+            sv.setBackgroundColor(0xFF0E141D);
+            sv.addView(content);
+            rootWrap = sv;
+        }
         final AlertDialog dlg = new AlertDialog.Builder(dlgCtx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
-            .setView(sv)
+            .setView(rootWrap)
             .create();
         applyOverlayTypeIfNeeded(act, dlg);
         dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
@@ -197,34 +259,52 @@ public final class HudPopups {
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) {
-            int sw = act.getResources().getDisplayMetrics().widthPixels;
-            // Compact width: full width on narrow screens, capped nicely on wide screens
-            int targetW = Math.min(sw - dp(act, 16), dp(act, 480));
-            w.setLayout(targetW, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setBackgroundDrawable(box(0xFF0E141D, 0xFF2B3A4E, dp(act, 14), dp(act, 2)));
+            WindowManager.LayoutParams wlp = w.getAttributes();
+            wlp.gravity = Gravity.TOP | Gravity.LEFT;
+            wlp.x = b[0];
+            wlp.y = b[1];
+            wlp.width = b[2];
+            wlp.height = fullFill ? b[3] : WindowManager.LayoutParams.WRAP_CONTENT;
+            if (!fullFill) {
+                wlp.height = Math.min(b[3], act.getResources().getDisplayMetrics().heightPixels - dp(act, 16));
+            }
+            wlp.dimAmount = hidFloating ? 0.45f : 0.0f;
+            if (!hidFloating && isOverlay) {
+                w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            }
+            w.setAttributes(wlp);
         }
         activeDialog = dlg;
         activeUpdater = updater;
         if (updater != null) updater.run();
         popupHandler.removeCallbacks(popupTicker);
-        popupHandler.postDelayed(popupTicker, 220);
+        popupHandler.postDelayed(popupTicker, 200);
     }
 
     // =========================================================================
-    // 1. TEMPERATURES POPUP (click any tile to pin into HUD temp slot)
+    // 1. TEMPERATURES POPUP (fullscreen / non-overlapping, square condensed tiles)
     // =========================================================================
     public static void showTemps(final Context act, final Runnable onChanged) {
+        final boolean isOverlay = !(act instanceof Activity);
+        final int[] b = computePopupBounds(act, isOverlay);
+        boolean wide = b[2] > b[3] * 1.12f;
+        int cols = wide ? 4 : 2;
+        int rows = wide ? 2 : 4;
+        float valSp = wide ? 34f : 32f;
+        int icoDp = wide ? 30 : 28;
+
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(act, 10);
+        int p = dp(act, 8);
         root.setPadding(p, p, p, p);
 
         TextView head = new TextView(act);
-        head.setText("🌡️ Temperatury HSD  (kliknij, aby przypiąć)");
+        head.setText("🌡️ Temperatury HSD — LIVE  (kliknij, aby przypiąć)");
         head.setTextColor(Color.WHITE);
-        head.setTextSize(14f);
+        head.setTextSize(15f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 8));
+        head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 6));
         root.addView(head);
 
         final int[] srcs = {
@@ -232,72 +312,83 @@ public final class HudPopups {
             HudSlots.TEMP_MG1, HudSlots.TEMP_MG2, HudSlots.TEMP_AMB, -1
         };
         final String[] icons = { null, "🔋", "🌬", "⚡", "⚡1", "⚡2", "🌤", "🌀" };
-        final String[] names = { "Silnik", "Bateria HV", "Kabina / Wlot", "Inwerter", "MG1", "MG2", "Zewnętrzna", "Wentylator" };
+        final String[] names = { "Silnik", "Bateria HV", "Kabina", "Inwerter", "MG1", "MG2", "Zewnętrzna", "Wentylator" };
 
         final LinearLayout[] tiles = new LinearLayout[srcs.length];
         final TextView[] vals = new TextView[srcs.length];
         final TextView[] subs = new TextView[srcs.length];
 
-        for (int i = 0; i < srcs.length; i += 2) {
+        for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
             rlp.bottomMargin = dp(act, 6);
             row.setLayoutParams(rlp);
 
-            for (int j = 0; j < 2 && (i + j) < srcs.length; j++) {
-                final int idx = i + j;
+            for (int c = 0; c < cols; c++) {
+                final int idx = r * cols + c;
+                if (idx >= srcs.length) break;
                 LinearLayout tile = new LinearLayout(act);
-                tile.setOrientation(LinearLayout.HORIZONTAL);
-                tile.setGravity(Gravity.CENTER_VERTICAL);
-                tile.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (j == 0) tlp.rightMargin = dp(act, 6);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setPadding(dp(act, 8), dp(act, 7), dp(act, 8), dp(act, 7));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                if (c < cols - 1) tlp.rightMargin = dp(act, 6);
                 tile.setLayoutParams(tlp);
 
+                // Top row: BIG vector icon + bold title
+                LinearLayout top = new LinearLayout(act);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                top.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
                 if (icons[idx] == null) {
-                    tile.addView(makeEngineIconView(act, 20, 0xFF7CFFB2));
+                    top.addView(makeEngineIconView(act, icoDp, 0xFF7CFFB2));
                 } else if ("🌬".equals(icons[idx])) {
-                    tile.addView(makeCabinIconView(act, 21, 0xFFFFD966));
+                    top.addView(makeCabinIconView(act, icoDp, 0xFFFFD966));
                 } else if ("⚡1".equals(icons[idx]) || "⚡2".equals(icons[idx])) {
                     String tag = "⚡1".equals(icons[idx]) ? "1" : "2";
-                    tile.addView(makeMotorIconView(act, 21, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
+                    top.addView(makeMotorIconView(act, icoDp, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
                 } else {
                     TextView ic = new TextView(act);
                     ic.setText(icons[idx]);
-                    ic.setTextSize(16f);
+                    ic.setTextSize(22f);
                     ic.setTextColor(0xFFE8EEF2);
                     ic.setTypeface(Typeface.DEFAULT_BOLD);
-                    tile.addView(ic);
+                    top.addView(ic);
                 }
 
-                LinearLayout mid = new LinearLayout(act);
-                mid.setOrientation(LinearLayout.VERTICAL);
-                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                mlp.leftMargin = dp(act, 6);
-                mid.setLayoutParams(mlp);
-
                 TextView nm = new TextView(act);
-                nm.setText(names[idx]);
+                nm.setText(" " + names[idx]);
                 nm.setTextColor(0xFFE2ECF4);
-                nm.setTextSize(11.5f);
+                nm.setTextSize(13.5f);
                 nm.setTypeface(Typeface.DEFAULT_BOLD);
-                mid.addView(nm);
+                nm.setSingleLine(true);
+                top.addView(nm);
+                tile.addView(top);
 
-                TextView sb = new TextView(act);
-                sb.setTextColor(0xFF8FA3B3);
-                sb.setTextSize(9.5f);
-                mid.addView(sb);
-                subs[idx] = sb;
-                tile.addView(mid);
-
+                // Center: HUGE live temperature value
                 TextView vl = new TextView(act);
                 vl.setTextColor(Color.WHITE);
-                vl.setTextSize(20f);
+                vl.setTextSize(valSp);
                 vl.setTypeface(Typeface.DEFAULT_BOLD);
+                vl.setGravity(Gravity.CENTER);
+                applyTnum(vl);
+                vl.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
                 tile.addView(vl);
                 vals[idx] = vl;
+
+                // Bottom: crisp unit / status subtitle
+                TextView sb = new TextView(act);
+                sb.setTextColor(0xFFB0C4D4);
+                sb.setTextSize(12f);
+                sb.setTypeface(Typeface.DEFAULT_BOLD);
+                sb.setGravity(Gravity.CENTER);
+                tile.addView(sb);
+                subs[idx] = sb;
                 tiles[idx] = tile;
 
                 if (srcs[idx] >= 0) {
@@ -326,19 +417,19 @@ public final class HudPopups {
                     int bg = 0xFF141C27, bd = sel ? 0xFF38BDF8 : 0xFF243244, vc = 0xFFE8EEF2;
                     if (i == 7) {
                         vals[i].setText(d.hvFanSpeed + "/6");
-                        subs[i].setText(d.hvFanManual == -2 ? "TEST" : (d.hvFanManual >= 0 ? "Ręczny " + d.hvFanManual : "AUTO"));
+                        subs[i].setText(d.hvFanManual == -2 ? "TEST" : (d.hvFanManual >= 0 ? "Ręczny M" + d.hvFanManual : "AUTO"));
                         vc = 0xFF38BDF8;
                     } else {
                         int t = tvals[i];
-                        vals[i].setText(t > -90 ? (t + "°") : "--");
-                        if (i == 1 && d.hvTempMinC > -90) subs[i].setText("min " + d.hvTempMinC + "°");
-                        else subs[i].setText(sel ? "NA HUD" : "");
+                        vals[i].setText(t > -90 ? (t + "°C") : "--");
+                        if (i == 1 && d.hvTempMinC > -90) subs[i].setText((sel ? "✓ HUD · " : "") + "min " + d.hvTempMinC + "°C");
+                        else subs[i].setText(sel ? "✓ NA HUD" : "°C");
                         if (t > -90) {
-                            if ((i == 0 && t >= 95) || (i == 1 && t >= 42) || (i >= 3 && i <= 5 && t >= 85)) {
+                            if ((i == 0 && t >= HudSlots.iceAlarmTempC) || (i == 1 && t >= 42) || (i >= 3 && i <= 5 && t >= 85)) {
                                 bg = 0xFF2C1012; if (!sel) bd = 0xFFB83232; vc = 0xFFFF6B6B;
                             } else if ((i == 1 && t >= 36) || (i >= 3 && i <= 5 && t >= 60)) {
                                 bg = 0xFF261E0C; if (!sel) bd = 0xFF8A6A12; vc = 0xFFFFD966;
-                            } else if ((i == 0 && t < 40) || (i == 1 && t < 10) || (i == 6 && t < 4)) {
+                            } else if ((i == 0 && t < 55) || (i == 1 && t < 15) || (i == 6 && t < 4)) {
                                 bg = 0xFF0E1D2E; if (!sel) bd = 0xFF255685; vc = 0xFF8CCBFF;
                             } else {
                                 bg = 0xFF0F2119; if (!sel) bd = 0xFF1F5C3A; vc = 0xFF7CFFB2;
@@ -350,86 +441,111 @@ public final class HudPopups {
                 }
             }
         };
-        showCardDialog(act, root, updater);
+        showCardDialog(act, root, updater, true, b);
     }
 
     // =========================================================================
-    // 2. FUEL & EFFICIENCY POPUP (includes Instant fuel as default!)
+    // 2. FUEL & EFFICIENCY POPUP (fullscreen / non-overlapping, square 2x3 or 3x2)
     // =========================================================================
     public static void showFuel(final Context act, final Runnable onResetTrip, final Runnable onChanged) {
+        final boolean isOverlay = !(act instanceof Activity);
+        final int[] b = computePopupBounds(act, isOverlay);
+        boolean wide = b[2] > b[3] * 1.12f;
+        int cols = wide ? 3 : 2;
+        int rows = wide ? 2 : 3;
+        float valSp = wide ? 34f : 30f;
+
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(act, 10);
+        int p = dp(act, 8);
         root.setPadding(p, p, p, p);
 
         final TextView head = new TextView(act);
         head.setTextColor(Color.WHITE);
-        head.setTextSize(14f);
+        head.setTextSize(15f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 8));
+        head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 6));
         root.addView(head);
 
         final int[] srcs = {
-            HudSlots.FUEL_INST, HudSlots.FUEL_AVG, HudSlots.FUEL_LKWH, HudSlots.FUEL_ETA, HudSlots.FUEL_EV_TIME
+            HudSlots.FUEL_AVG, HudSlots.FUEL_INST, HudSlots.FUEL_LKWH,
+            HudSlots.FUEL_ETA, HudSlots.FUEL_EV_TIME, -1
         };
-        final String[] icons = { "⛽", "📊", "⚡", "📈", "🔋" };
-        final String[] names = { "Spalanie chwilowe", "Spalanie średnie", "Spalanie na kWh", "Śr. sprawność ICE", "Czas jazdy na EV" };
+        final String[] icons = { "📊", "⛽", "⚡", "📈", "🔋", "🛣" };
+        final String[] names = { "Średnie", "Chwilowe", "Na kWh", "Śr. sprawność", "Jazda na EV", "Trasa" };
         final LinearLayout[] tiles = new LinearLayout[srcs.length];
         final TextView[] vals = new TextView[srcs.length];
         final TextView[] subs = new TextView[srcs.length];
 
-        for (int i = 0; i < srcs.length; i++) {
-            final int idx = i;
-            LinearLayout tile = new LinearLayout(act);
-            tile.setOrientation(LinearLayout.HORIZONTAL);
-            tile.setGravity(Gravity.CENTER_VERTICAL);
-            tile.setPadding(dp(act, 10), dp(act, 8), dp(act, 10), dp(act, 8));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(act, 6);
-            tile.setLayoutParams(lp);
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+            rlp.bottomMargin = dp(act, 6);
+            row.setLayoutParams(rlp);
 
-            TextView ic = new TextView(act);
-            ic.setText(icons[i]);
-            ic.setTextSize(18f);
-            tile.addView(ic);
+            for (int c = 0; c < cols; c++) {
+                final int idx = r * cols + c;
+                if (idx >= srcs.length) break;
+                LinearLayout tile = new LinearLayout(act);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setPadding(dp(act, 8), dp(act, 7), dp(act, 8), dp(act, 7));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                if (c < cols - 1) tlp.rightMargin = dp(act, 6);
+                tile.setLayoutParams(tlp);
 
-            LinearLayout mid = new LinearLayout(act);
-            mid.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            mlp.leftMargin = dp(act, 8);
-            mid.setLayoutParams(mlp);
+                LinearLayout top = new LinearLayout(act);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                top.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                TextView ic = new TextView(act);
+                ic.setText(icons[idx]);
+                ic.setTextSize(22f);
+                top.addView(ic);
+                TextView nm = new TextView(act);
+                nm.setText(" " + names[idx]);
+                nm.setTextColor(0xFFE2ECF4);
+                nm.setTextSize(13.5f);
+                nm.setTypeface(Typeface.DEFAULT_BOLD);
+                nm.setSingleLine(true);
+                top.addView(nm);
+                tile.addView(top);
 
-            TextView nm = new TextView(act);
-            nm.setText(names[i]);
-            nm.setTextColor(0xFFE2ECF4);
-            nm.setTextSize(12.5f);
-            nm.setTypeface(Typeface.DEFAULT_BOLD);
-            mid.addView(nm);
+                TextView vl = new TextView(act);
+                vl.setTextSize(valSp);
+                vl.setTypeface(Typeface.DEFAULT_BOLD);
+                vl.setGravity(Gravity.CENTER);
+                applyTnum(vl);
+                vl.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+                tile.addView(vl);
+                vals[idx] = vl;
 
-            TextView sb = new TextView(act);
-            sb.setTextColor(0xFF8FA3B3);
-            sb.setTextSize(10f);
-            mid.addView(sb);
-            subs[i] = sb;
-            tile.addView(mid);
+                TextView sb = new TextView(act);
+                sb.setTextColor(0xFFB0C4D4);
+                sb.setTextSize(12.5f);
+                sb.setTypeface(Typeface.DEFAULT_BOLD);
+                sb.setGravity(Gravity.CENTER);
+                tile.addView(sb);
+                subs[idx] = sb;
+                tiles[idx] = tile;
 
-            TextView vl = new TextView(act);
-            vl.setTextSize(21f);
-            vl.setTypeface(Typeface.DEFAULT_BOLD);
-            tile.addView(vl);
-            vals[i] = vl;
-            tiles[i] = tile;
-
-            tile.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    HudSlots.fuelSource = srcs[idx];
-                    HudSlots.save(act);
-                    dismissActive();
-                    if (onChanged != null) onChanged.run();
+                if (srcs[idx] >= 0) {
+                    tile.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            HudSlots.fuelSource = srcs[idx];
+                            HudSlots.save(act);
+                            dismissActive();
+                            if (onChanged != null) onChanged.run();
+                        }
+                    });
                 }
-            });
-            root.addView(tile);
+                row.addView(tile);
+            }
+            root.addView(row);
         }
 
         addCloseBtn(act, root, "Resetuj trasę", onResetTrip);
@@ -438,70 +554,92 @@ public final class HudPopups {
             @Override public void run() {
                 ObdData d = ObdService.DATA;
                 int mins = (int) (d.tripTotalMs / 60000L);
-                head.setText(String.format("⛽ Spalanie i trasa  (%.1f km · %d min)", d.tripDistKm, mins));
+                head.setText(String.format("⛽ Spalanie i trasa — LIVE  (%.1f km · %d min)", d.tripDistKm, mins));
                 boolean iceOn = d.iceRpm >= 100;
                 boolean perKm = d.speedKmh >= 3 || !iceOn;
                 float inst = perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh;
-                vals[0].setText(String.format("%.1f %s", inst, perKm ? "L/100" : "L/h"));
-                vals[0].setTextColor(iceOn ? 0xFFE8EEF2 : 0xFF7CFFB2);
-                subs[0].setText(HudSlots.fuelSource == srcs[0] ? "NA HUD (domyślne)" : "Kliknij, aby przypiąć");
 
-                vals[1].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f L/100", d.avgFuelL100) : "--");
-                vals[1].setTextColor(0xFF7CFFB2);
-                subs[1].setText(String.format("Zużyto %.2f L", d.tripFuelL));
+                // 0: Avg L/100 (color-coded!)
+                vals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--");
+                int avgCol = d.avgFuelL100 <= 0.05f ? 0xFF8FA3B3
+                    : (d.avgFuelL100 <= 4.5f ? 0xFF7CFFB2
+                    : (d.avgFuelL100 <= 5.8f ? 0xFFE8EEF2
+                    : (d.avgFuelL100 <= 7.2f ? 0xFFFFD966 : 0xFFFF6B6B)));
+                vals[0].setTextColor(avgCol);
+                subs[0].setText((HudSlots.fuelSource == srcs[0] ? "✓ HUD · " : "") + "L/100 km");
 
-                vals[2].setText(d.avgFuelLkwh > 0.05f ? String.format("%.2f L/kWh", d.avgFuelLkwh) : "--");
+                // 1: Instant fuel
+                vals[1].setText(String.format("%.1f", inst));
+                vals[1].setTextColor(iceOn ? 0xFFE8EEF2 : 0xFF7CFFB2);
+                subs[1].setText((HudSlots.fuelSource == srcs[1] ? "✓ HUD · " : "") + (perKm ? "L/100 km" : "L/h"));
+
+                // 2: L/kWh
+                vals[2].setText(d.avgFuelLkwh > 0.05f ? String.format("%.2f", d.avgFuelLkwh) : "--");
                 vals[2].setTextColor(0xFFFFD966);
-                subs[2].setText(d.avgFuelLkwh > 0.05f ? ("BSFC " + Math.round(d.avgFuelLkwh * 745f) + " g/kWh") : "Brak danych ICE");
+                subs[2].setText(d.avgFuelLkwh > 0.05f ? ("L/kWh · " + Math.round(d.avgFuelLkwh * 745f) + " g/kWh") : "L/kWh");
 
+                // 3: Avg Eta %
                 float eta = HudSlots.avgEtaPct(d);
                 vals[3].setText(eta > 1f ? (Math.round(eta) + "%") : "--");
                 vals[3].setTextColor(eta >= 34f ? 0xFF7CFFB2 : 0xFFFFD966);
-                subs[3].setText("Sprawność cieplna ICE");
+                subs[3].setText((HudSlots.fuelSource == srcs[3] ? "✓ HUD · " : "") + "η silnika ICE");
 
+                // 4: EV time %
                 int evT = HudSlots.evTimePct(d);
                 int evMins = (int) (d.tripEvMs / 60000L);
                 vals[4].setText(evT + "%");
                 vals[4].setTextColor(0xFF8CCBFF);
-                subs[4].setText(evMins + " min (" + d.tripEvPct + "% dystansu)");
+                subs[4].setText(evMins + " min (" + d.tripEvPct + "% km)");
+
+                // 5: Trip distance + liters
+                vals[5].setText(String.format("%.1f", d.tripDistKm));
+                vals[5].setTextColor(0xFFE8EEF2);
+                subs[5].setText(String.format("km · %.2f L", d.tripFuelL));
 
                 for (int i = 0; i < srcs.length; i++) {
-                    boolean sel = (HudSlots.fuelSource == srcs[i]);
+                    boolean sel = (srcs[i] >= 0 && HudSlots.fuelSource == srcs[i]);
                     tiles[i].setBackground(box(sel ? 0xFF102432 : 0xFF141C27, sel ? 0xFF38BDF8 : 0xFF243244, dp(act, 10), dp(act, sel ? 2 : 1)));
                 }
             }
         };
-        showCardDialog(act, root, updater);
+        showCardDialog(act, root, updater, true, b);
     }
 
     // =========================================================================
-    // 3. eCVT MATRIX POPUP (5 rows x 4 clickable cols: RPM | Nm | kW | KM)
+    // 3. eCVT MATRIX POPUP (fullscreen / non-overlapping, huge live digits + big vector icons!)
     // =========================================================================
     public static void showEcvt(final Context act, final Runnable onChanged) {
+        final boolean isOverlay = !(act instanceof Activity);
+        final int[] b = computePopupBounds(act, isOverlay);
+        boolean wide = b[2] >= dp(act, 480);
+        float cellSp = wide ? 26f : 19f;
+        int icoDp = wide ? 28 : 22;
+
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(act, 9);
+        int p = dp(act, 8);
         root.setPadding(p, p, p, p);
 
         TextView head = new TextView(act);
-        head.setText("⚙️ Napęd eCVT  (RPM → obroty · Nm/kW/KM → moc)");
+        head.setText("⚙️ Napęd eCVT — LIVE  (RPM → obroty · Nm/kW/KM → moc)");
         head.setTextColor(Color.WHITE);
-        head.setTextSize(13f);
+        head.setTextSize(14.5f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setPadding(dp(act, 2), 0, dp(act, 2), dp(act, 6));
+        head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 4));
         root.addView(head);
 
-        // Header row
+        // Header row with BIGGER, clearer units
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 4));
         String[] hCols = { "", "RPM", "Nm", "kW", "KM" };
-        float[] weights = { 1.15f, 1f, 0.95f, 0.95f, 0.85f };
+        float[] weights = wide ? new float[] { 1.15f, 1.05f, 0.95f, 0.95f, 0.85f }
+                               : new float[] { 0.85f, 1.05f, 0.95f, 0.95f, 0.85f };
         for (int c = 0; c < 5; c++) {
             TextView tv = new TextView(act);
             tv.setText(hCols[c]);
-            tv.setTextColor(0xFF94A3B8);
-            tv.setTextSize(10f);
+            tv.setTextColor(0xFFB0C4D4);
+            tv.setTextSize(13.5f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setGravity(c == 0 ? Gravity.LEFT : Gravity.CENTER);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weights[c]));
@@ -526,36 +664,37 @@ public final class HudPopups {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(act, 5), dp(act, 5), dp(act, 5), dp(act, 5));
-            row.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 9), dp(act, 1)));
+            row.setPadding(dp(act, 6), dp(act, 4), dp(act, 6), dp(act, 4));
+            row.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 10), dp(act, 1)));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
             rlp.bottomMargin = dp(act, 5);
             row.setLayoutParams(rlp);
 
-            // Element label + icon
+            // Element label + BIG vector icon (stacks vertically on narrow portrait screens)
             LinearLayout el = new LinearLayout(act);
-            el.setOrientation(LinearLayout.HORIZONTAL);
-            el.setGravity(Gravity.CENTER_VERTICAL);
-            el.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weights[0]));
+            el.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            el.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            el.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weights[0]));
             if (rowIcons[r] == null) {
-                el.addView(makeEngineIconView(act, 16, 0xFF7CFFB2));
+                el.addView(makeEngineIconView(act, icoDp, 0xFF7CFFB2));
             } else if ("⚡1".equals(rowIcons[r]) || "⚡2".equals(rowIcons[r])) {
                 String tag = "⚡1".equals(rowIcons[r]) ? "1" : "2";
-                el.addView(makeMotorIconView(act, 18, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
+                el.addView(makeMotorIconView(act, icoDp, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));
             } else {
                 TextView ic = new TextView(act);
                 ic.setText(rowIcons[r]);
-                ic.setTextSize(13f);
-                ic.setTextColor(r == 2 ? 0xFF8CCBFF : (r == 3 ? 0xFF7CFFB2 : Color.WHITE));
+                ic.setTextSize(wide ? 20f : 16f);
+                ic.setTextColor(Color.WHITE);
                 ic.setTypeface(Typeface.DEFAULT_BOLD);
                 el.addView(ic);
             }
             TextView nm = new TextView(act);
-            nm.setText(" " + rowNames[r]);
+            nm.setText(wide ? (" " + rowNames[r]) : rowNames[r]);
             nm.setTextColor(0xFFE2ECF4);
-            nm.setTextSize(11.5f);
+            nm.setTextSize(wide ? 14f : 11f);
             nm.setTypeface(Typeface.DEFAULT_BOLD);
+            nm.setSingleLine(true);
             el.addView(nm);
             row.addView(el);
 
@@ -563,11 +702,14 @@ public final class HudPopups {
                 final int cc = c;
                 TextView cell = new TextView(act);
                 cell.setGravity(Gravity.CENTER);
-                cell.setTextSize(14f);
+                cell.setTextSize(cellSp);
                 cell.setTypeface(Typeface.DEFAULT_BOLD);
-                cell.setPadding(dp(act, 2), dp(act, 6), dp(act, 2), dp(act, 6));
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weights[c + 1]);
-                clp.leftMargin = dp(act, 4);
+                cell.setSingleLine(true);
+                applyTnum(cell);
+                cell.setPadding(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 2));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, weights[c + 1]);
+                clp.leftMargin = dp(act, 5);
                 cell.setLayoutParams(clp);
                 cells[r][c] = cell;
 
@@ -635,7 +777,7 @@ public final class HudPopups {
                             : (sel ? (c == 0 ? 0xFFC4B5FD : 0xFF7CFFB2)
                             : (r == 2 ? 0xFF8CCBFF : (r == 3 ? 0xFF7CFFB2 : 0xFFE8EEF2)));
                         cells[r][c].setTextColor(tc);
-                        cells[r][c].setBackground(box(bg, bd, dp(act, 6), dp(act, sel ? 2 : 1)));
+                        cells[r][c].setBackground(box(bg, bd, dp(act, 8), dp(act, sel ? 2 : 1)));
                     }
                 }
                 if (batBtn != null) {
@@ -646,7 +788,7 @@ public final class HudPopups {
                 }
             }
         };
-        showCardDialog(act, root, updater);
+        showCardDialog(act, root, updater, true, b);
     }
 
     // =========================================================================

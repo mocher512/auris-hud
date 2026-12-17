@@ -103,9 +103,21 @@ public final class HudPill extends View {
             LocalAdb.runShellAsync("P=$(cat /data/local/tmp/led_keep.pid 2>/dev/null); "
                 + "[ -n \"$P\" ] && [ -d \"/proc/$P\" ] || "
                 + "(trap '' HUP; setsid /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &)", null);
-            // the mode chosen on the old bubble lives in a file the app cannot read; ask the shell for it
-            LocalAdb.runShellAsync("M=$(cat /data/local/tmp/display_mode); am broadcast -n pl.bartek.aurishud/.ConsoleReceiver"
-                + " -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null", null);
+            // Read saved display_mode AND actively enforce it immediately + 6s later (after ZLINK boots)
+            final String enforceSavedModeCmd =
+                "M=$(cat /data/local/tmp/display_mode 2>/dev/null); "
+                + "am broadcast -n pl.bartek.aurishud/.ConsoleReceiver -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null; "
+                + "if [ \"$M\" = \"day\" ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; "
+                + "elif [ \"$M\" = \"night\" ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
+                + "else S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
+                + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
+                + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi; fi";
+            LocalAdb.runShellAsync(enforceSavedModeCmd, null);
+            v.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (instance != null) LocalAdb.runShellAsync(enforceSavedModeCmd, null);
+                }
+            }, 6000L);
             Log.i(TAG, "pill shown at " + lp.x + "," + lp.y);
         } catch (Exception e) {
             Log.e(TAG, "pill failed", e);

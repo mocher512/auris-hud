@@ -83,6 +83,12 @@ public final class HudOverlay extends View {
         return instance != null && instance.getVisibility() == View.VISIBLE;
     }
 
+    /** Returns {x, y, width, height} of the floating HUD overlay in screen pixels, or null if inactive. */
+    public static int[] getBounds() {
+        if (instance == null || lp == null) return null;
+        return new int[] { lp.x, lp.y, lp.width, lp.height };
+    }
+
     /** Temporarily hides/restores the floating window while MainActivity popups/options are open. */
     public static void setTemporarilyHidden(boolean hidden) {
         final HudOverlay v = instance;
@@ -465,10 +471,8 @@ public final class HudOverlay extends View {
         // Open ALL popups & options directly as TYPE_APPLICATION_OVERLAY windows over Android Auto / Maps
         // without EVER launching MainActivity!
         if (v3.hitTemps.contains(x, y)) {
-            setTemporarilyHidden(true);
             HudPopups.showTemps(app, redraw);
         } else if (v3.hitFuel.contains(x, y)) {
-            setTemporarilyHidden(true);
             HudPopups.showFuel(app, new Runnable() {
                 @Override public void run() {
                     ObdService.DATA.resetTrip();
@@ -476,10 +480,8 @@ public final class HudOverlay extends View {
                 }
             }, redraw);
         } else if (v3.hitRpm.contains(x, y) || v3.hitPower.contains(x, y)) {
-            setTemporarilyHidden(true);
             HudPopups.showEcvt(app, redraw);
         } else if (v3.hitSoc.contains(x, y)) {
-            setTemporarilyHidden(true);
             if (ObdService.DATA.connected && !HudSlots.demoMode) {
                 try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_BAT_CHECK)); } catch (Exception ignored) {}
             }

@@ -55,7 +55,7 @@ public final class HudSlots {
 
     public static volatile int rpmSource = RPM_ICE;
     public static volatile int pwrSource = PWR_BAT_KW;
-    public static volatile int fuelSource = FUEL_INST;
+    public static volatile int fuelSource = FUEL_AVG;
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
     public static volatile boolean floatingLandscape = false;
@@ -67,6 +67,15 @@ public final class HudSlots {
     public static volatile boolean autoLaunchZlink = true;
     /** 0 = Auto (floating->factory bar, split->custom grip), 1 = Factory bar, 2 = Custom grip (overscan -48) */
     public static volatile int systemBarMode = 0;
+    /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
+    public static volatile int btStartDelaySec = 15;
+    // Smart A/C (ECU 7C4) control
+    public static volatile boolean acEcoEnabled = false;
+    public static volatile int acEcoMaxIceTempC = 55;
+    public static volatile int acEcoOverrideBlower = 26;
+    public static volatile boolean acOverheatEnabled = false;
+    public static volatile int acOverheatOnC = 95;
+    public static volatile int acOverheatOffC = 88;
 
     private static volatile boolean loaded = false;
 
@@ -77,7 +86,7 @@ public final class HudSlots {
         SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         rpmSource = sp.getInt("rpm", RPM_ICE);
         pwrSource = sp.getInt("pwr", PWR_BAT_KW);
-        fuelSource = sp.getInt("fuel", FUEL_INST);
+        fuelSource = sp.getInt("fuel", FUEL_AVG);
         tempSource = sp.getInt("temp", TEMP_ICE);
         floatingEnabled = sp.getBoolean("floating", true);
         floatingLandscape = sp.getBoolean("floating_land", false);
@@ -87,6 +96,13 @@ public final class HudSlots {
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
         autoLaunchZlink = sp.getBoolean("auto_zlink", true);
         systemBarMode = sp.getInt("sys_bar_mode", 0);
+        btStartDelaySec = sp.getInt("bt_start_delay", 15);
+        acEcoEnabled = sp.getBoolean("ac_eco_en", false);
+        acEcoMaxIceTempC = sp.getInt("ac_eco_max_c", 55);
+        acEcoOverrideBlower = sp.getInt("ac_eco_ovr_blw", 26);
+        acOverheatEnabled = sp.getBoolean("ac_oh_en", false);
+        acOverheatOnC = sp.getInt("ac_oh_on_c", 95);
+        acOverheatOffC = sp.getInt("ac_oh_off_c", 88);
         loaded = true;
     }
 
@@ -106,6 +122,13 @@ public final class HudSlots {
             .putInt("ice_alarm_c", iceAlarmTempC)
             .putBoolean("auto_zlink", autoLaunchZlink)
             .putInt("sys_bar_mode", systemBarMode)
+            .putInt("bt_start_delay", btStartDelaySec)
+            .putBoolean("ac_eco_en", acEcoEnabled)
+            .putInt("ac_eco_max_c", acEcoMaxIceTempC)
+            .putInt("ac_eco_ovr_blw", acEcoOverrideBlower)
+            .putBoolean("ac_oh_en", acOverheatEnabled)
+            .putInt("ac_oh_on_c", acOverheatOnC)
+            .putInt("ac_oh_off_c", acOverheatOffC)
             .apply();
     }
 
