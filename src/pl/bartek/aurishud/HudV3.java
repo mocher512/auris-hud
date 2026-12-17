@@ -778,9 +778,16 @@ final class HudV3 {
             c.drawRoundRect(tmp, 2f, 2f, pFill);
         }
 
-        // Centered +/-kW value INSIDE the mini-economizer pill (max +/-27 kW, never 3 digits!)
+        // Centered +/-kW value INSIDE the mini-economizer pill (color shifts white -> amber -> red as |kW| approaches DCL/CCL limit!)
         String bkwSign = !live ? "" : (batKw > 0.05f ? "+" : (batKw < -0.05f ? "−" : ""));
         String bkwNum = !live ? "--" : (bkwSign + fmtKw(Math.abs(batKw)));
+        float limitFrac = 0f;
+        if (live) {
+            float dcl = Math.max(8f, d.dclKw);
+            float ccl = Math.max(8f, Math.abs(d.cclKw));
+            limitFrac = (batKw >= 0f) ? clamp01(batKw / ccl) : clamp01((-batKw) / dcl);
+        }
+        int bkwTxtCol = !live ? LBL : (limitFrac >= 0.88f ? 0xFFFF6B6B : (limitFrac >= 0.65f ? 0xFFFFE066 : 0xFFFFFFFF));
         float bkwSz = fit("+27,0", pw - 16f, Math.min(18.5f, (pillBot - pillTop) * 0.76f), tfBlack);
         float kwUnitSz = bkwSz * 0.40f;
         pText.setTypeface(tfBlack);
@@ -790,8 +797,8 @@ final class HudV3 {
         float kwW = pText.measureText("kW");
         float bkwStart = midX - (bkwW + kwW + 1f) * 0.5f;
         float bkwBase = (pillTop + pillBot) * 0.5f + bkwSz * 0.36f;
-        drawOutlinedText(c, bkwNum, bkwStart, bkwBase, bkwSz, Paint.Align.LEFT);
-        drawOutlinedText(c, "kW", bkwStart + bkwW + 1f, bkwBase, kwUnitSz, Paint.Align.LEFT);
+        drawOutlinedTextCol(c, bkwNum, bkwStart, bkwBase, bkwSz, Paint.Align.LEFT, bkwTxtCol);
+        drawOutlinedTextCol(c, "kW", bkwStart + bkwW + 1f, bkwBase, kwUnitSz, Paint.Align.LEFT, 0xFFCFD8DC);
 
         // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan
         float btCy = (pillBot + divY2) * 0.5f;
@@ -923,7 +930,7 @@ final class HudV3 {
         int whole = (int) fuelVal;
         int tenths = Math.min(9, Math.max(0, Math.round((fuelVal - whole) * 10f)));
         if (tenths == 10) { whole++; tenths = 0; }
-        float commaX = x1 + bw * 0.50f;
+        float commaX = x1 + bw * 0.46f;
         drawOutlinedText(c, String.valueOf(whole), commaX, baseY, numSz, Paint.Align.RIGHT);
         String frac = "," + tenths;
         drawOutlinedText(c, frac, commaX, baseY, numSz, Paint.Align.LEFT);
@@ -952,6 +959,10 @@ final class HudV3 {
     }
 
     private void drawOutlinedText(Canvas c, String txt, float x, float y, float sz, Paint.Align align) {
+        drawOutlinedTextCol(c, txt, x, y, sz, align, 0xFFFFFFFF);
+    }
+
+    private void drawOutlinedTextCol(Canvas c, String txt, float x, float y, float sz, Paint.Align align, int fillCol) {
         pText.setTypeface(tfBlack);
         pText.setTextSize(sz);
         pText.setTextAlign(align);
@@ -960,7 +971,7 @@ final class HudV3 {
         pText.setColor(0xDD000000);
         c.drawText(txt, x, y, pText);
         pText.setStyle(Paint.Style.FILL);
-        pText.setColor(0xFFFFFFFF);
+        pText.setColor(fillCol);
         c.drawText(txt, x, y, pText);
     }
 
@@ -1061,17 +1072,18 @@ final class HudV3 {
         }
         text(c, unit, metaCx, y2 - 1.5f, 7.6f, LBL, Paint.Align.CENTER, tfBlack);
 
-        // Big digits aligned to right; big bold +/- sign sits right next to the digits (only its left 1/3 peeks into the icon/unit gap!)
+        // Match full 33px height of temp slot; +/- sign sits cleanly next to digits with its left edge in the icon/unit gap!
         float slotH = y2 - y1;
-        float numSz = fit("88,8", (x2 - x1) - 21f, Math.min(31.5f, slotH * 0.92f), tfBlack);
+        float maxSz = Math.min(33f, slotH * 0.94f);
+        float numSz = fit(numStr.length() >= 4 ? numStr : "888", (x2 - x1) - 16f, maxSz, tfBlack);
         float baseY = (y1 + y2) * 0.5f + numSz * 0.36f;
         text(c, numStr, x2, baseY, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
         if (!sign.isEmpty()) {
             pText.setTypeface(tfBlack);
             pText.setTextSize(numSz);
             float numW = pText.measureText(numStr);
-            float signSz = numSz * 0.68f;
-            text(c, sign, x2 - numW - 0.5f, (y1 + y2) * 0.5f + signSz * 0.36f, signSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
+            float signSz = numSz * 0.66f;
+            text(c, sign, x2 - numW - 0.4f, (y1 + y2) * 0.5f + signSz * 0.36f, signSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
         }
     }
 
@@ -1125,7 +1137,7 @@ final class HudV3 {
         text(c, ico, metaCx, y1 + 11.5f, 11f, live ? col : LBL, Paint.Align.CENTER, tfBold);
         float uSz = fit(unit, 20f, 7.4f, tfBlack);
         text(c, unit, metaCx, y2 - 1.5f, uSz, LBL, Paint.Align.CENTER, tfBlack);
-        float numSz = fit("88,8", (x2 - x1) - 19f, Math.min(32f, (y2 - y1) * 0.92f), tfBlack);
+        float numSz = fit(valStr.length() >= 4 ? valStr : "888", (x2 - x1) - 16f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, valStr, x2, (y1 + y2) * 0.5f + numSz * 0.36f, numSz, live ? col : LBL, Paint.Align.RIGHT, tfBlack);
     }
 
