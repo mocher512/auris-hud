@@ -655,20 +655,20 @@ final class HudV3 {
             text(c, stage, ix2 - sw / 2f, sy1 + 15f, 14f, spal[2], Paint.Align.CENTER, tfBlack);
         }
 
-        // Speed: fixed tabular font size (same height & digit width from 0 to 199 km/h)
+        // Speed: nudged higher to eliminate dead top margin and give more room to the coach bar!
         String spd = live ? String.valueOf(d.speedKmh) : "--";
-        float spdBase = y1 + 58f;
+        float spdBase = y1 + 52f;
         float spdSize = fit("888", (ix2 - ix1) - 24f, 68f, tfBlack);
         text(c, spd, ix1 - 2f, spdBase, spdSize, 0xFFFFFFFF, Paint.Align.LEFT, tfBlack);
         float spdW = pText.measureText(spd);
         text(c, "km/h", Math.min(ix1 + spdW + 1f, ix2 - 26f), spdBase, 11f, 0xFF9FB2C0, Paint.Align.LEFT, tfBold);
         // Split top row: right corner (ELM Hz + S4) = BT/USB picker, speed digits = Trip Summary!
         float splitX = ix2 - 58f;
-        setHitC(hitTop, splitX, y1, x2, y1 + 48f);
-        setHitC(hitSpeed, x1, y1, splitX, y1 + 60f);
+        setHitC(hitTop, splitX, y1, x2, y1 + 44f);
+        setHitC(hitSpeed, x1, y1, splitX, y1 + 54f);
 
-        // ===== ROW 2: State word | Clickable RPM slot =====
-        float r2Top = y1 + 62f, r2Bot = r2Top + 34f;
+        // ===== ROW 2: State word | Clickable RPM slot (tighter vertical packing!) =====
+        float r2Top = y1 + 54f, r2Bot = r2Top + 30f;
         float r2Cy = (r2Top + r2Bot) * 0.5f;
         float rightW = 0f;
         int rpmSrc = HudSlots.rpmSource;
@@ -727,13 +727,13 @@ final class HudV3 {
         }
         setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
-        // ===== ROW 3: Taller Coach Bar (tighter gap below RPM/thumb -> 37px tall in 195x330!) =====
+        // ===== ROW 3: Taller & Wider Coach Bar (full inner width, 44px tall in 195x330!) =====
         float extraH = Math.max(0f, (y2 - y1) - 284f);
-        float barTop = r2Bot + 1f, barBot = barTop + 37f + extraH;
+        float barTop = r2Bot + 2f, barBot = barTop + 44f + extraH;
         lastBarBotPx = oy + barBot * scale;
-        drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
+        drawCoachArea(c, x1 + 5f, x2 - 5f, barTop, barBot, d, b, live);
 
-        // ===== ROW 4: Left = 4 Big Numerical Slots | Right = Slimmer 74px Battery Icon =====
+        // ===== ROW 4: Left = 4 Big Numerical Slots | Right = Slimmer 74px Battery WITH LIVE HV kW =====
         float r4Top = barBot + 5f;
         float r4Bot = y2 - 5f;
 
@@ -774,22 +774,37 @@ final class HudV3 {
         // Battery body shell
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
-        // Big SOC% inside upper part of battery shell
+        // Big SOC% + LIVE HV Battery kW inside upper part of battery shell
         float bBodyH = r4Bot - bBodyTop;
-        float divY = bBodyTop + bBodyH * 0.41f;
-        float divY2 = r4Bot - 26f;
+        float divY = bBodyTop + bBodyH * 0.50f;
+        float divY2 = r4Bot - 24f;
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 15f, 44f, tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 16f, 38f, tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
-        float pctW = (live && d.socPct > 0.5f) ? 10.5f : 0f;
+        float pctW = (live && d.socPct > 0.5f) ? 9.5f : 0f;
         float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
-        float socBase = (bBodyTop + divY) * 0.5f + socSize * 0.36f;
+        float socBase = bBodyTop + socSize * 0.92f + 2f;
         text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
         if (live && d.socPct > 0.5f) {
-            text(c, "%", sx + snW + 0.5f, socBase, 12.5f, socCol, Paint.Align.LEFT, tfBlack);
+            text(c, "%", sx + snW + 0.5f, socBase, 11.5f, socCol, Paint.Align.LEFT, tfBlack);
         }
+
+        // Live HV Battery kW (+ = charging cyan, - = discharging green) right underneath SOC%!
+        float batKw = live ? -d.hvPowerKw : 0f;
+        String bkwSign = !live ? "" : (batKw > 0.05f ? "+" : (batKw < -0.05f ? "−" : ""));
+        String bkwNum = !live ? "--" : (bkwSign + fmtKw(Math.abs(batKw)));
+        int bkwCol = !live ? LBL : (batKw > 0.05f ? BLUE[2] : (batKw < -0.05f ? GREEN[2] : TXT));
+        float bkwBase = divY - 4.5f;
+        float bkwSz = fit("+88,8", (bx2 - bx1) - 18f, 19.5f, tfBlack);
+        pText.setTypeface(tfBlack);
+        pText.setTextSize(bkwSz);
+        float bkwW = pText.measureText(bkwNum);
+        float kwUnitW = 10.5f;
+        float bkwX = (bx1 + bx2 - (bkwW + kwUnitW)) * 0.5f;
+        text(c, bkwNum, bkwX, bkwBase, bkwSz, bkwCol, Paint.Align.LEFT, tfBlack);
+        text(c, "kW", bkwX + bkwW + 1f, bkwBase, 7.2f, LBL, Paint.Align.LEFT, tfBlack);
 
         // Dividers inside battery shell
         pFill.setColor(0x28FFFFFF);
@@ -800,14 +815,14 @@ final class HudV3 {
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
-        float btSz = fit(btStr, 31f, 25f, tfBlack);
+        float btSz = fit(btStr, 30f, 23.5f, tfBlack);
         text(c, btStr, bx1 + 4f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
-            text(c, "°", bx1 + 4f + btW, btCy - btSz * 0.14f, 11.5f, LBL, Paint.Align.LEFT, tfBlack);
+            text(c, "°", bx1 + 4f + btW, btCy - btSz * 0.14f, 11f, LBL, Paint.Align.LEFT, tfBlack);
         }
 
-        drawTurbineFan(c, bx2 - 17.5f, btCy, 15.5f, d);
+        drawTurbineFan(c, bx2 - 17f, btCy, 14.5f, d);
 
         // Bottom strip inside battery shell: Ambient (outside) + Intake (cabin)
         pFill.setColor(0x20FFFFFF);

@@ -662,19 +662,18 @@ public final class HudPopups {
         }
         root.addView(hdr);
 
-        final String[] rowNames = { "Pojazd", "Silnik", "MG1", "MG2", "Koła" };
-        final String[] rowIcons = { "🚗", null, "⚡1", "⚡2", "🛞" };
-        final int[] rpmIds = { -1, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2, HudSlots.RPM_WHEELS };
+        final String[] rowNames = { "Pojazd", "Silnik", "MG1", "MG2" };
+        final String[] rowIcons = { "🚗/🛞", null, "⚡1", "⚡2" };
+        final int[] rpmIds = { HudSlots.RPM_WHEELS, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2 };
         final int[][] pwrIds = {
             { HudSlots.PWR_VEH_NM, HudSlots.PWR_VEH_KW, HudSlots.PWR_VEH_HP },
             { HudSlots.PWR_ICE_NM, HudSlots.PWR_ICE_KW, HudSlots.PWR_ICE_HP },
             { HudSlots.PWR_MG1_NM, HudSlots.PWR_MG1_KW, HudSlots.PWR_MG1_HP },
-            { HudSlots.PWR_MG2_NM, HudSlots.PWR_MG2_KW, HudSlots.PWR_MG2_HP },
-            { HudSlots.PWR_WHL_NM, HudSlots.PWR_WHL_KW, HudSlots.PWR_WHL_HP }
+            { HudSlots.PWR_MG2_NM, HudSlots.PWR_MG2_KW, HudSlots.PWR_MG2_HP }
         };
 
-        final TextView[][] cells = new TextView[5][4];
-        for (int r = 0; r < 5; r++) {
+        final TextView[][] cells = new TextView[4][4];
+        for (int r = 0; r < 4; r++) {
             final int rr = r;
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -775,15 +774,14 @@ public final class HudPopups {
                 float m2Kw = HudSlots.mg2Kw(d);
 
                 String[][] txt = {
-                    { "—", fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))) },
+                    { fmtInt(wRpm), fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))) },
                     { String.valueOf(d.iceRpm), fmtInt(Math.round(iNm)), fmtDec(d.icePowerKw), fmtInt(Math.round(HudSlots.hp(d.icePowerKw))) },
                     { fmtInt(d.mg1Rpm), fmtInt(Math.round(d.mg1TrqNm)), fmtDec(m1Kw), fmtInt(Math.round(HudSlots.hp(m1Kw))) },
-                    { fmtInt(d.mg2Rpm), fmtInt(Math.round(d.mg2TrqNm)), fmtDec(m2Kw), fmtInt(Math.round(HudSlots.hp(m2Kw))) },
-                    { fmtInt(wRpm), fmtInt(wNm), fmtDec(wKw), fmtInt(Math.round(HudSlots.hp(wKw))) }
+                    { fmtInt(d.mg2Rpm), fmtInt(Math.round(d.mg2TrqNm)), fmtDec(m2Kw), fmtInt(Math.round(HudSlots.hp(m2Kw))) }
                 };
 
                 int activePwr = (targetSlot == 1) ? HudSlots.pwrSource2 : HudSlots.pwrSource;
-                for (int r = 0; r < 5; r++) {
+                for (int r = 0; r < 4; r++) {
                     for (int c = 0; c < 4; c++) {
                         cells[r][c].setText(txt[r][c]);
                         boolean sel = (c == 0)
@@ -791,9 +789,8 @@ public final class HudPopups {
                             : (pwrIds[r][c - 1] == activePwr);
                         int bg = sel ? (c == 0 ? 0xFF1D1433 : 0xFF0D2B1C) : 0xFF0D141F;
                         int bd = sel ? (c == 0 ? 0xFFA78BFA : 0xFF00E676) : 0xFF28374E;
-                        int tc = (c == 0 && r == 0) ? 0xFF475569
-                            : (sel ? (c == 0 ? 0xFFC4B5FD : 0xFF7CFFB2)
-                            : (r == 2 ? 0xFF8CCBFF : (r == 3 ? 0xFF7CFFB2 : 0xFFE8EEF2)));
+                        int tc = sel ? (c == 0 ? 0xFFC4B5FD : 0xFF7CFFB2)
+                            : (r == 2 ? 0xFF8CCBFF : (r == 3 ? 0xFF7CFFB2 : 0xFFE8EEF2));
                         cells[r][c].setTextColor(tc);
                         cells[r][c].setBackground(box(bg, bd, dp(act, 8), dp(act, sel ? 2 : 1)));
                     }
