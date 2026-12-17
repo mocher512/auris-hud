@@ -465,12 +465,12 @@ final class HudV3 {
         float barTop = r2Bot + 8f, barBot = botY - 10f;
         drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
 
-        // 3. Right telemetry panel (4 clickable numerical slots on LEFT + slimmer 74px Battery icon on RIGHT)
+        // 3. Right telemetry panel (4 clickable numerical slots on LEFT + 85px Battery with Mini-Economizer on RIGHT)
         roundBox(c, rightX1, topY, rightX2, botY, 12f, CARD, CARD_BD, 1.5f);
-        float rxIn1 = rightX1 + 7f, rxIn2 = rightX2 - 7f;
-        float ryIn1 = topY + 7f, ryIn2 = botY - 7f;
-        float batW = Math.min(76f, (rxIn2 - rxIn1) * 0.44f);
-        float sx1 = rxIn1, sx2 = rxIn2 - batW - 5f;
+        float rxIn1 = rightX1 + 6f, rxIn2 = rightX2 - 6f;
+        float ryIn1 = topY + 6f, ryIn2 = botY - 6f;
+        float batW = Math.min(85f, (rxIn2 - rxIn1) * 0.49f);
+        float sx1 = rxIn1, sx2 = rxIn2 - batW - 4f;
         float bx1 = rxIn2 - batW, bx2 = rxIn2;
 
         float slotH = (ryIn2 - ryIn1) / 4f;
@@ -483,70 +483,7 @@ final class HudV3 {
         drawTempSlot(c, sx1, ryIn1 + 3f * slotH, sx2, ryIn2, d, live);
         setHitC(hitTemps, sx1, ryIn1 + 3f * slotH, sx2, ryIn2 + 4f);
 
-        float capW = 26f, capH = 6f;
-        float bBodyTop = ryIn1 + capH;
-        int socCol = !live ? LBL : (d.socPct < 45f ? 0xFFFF6B6B
-            : (d.socPct < 50f ? AMBER[2]
-            : (d.socPct <= 72f ? GREEN[2]
-            : (d.socPct <= 76f ? AMBER[2] : 0xFF60A5FA))));
-        int socBorder = !live ? 0xFF3A4958 : (d.socPct < 45f ? 0xFFFF5252
-            : (d.socPct < 50f ? 0xFFFFC400
-            : (d.socPct <= 72f ? 0xFF00E676
-            : (d.socPct <= 76f ? 0xFFFFC400 : 0xFF60A5FA))));
-
-        float capX = (bx1 + bx2 - capW) * 0.5f;
-        tmp.set(capX, ryIn1, capX + capW, bBodyTop + 1f);
-        pFill.setColor(socBorder);
-        c.drawRoundRect(tmp, 3f, 3f, pFill);
-        roundBox(c, bx1, bBodyTop, bx2, ryIn2, 9f, 0x48000000, socBorder, 2.2f);
-
-        float divY = bBodyTop + (ryIn2 - bBodyTop) * 0.40f;
-        float divY2 = bBodyTop + (ryIn2 - bBodyTop) * 0.77f;
-        String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 18f, 44f, tfBlack);
-        pText.setTypeface(tfBlack);
-        pText.setTextSize(socSize);
-        float snW = pText.measureText(socNum);
-        float pctW = (live && d.socPct > 0.5f) ? 11f : 0f;
-        float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
-        float socBase = (bBodyTop + divY) * 0.5f + socSize * 0.36f;
-        text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
-        if (live && d.socPct > 0.5f) {
-            text(c, "%", sx + snW + 1f, socBase, 13f, socCol, Paint.Align.LEFT, tfBlack);
-        }
-
-        pFill.setColor(0x28FFFFFF);
-        c.drawRect(bx1 + 6f, divY, bx2 - 6f, divY + 1f, pFill);
-
-        float btCy = (divY + divY2) * 0.5f;
-        String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
-        int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
-            : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
-        float btSz = fit(btStr, 36f, 25.5f, tfBlack);
-        text(c, btStr, bx1 + 5f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
-        float btW = pText.measureText(btStr);
-        if (live && d.hvTempMaxC > -90) {
-            text(c, "°", bx1 + 5f + btW, btCy - btSz * 0.14f, 12f, LBL, Paint.Align.LEFT, tfBlack);
-        }
-
-        // Bigger swept 6-blade turbine fan icon
-        drawTurbineFan(c, bx2 - 19f, btCy, 16f, d);
-
-        // Bigger bottom strip inside battery: Ambient (outside) + Intake (cabin)
-        pFill.setColor(0x20FFFFFF);
-        c.drawRect(bx1 + 6f, divY2, bx2 - 6f, divY2 + 1f, pFill);
-        float ambCy = (divY2 + ryIn2) * 0.5f + 4.5f;
-        String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
-        String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
-        int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
-        text(c, ambTxt, bx1 + 3.5f, ambCy, 11.8f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
-        text(c, inVal, bx2 - 3.5f, ambCy, 11.8f, inCol, Paint.Align.RIGHT, tfBold);
-        float inW = pText.measureText(inVal);
-        drawCabinIcon(c, bx2 - 3.5f - inW - 14f, ambCy - 10.5f, 13f, 10.5f, inCol);
-
-        setHitC(hitSoc, bx1, ryIn1, bx2, divY);
-        setHitC(hitFan, bx1, divY, bx2, divY2);
-        setHitC(hitCabin, bx1, divY2, bx2, ryIn2 + 4f);
+        drawBatteryPanel(c, bx1, ryIn1, bx2, ryIn2, d, live);
 
         if (HudSlots.oledProtect) {
             drawOledDots(c, landW, landH, now);
@@ -581,7 +518,7 @@ final class HudV3 {
             roundBox(c, 0.5f, 0.5f, COMPACT_W - 0.5f, effH - 0.5f, 14f, outerBg, 0xFF2B3A4D, 1.5f);
         }
 
-        float pad = 5f, gap = 5f, btnH = 31f;
+        float pad = 5f, gap = 5f, btnH = 43f;
         float bandTop = pad, bandBot = effH - pad - gap - btnH;
         float botTop = bandBot + gap, botBot = effH - pad;
 
@@ -727,19 +664,18 @@ final class HudV3 {
         }
         setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
-        // ===== ROW 3: Taller & Wider Coach Bar (full inner width, 44px tall in 195x330!) =====
-        float extraH = Math.max(0f, (y2 - y1) - 284f);
-        float barTop = r2Bot + 2f, barBot = barTop + 44f + extraH;
+        // ===== ROW 3: Exact 50/50 split of 272px band (136px upper / 136px lower) with original 43px buttons! =====
+        float extraH = Math.max(0f, (y2 - y1) - 272f);
+        float barTop = r2Bot + 3f, barBot = y1 + 131f + extraH;
         lastBarBotPx = oy + barBot * scale;
         drawCoachArea(c, x1 + 5f, x2 - 5f, barTop, barBot, d, b, live);
 
-        // ===== ROW 4: Left = 4 Big Numerical Slots | Right = Slimmer 74px Battery WITH LIVE HV kW =====
+        // ===== ROW 4 (exact 50% height: 141px): Left = 4 Big Slots | Right = 85px Battery + Mini-Economizer =====
         float r4Top = barBot + 5f;
         float r4Bot = y2 - 5f;
 
-        // -- Left 4-row Stack: Power/Torque 1 | Power/Torque 2 | Avg Fuel | Temperature --
-        float bx1 = ix2 - 74f, bx2 = ix2;
-        float rx1 = ix1, rx2 = bx1 - 4f;
+        float bx1 = ix2 - 84f, bx2 = ix2;
+        float rx1 = x1 + 5f, rx2 = bx1 - 4f;
         float slotH = (r4Bot - r4Top) / 4f;
 
         drawPowerSlot(c, rx1, r4Top, rx2, r4Top + slotH, d, live, HudSlots.pwrSource2);
@@ -754,8 +690,18 @@ final class HudV3 {
         drawTempSlot(c, rx1, r4Top + 3f * slotH, rx2, r4Bot, d, live);
         setHitC(hitTemps, rx1, r4Top + 3f * slotH, rx2, r4Bot + 4f);
 
-        // -- Slimmer 74px Battery Icon on RIGHT (tight margins -> more room for left slots!) --
-        float capW = 24f, capH = 6f;
+        drawBatteryPanel(c, bx1, r4Top, bx2, r4Bot, d, live);
+    }
+
+    /**
+     * Shared HV Battery Icon panel (used identically in Portrait & Landscape!):
+     *   - Top: SOC %
+     *   - Upper-mid: Mini-Economizer pill (DCL <- 0 -> CCL gradient + sliding white needle + centered +/-kW!)
+     *   - Lower-mid: Battery Temp + 6-blade Turbine Fan (grey=factory, cyan S=Smart Auto, M=Manual)
+     *   - Bottom: Ambient + Cabin/Intake Temp (tapping cabin opens AUTO A/C options!)
+     */
+    private void drawBatteryPanel(Canvas c, float bx1, float r4Top, float bx2, float r4Bot, ObdData d, boolean live) {
+        float capW = 26f, capH = 6f;
         float bBodyTop = r4Top + capH;
         int socCol = !live ? LBL : (d.socPct < 45f ? 0xFFFF6B6B
             : (d.socPct < 50f ? AMBER[2]
@@ -766,78 +712,114 @@ final class HudV3 {
             : (d.socPct <= 72f ? 0xFF00E676
             : (d.socPct <= 76f ? 0xFFFFC400 : 0xFF60A5FA))));
 
-        // Top terminal cap
+        // Top terminal cap + body shell
         float capX = (bx1 + bx2 - capW) * 0.5f;
         tmp.set(capX, r4Top, capX + capW, bBodyTop + 1f);
         pFill.setColor(socBorder);
         c.drawRoundRect(tmp, 3f, 3f, pFill);
-        // Battery body shell
         roundBox(c, bx1, bBodyTop, bx2, r4Bot, 9f, 0x48000000, socBorder, 2.2f);
 
-        // Big SOC% + LIVE HV Battery kW inside upper part of battery shell
         float bBodyH = r4Bot - bBodyTop;
-        float divY = bBodyTop + bBodyH * 0.50f;
-        float divY2 = r4Bot - 24f;
+        float pillTop = bBodyTop + bBodyH * 0.34f;
+        float pillBot = pillTop + Math.max(22f, bBodyH * 0.19f);
+        float divY2 = r4Bot - 22f;
+
+        // 1. Big SOC %
         String socNum = (live && d.socPct > 0.5f) ? String.valueOf(Math.round(d.socPct)) : "--";
-        float socSize = fit(socNum, (bx2 - bx1) - 16f, 38f, tfBlack);
+        float socSize = fit(socNum, (bx2 - bx1) - 16f, Math.min(43f, (pillTop - bBodyTop) * 0.96f), tfBlack);
         pText.setTypeface(tfBlack);
         pText.setTextSize(socSize);
         float snW = pText.measureText(socNum);
-        float pctW = (live && d.socPct > 0.5f) ? 9.5f : 0f;
+        float pctW = (live && d.socPct > 0.5f) ? 10.5f : 0f;
         float sx = (bx1 + bx2 - (snW + pctW)) * 0.5f;
-        float socBase = bBodyTop + socSize * 0.92f + 2f;
+        float socBase = (bBodyTop + pillTop) * 0.5f + socSize * 0.36f;
         text(c, socNum, sx, socBase, socSize, socCol, Paint.Align.LEFT, tfBlack);
         if (live && d.socPct > 0.5f) {
-            text(c, "%", sx + snW + 0.5f, socBase, 11.5f, socCol, Paint.Align.LEFT, tfBlack);
+            text(c, "%", sx + snW + 0.5f, socBase, 12.5f, socCol, Paint.Align.LEFT, tfBlack);
         }
 
-        // Live HV Battery kW (+ = charging cyan, - = discharging green) right underneath SOC%!
-        float batKw = live ? -d.hvPowerKw : 0f;
+        // 2. Mini-Economizer pill (DCL <- 0 -> CCL gradient + sliding white needle + centered +/-kW!)
+        float px1 = bx1 + 4.5f, px2 = bx2 - 4.5f;
+        float pw = px2 - px1;
+        barClipPath.reset();
+        tmp.set(px1, pillTop, px2, pillBot);
+        barClipPath.addRoundRect(tmp, 6.5f, 6.5f, android.graphics.Path.Direction.CW);
+        c.save();
+        c.clipPath(barClipPath);
+        pFill.setShader(new android.graphics.LinearGradient(
+            px1, 0f, px2, 0f,
+            new int[] { 0xFFB45309, 0xFF15803D, 0xFF0F3D24, 0xFF0C3B5E, 0xFF0284C7, 0xFFB45309 },
+            new float[] { 0f, 0.15f, 0.47f, 0.53f, 0.85f, 1f },
+            android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(px1, pillTop, px2, pillBot, pFill);
+        pFill.setShader(null);
+        // Center 0 kW tick
+        float midX = (px1 + px2) * 0.5f;
+        pFill.setColor(0x55FFFFFF);
+        c.drawRect(midX - 0.5f, pillTop, midX + 0.5f, pillBot, pFill);
+        c.restore();
+
+        float batKw = live ? -d.hvPowerKw : 0f; // + = charging (right), - = discharging (left)
+        int pillBd = !live ? 0x66475569 : (batKw > 0.2f ? 0xAA8CCBFF : (batKw < -0.2f ? 0xAA7CFFB2 : 0x7794A3B8));
+        pStroke.setStrokeWidth(1.2f);
+        pStroke.setColor(pillBd);
+        c.drawRoundRect(tmp, 6.5f, 6.5f, pStroke);
+
+        // Sliding white needle vs real DCL / CCL limits!
+        if (live) {
+            float dcl = Math.max(8f, d.dclKw);
+            float ccl = Math.max(8f, Math.abs(d.cclKw));
+            float norm = (batKw >= 0f) ? clamp01(batKw / ccl) : -clamp01((-batKw) / dcl);
+            float nx = midX + norm * (pw * 0.46f);
+            tmp.set(nx - 2.0f, pillTop - 2.2f, nx + 2.0f, pillBot + 2.2f);
+            pFill.setColor(0xBB000000);
+            c.drawRoundRect(tmp.left - 1f, tmp.top - 0.8f, tmp.right + 1f, tmp.bottom + 0.8f, 2.5f, 2.5f, pFill);
+            pFill.setColor(0xFFFFFFFF);
+            c.drawRoundRect(tmp, 2f, 2f, pFill);
+        }
+
+        // Centered +/-kW value INSIDE the mini-economizer pill (max +/-27 kW, never 3 digits!)
         String bkwSign = !live ? "" : (batKw > 0.05f ? "+" : (batKw < -0.05f ? "−" : ""));
         String bkwNum = !live ? "--" : (bkwSign + fmtKw(Math.abs(batKw)));
-        int bkwCol = !live ? LBL : (batKw > 0.05f ? BLUE[2] : (batKw < -0.05f ? GREEN[2] : TXT));
-        float bkwBase = divY - 4.5f;
-        float bkwSz = fit("+88,8", (bx2 - bx1) - 18f, 19.5f, tfBlack);
+        float bkwSz = fit("+27,0", pw - 16f, Math.min(18.5f, (pillBot - pillTop) * 0.76f), tfBlack);
+        float kwUnitSz = bkwSz * 0.40f;
         pText.setTypeface(tfBlack);
         pText.setTextSize(bkwSz);
         float bkwW = pText.measureText(bkwNum);
-        float kwUnitW = 10.5f;
-        float bkwX = (bx1 + bx2 - (bkwW + kwUnitW)) * 0.5f;
-        text(c, bkwNum, bkwX, bkwBase, bkwSz, bkwCol, Paint.Align.LEFT, tfBlack);
-        text(c, "kW", bkwX + bkwW + 1f, bkwBase, 7.2f, LBL, Paint.Align.LEFT, tfBlack);
+        pText.setTextSize(kwUnitSz);
+        float kwW = pText.measureText("kW");
+        float bkwStart = midX - (bkwW + kwW + 1f) * 0.5f;
+        float bkwBase = (pillTop + pillBot) * 0.5f + bkwSz * 0.36f;
+        drawOutlinedText(c, bkwNum, bkwStart, bkwBase, bkwSz, Paint.Align.LEFT);
+        drawOutlinedText(c, "kW", bkwStart + bkwW + 1f, bkwBase, kwUnitSz, Paint.Align.LEFT);
 
-        // Dividers inside battery shell
-        pFill.setColor(0x28FFFFFF);
-        c.drawRect(bx1 + 5f, divY, bx2 - 5f, divY + 1f, pFill);
-
-        // Middle inside battery shell: Battery Temp + Swept 6-blade Turbine Fan
-        float btCy = (divY + divY2) * 0.5f;
+        // 3. Lower-mid: Battery Temp + Swept 6-blade Turbine Fan
+        float btCy = (pillBot + divY2) * 0.5f;
         String btStr = (live && d.hvTempMaxC > -90) ? String.valueOf(d.hvTempMaxC) : "--";
         int btCol = !live ? LBL : (d.hvTempMaxC >= 42 ? 0xFFFF6B6B
             : (d.hvTempMaxC >= 36 ? AMBER[2] : (d.hvTempMaxC < 15 ? BLUE[2] : GREEN[2])));
-        float btSz = fit(btStr, 30f, 23.5f, tfBlack);
-        text(c, btStr, bx1 + 4f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
+        float btSz = fit(btStr, 34f, 25f, tfBlack);
+        text(c, btStr, bx1 + 5f, btCy + btSz * 0.36f, btSz, btCol, Paint.Align.LEFT, tfBlack);
         float btW = pText.measureText(btStr);
         if (live && d.hvTempMaxC > -90) {
-            text(c, "°", bx1 + 4f + btW, btCy - btSz * 0.14f, 11f, LBL, Paint.Align.LEFT, tfBlack);
+            text(c, "°", bx1 + 5f + btW, btCy - btSz * 0.14f, 11.5f, LBL, Paint.Align.LEFT, tfBlack);
         }
+        drawTurbineFan(c, bx2 - 18.5f, btCy, 15.5f, d);
 
-        drawTurbineFan(c, bx2 - 17f, btCy, 14.5f, d);
-
-        // Bottom strip inside battery shell: Ambient (outside) + Intake (cabin)
+        // 4. Bottom strip: Ambient + Cabin/Intake Temp
         pFill.setColor(0x20FFFFFF);
         c.drawRect(bx1 + 5f, divY2, bx2 - 5f, divY2 + 1f, pFill);
-        float ambCy = (divY2 + r4Bot) * 0.5f + 4.2f;
+        float ambCy = (divY2 + r4Bot) * 0.5f + 4.0f;
         String ambTxt = (live && d.ambTempC > -90) ? ("🌤" + d.ambTempC + "°") : "🌤--";
         String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
         int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
-        text(c, ambTxt, bx1 + 2.5f, ambCy, 11.0f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
-        text(c, inVal, bx2 - 2.5f, ambCy, 11.0f, inCol, Paint.Align.RIGHT, tfBold);
+        text(c, ambTxt, bx1 + 3.5f, ambCy, 11.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
+        text(c, inVal, bx2 - 3.5f, ambCy, 11.5f, inCol, Paint.Align.RIGHT, tfBold);
         float inW = pText.measureText(inVal);
-        drawCabinIcon(c, bx2 - 2.5f - inW - 12f, ambCy - 9.5f, 11.5f, 9.5f, inCol);
+        drawCabinIcon(c, bx2 - 3.5f - inW - 13f, ambCy - 10f, 12.5f, 10f, inCol);
 
-        setHitC(hitSoc, bx1, r4Top, bx2, divY);
-        setHitC(hitFan, bx1, divY, bx2, divY2);
+        setHitC(hitSoc, bx1, r4Top, bx2, pillBot);
+        setHitC(hitFan, bx1, pillBot, bx2, divY2);
         setHitC(hitCabin, bx1, divY2, bx2, r4Bot + 4f);
     }
 
