@@ -1941,13 +1941,16 @@ public class ObdService extends Service {
             : (DATA.accelPedalPct < 10f && DATA.icePowerKw < 4.0f);
         boolean wantPause = tempCold && lowSpd && gliding;
 
-        // Periodically read panel blower (213C) & outlet direction (2143) when not actively pausing
-        if (!DATA.acEcoPaused && (now - acLastReadMs >= 3500L)) {
+        // Periodically read panel blower (213C) & outlet direction (2143):
+        // always poll 2143 (front defrost) even while paused so pressing Defrost cancels Eco-Pause immediately!
+        if (now - acLastReadMs >= 3500L) {
             acLastReadMs = now;
             if (setEcu("7C4", "7CC")) {
-                int blw = parseAcSingleByte(sendCmd("213C", 600), "613C");
+                if (!DATA.acEcoPaused) {
+                    int blw = parseAcSingleByte(sendCmd("213C", 600), "613C");
+                    if (blw >= 0) DATA.acBlowerLevel = blw;
+                }
                 int out = parseAcSingleByte(sendCmd("2143", 600), "6143");
-                if (blw >= 0) DATA.acBlowerLevel = blw;
                 if (out >= 0) DATA.acOutletMode = out;
             }
         }
