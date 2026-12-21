@@ -857,6 +857,115 @@ public final class HudOptions {
         zlinkCard.addView(barRow);
         tabRadio.addView(zlinkCard);
 
+        // Auto vs Manual Day/Night brightness card (K2401 head unit)
+        LinearLayout brightCard = makeDarkCard(dCtx, "#12232B", "#264653", dp);
+        brightCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        final LinearLayout manualBrightBox = new LinearLayout(dCtx);
+        manualBrightBox.setOrientation(LinearLayout.VERTICAL);
+
+        final TextView btnAutoBright = makePillToggle(dCtx,
+            en ? "💡  Auto-remember brightness" : "💡  Auto-zapamiętywanie jasności",
+            en ? "ON = remembers slider per day/night · OFF = fixed Day / Night levels below"
+               : "WŁ = pamięta suwak osobno dla dnia i nocy · WYŁ = ręczna jasność DZIEŃ / NOC poniżej",
+            dp, brightCard,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.radioAutoBrightMem = !HudSlots.radioAutoBrightMem;
+                    HudSlots.save(dCtx);
+                    HudPill.syncBrightnessPrefs();
+                    manualBrightBox.setVisibility(HudSlots.radioAutoBrightMem ? View.GONE : View.VISIBLE);
+                    if (activeSync != null) activeSync.run();
+                }
+            });
+
+        // Manual Day brightness row (60..255)
+        manualBrightBox.addView(makeDivider(dCtx, dp));
+        LinearLayout dayRow = new LinearLayout(dCtx);
+        dayRow.setOrientation(LinearLayout.HORIZONTAL);
+        dayRow.setGravity(Gravity.CENTER_VERTICAL);
+        dayRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
+        final TextView tvDayB = new TextView(dCtx);
+        tvDayB.setText((en ? "☀  Day brightness: " : "☀  Jasność DZIEŃ: ") + HudSlots.radioBrightDay + " (" + Math.round(HudSlots.radioBrightDay * 100f / 255f) + "%)");
+        tvDayB.setTextColor(Color.WHITE); tvDayB.setTextSize(13f); tvDayB.setTypeface(Typeface.DEFAULT_BOLD);
+        tvDayB.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        dayRow.addView(tvDayB);
+
+        TextView bDayMin = new TextView(dCtx);
+        bDayMin.setText("  −  "); bDayMin.setTextColor(Color.WHITE); bDayMin.setTextSize(17f); bDayMin.setTypeface(Typeface.DEFAULT_BOLD);
+        bDayMin.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        bDayMin.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        bDayMin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.radioBrightDay = Math.max(60, HudSlots.radioBrightDay - 15);
+                HudSlots.save(dCtx); HudPill.syncBrightnessPrefs();
+                tvDayB.setText((en ? "☀  Day brightness: " : "☀  Jasność DZIEŃ: ") + HudSlots.radioBrightDay + " (" + Math.round(HudSlots.radioBrightDay * 100f / 255f) + "%)");
+            }
+        });
+        dayRow.addView(bDayMin);
+
+        TextView bDayPlus = new TextView(dCtx);
+        bDayPlus.setText("  +  "); bDayPlus.setTextColor(Color.WHITE); bDayPlus.setTextSize(17f); bDayPlus.setTypeface(Typeface.DEFAULT_BOLD);
+        bDayPlus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        bDayPlus.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        LinearLayout.LayoutParams bdpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bdpLp.leftMargin = Math.round(6 * dp);
+        bDayPlus.setLayoutParams(bdpLp);
+        bDayPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.radioBrightDay = Math.min(255, HudSlots.radioBrightDay + 15);
+                HudSlots.save(dCtx); HudPill.syncBrightnessPrefs();
+                tvDayB.setText((en ? "☀  Day brightness: " : "☀  Jasność DZIEŃ: ") + HudSlots.radioBrightDay + " (" + Math.round(HudSlots.radioBrightDay * 100f / 255f) + "%)");
+            }
+        });
+        dayRow.addView(bDayPlus);
+        manualBrightBox.addView(dayRow);
+
+        // Manual Night brightness row (60..255)
+        manualBrightBox.addView(makeDivider(dCtx, dp));
+        LinearLayout nightRow = new LinearLayout(dCtx);
+        nightRow.setOrientation(LinearLayout.HORIZONTAL);
+        nightRow.setGravity(Gravity.CENTER_VERTICAL);
+        nightRow.setPadding(0, Math.round(5 * dp), 0, Math.round(5 * dp));
+        final TextView tvNightB = new TextView(dCtx);
+        tvNightB.setText((en ? "🌙  Night brightness: " : "🌙  Jasność NOC: ") + HudSlots.radioBrightNight + " (" + Math.round(HudSlots.radioBrightNight * 100f / 255f) + "%)");
+        tvNightB.setTextColor(Color.WHITE); tvNightB.setTextSize(13f); tvNightB.setTypeface(Typeface.DEFAULT_BOLD);
+        tvNightB.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        nightRow.addView(tvNightB);
+
+        TextView bNightMin = new TextView(dCtx);
+        bNightMin.setText("  −  "); bNightMin.setTextColor(Color.WHITE); bNightMin.setTextSize(17f); bNightMin.setTypeface(Typeface.DEFAULT_BOLD);
+        bNightMin.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        bNightMin.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        bNightMin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.radioBrightNight = Math.max(60, HudSlots.radioBrightNight - 15);
+                HudSlots.save(dCtx); HudPill.syncBrightnessPrefs();
+                tvNightB.setText((en ? "🌙  Night brightness: " : "🌙  Jasność NOC: ") + HudSlots.radioBrightNight + " (" + Math.round(HudSlots.radioBrightNight * 100f / 255f) + "%)");
+            }
+        });
+        nightRow.addView(bNightMin);
+
+        TextView bNightPlus = new TextView(dCtx);
+        bNightPlus.setText("  +  "); bNightPlus.setTextColor(Color.WHITE); bNightPlus.setTextSize(17f); bNightPlus.setTypeface(Typeface.DEFAULT_BOLD);
+        bNightPlus.setBackground(makeRoundedBg("#1A2937", "#3B4F63", 7 * dp, dp));
+        bNightPlus.setPadding(Math.round(11 * dp), Math.round(4 * dp), Math.round(11 * dp), Math.round(4 * dp));
+        LinearLayout.LayoutParams bnpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bnpLp.leftMargin = Math.round(6 * dp);
+        bNightPlus.setLayoutParams(bnpLp);
+        bNightPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.radioBrightNight = Math.min(255, HudSlots.radioBrightNight + 15);
+                HudSlots.save(dCtx); HudPill.syncBrightnessPrefs();
+                tvNightB.setText((en ? "🌙  Night brightness: " : "🌙  Jasność NOC: ") + HudSlots.radioBrightNight + " (" + Math.round(HudSlots.radioBrightNight * 100f / 255f) + "%)");
+            }
+        });
+        nightRow.addView(bNightPlus);
+        manualBrightBox.addView(nightRow);
+
+        manualBrightBox.setVisibility(HudSlots.radioAutoBrightMem ? View.GONE : View.VISIBLE);
+        brightCard.addView(manualBrightBox);
+        tabRadio.addView(brightCard);
+
         LinearLayout widthCard = makeDarkCard(dCtx, "#132030", "#29B6F6", dp);
         widthCard.setPadding(Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp), Math.round(10 * dp));
         TextView wTitle = new TextView(dCtx);
@@ -1324,6 +1433,7 @@ public final class HudOptions {
                 stylePill(btnDemo, HudSlots.demoMode ? 1 : 0, false, dp);
                 stylePill(btnCsvLog, d.loggingEnabled ? 1 : 0, false, dp);
                 stylePill(btnAutoZlink, HudSlots.autoLaunchZlink ? 1 : 0, false, dp);
+                stylePill(btnAutoBright, HudSlots.radioAutoBrightMem ? 1 : 0, false, dp);
                 stylePill(btnRevSingle, d.revSingleBeep, d.customBusy || !d.connected, dp);
                 stylePill(btnSeatBelt, d.seatBeltBeep, d.customBusy || !d.connected, dp);
                 stylePill(btnPwUpRemote, d.bodyPwUpRemote, d.customBusy || !d.connected, dp);

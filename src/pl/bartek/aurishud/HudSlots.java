@@ -125,6 +125,10 @@ public final class HudSlots {
     }
     public static volatile int iceAlarmTempC = 95;
     public static volatile boolean autoLaunchZlink = true;
+    /** true = auto brightness memory from headlights/slider; false = fixed manual Day/Night brightness below. */
+    public static volatile boolean radioAutoBrightMem = true;
+    public static volatile int radioBrightDay = 255;
+    public static volatile int radioBrightNight = 75;
     /** 0 = Auto (floating->factory bar, split->custom grip), 1 = Factory bar, 2 = Custom grip (overscan -48) */
     public static volatile int systemBarMode = 0;
     /** Economizer bar overlay toggles (remaining enabled items auto-maximize with fixed non-jumping templates!). */
@@ -173,6 +177,9 @@ public final class HudSlots {
         hudLang = sp.getInt("hud_lang", 0);
         iceAlarmTempC = sp.getInt("ice_alarm_c", 95);
         autoLaunchZlink = sp.getBoolean("auto_zlink", true);
+        radioAutoBrightMem = sp.getBoolean("radio_auto_bright", true);
+        radioBrightDay = Math.max(60, Math.min(255, sp.getInt("radio_bright_day", 255)));
+        radioBrightNight = Math.max(60, Math.min(255, sp.getInt("radio_bright_night", 75)));
         systemBarMode = sp.getInt("sys_bar_mode", 0);
         ecoShowHp = sp.getBoolean("eco_show_hp", true);
         ecoShowFuel = sp.getBoolean("eco_show_fuel", true);
@@ -217,6 +224,9 @@ public final class HudSlots {
             .putInt("hud_lang", hudLang)
             .putInt("ice_alarm_c", iceAlarmTempC)
             .putBoolean("auto_zlink", autoLaunchZlink)
+            .putBoolean("radio_auto_bright", radioAutoBrightMem)
+            .putInt("radio_bright_day", radioBrightDay)
+            .putInt("radio_bright_night", radioBrightNight)
             .putInt("sys_bar_mode", systemBarMode)
             .putBoolean("eco_show_hp", ecoShowHp)
             .putBoolean("eco_show_fuel", ecoShowFuel)

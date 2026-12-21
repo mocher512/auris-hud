@@ -113,9 +113,13 @@ public final class HudPill extends View {
                 + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
                 + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi; fi";
             LocalAdb.runShellAsync(enforceSavedModeCmd, null);
+            syncBrightnessPrefs();
             v.postDelayed(new Runnable() {
                 @Override public void run() {
-                    if (instance != null) LocalAdb.runShellAsync(enforceSavedModeCmd, null);
+                    if (instance != null) {
+                        LocalAdb.runShellAsync(enforceSavedModeCmd, null);
+                        syncBrightnessPrefs();
+                    }
                 }
             }, 6000L);
             Log.i(TAG, "pill shown at " + lp.x + "," + lp.y);
@@ -192,6 +196,27 @@ public final class HudPill extends View {
         View hv = handle;
         handle = null;
         if (hv != null) try { wm.removeView(hv); } catch (Exception ignored) {}
+    }
+
+    /** Pushes auto/manual brightness memory mode & fixed Day/Night values to K2401 (/data/local/tmp/bright_*). */
+    public static void syncBrightnessPrefs() {
+        if (HudSlots.radioAutoBrightMem) {
+            LocalAdb.runShellAsync("echo 0 > /data/local/tmp/bright_lock", null);
+            return;
+        }
+        int d = Math.max(60, Math.min(255, HudSlots.radioBrightDay));
+        int n = Math.max(60, Math.min(255, HudSlots.radioBrightNight));
+        String cmd = "echo 1 > /data/local/tmp/bright_lock; "
+            + "echo " + d + " > /data/local/tmp/bright_day; "
+            + "echo " + d + " > /data/local/tmp/bright_auto0; "
+            + "echo " + n + " > /data/local/tmp/bright_night; "
+            + "echo " + n + " > /data/local/tmp/bright_auto1; "
+            + "M=$(cat /data/local/tmp/display_mode 2>/dev/null); "
+            + "S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
+            + "if [ \"$M\" = \"night\" ] || { [ \"$M\" != \"day\" ] && [ \"$S\" = \"1\" ]; }; then "
+            + "settings put system screen_brightness " + n + "; "
+            + "else settings put system screen_brightness " + d + "; fi";
+        LocalAdb.runShellAsync(cmd, null);
     }
 
     /** Called with the content of /data/local/tmp/display_mode. */
