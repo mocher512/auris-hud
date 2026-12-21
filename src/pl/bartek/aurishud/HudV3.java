@@ -188,9 +188,21 @@ final class HudV3 {
         }
 
         if (iceOn) {
+            updateLowSocLatch(d);
+            boolean lowSoc = isLowSocForcedCharge(d);
             boolean idleCheck = "S3".equals(d.warmupStage) && d.speedKmh < 12;
             boolean engineBraking = d.icePowerKw <= 0.6f && d.speedKmh >= 15
                 && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
+            if (lowSoc) {
+                b.pal = AMBER;
+                b.word = en ? "LOW SOC" : "NISKA BAT.";
+                b.kind = K_METER;
+                b.barFrac = 0.25f;
+                b.barCol = 0xFFFF9100;
+                b.big = "+" + fmtKw(Math.max(0f, -d.hvPowerKw)) + " kW";
+                b.bigCol = AMBER[2];
+                return b;
+            }
             if (idleCheck) {
                 b.pal = AMBER;
                 b.word = "CHECK";
@@ -460,7 +472,7 @@ final class HudV3 {
             pText.setColorFilter(null);
         } else {
             boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
-            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
+            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100 && !isLowSocForcedCharge(d))
                 ? (isS1a ? (HudSlots.isEn() ? "CAT HEAT" : "KATALIZATOR")
                          : (HudSlots.isEn() ? "WARM UP" : "ROZGRZEWANIE"))
                 : b.word;
@@ -669,7 +681,7 @@ final class HudV3 {
             pText.setColorFilter(null);
         } else {
             boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
-            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100)
+            String wStr = (isWarmup(d.warmupStage) && d.speedKmh < 3 && d.iceRpm >= 100 && !isLowSocForcedCharge(d))
                 ? (isS1a ? (HudSlots.isEn() ? "CAT HEAT" : "KATALIZATOR")
                          : (HudSlots.isEn() ? "WARM UP" : "ROZGRZEWANIE"))
                 : b.word;
@@ -860,6 +872,37 @@ final class HudV3 {
             text(c, b.overheatBanner, (ix1 + ix2) * 0.5f, barTop + stripH * 0.5f + bSz * 0.35f,
                 bSz, 0xFFFFCDD2, Paint.Align.CENTER, tfBlack);
             ecoTop = barTop + stripH + 4f;
+        } else if (live && isLowSocForcedCharge(d)) {
+            int socInt = Math.round(d.socPct);
+            float frac = clamp01((d.socPct - 37f) / 13f);
+            String socLbl = (HudSlots.isEn() ? "🔋 LOW SOC " : "🔋 NISKA BAT. ") + socInt + "% → 50%";
+            if (availH >= 38f) {
+                float stripH = Math.min(18f, availH * 0.36f);
+                tmp.set(ix1, barTop, ix2, barTop + stripH);
+                pFill.setColor(0xFF281A08);
+                c.drawRoundRect(tmp, 6f, 6f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 14f), barTop + stripH);
+                    pFill.setColor(0xFFFF9100);
+                    c.drawRoundRect(tmp, 6f, 6f, pFill);
+                }
+                float wSz = fit(socLbl, (ix2 - ix1) - 8f, 11.5f, tfBlack);
+                drawBarCenterTextSized(c, ix1, ix2, barTop, barTop + stripH, socLbl, wSz);
+                ecoTop = barTop + stripH + 4f;
+            } else if (d.speedKmh < 3) {
+                tmp.set(ix1, barTop, ix2, barBot);
+                pFill.setColor(0xFF281A08);
+                c.drawRoundRect(tmp, 8f, 8f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
+                    pFill.setColor(0xFFFF9100);
+                    c.drawRoundRect(tmp, 8f, 8f, pFill);
+                }
+                drawBarCenterText(c, ix1, ix2, barTop, barBot, socLbl);
+                return;
+            }
         } else if (live && d.iceRpm >= 100 && isWarmup(d.warmupStage) && d.iceTempC > -90) {
             boolean isS1a = "S1a".equalsIgnoreCase(d.warmupStage);
             int targetC = d.iceTempC < 40 ? 40 : 70;
@@ -2765,6 +2808,22 @@ final class HudV3 {
         if (d.socPct > 1f && d.socPct < 52f) base *= Math.max(0.45f, (d.socPct - 38f) / 14f);
         if (d.speedKmh > 55) base *= 0.85f;
         return Math.max(0f, Math.min(d.dclKw, base));
+    }
+
+    // Latched Low-SOC forced-charge state verified from real Auris logs (<=42.5% triggers -> holds until ICE stops or SOC >= 50.5%)
+    private boolean lowSocLatch = false;
+
+    private void updateLowSocLatch(ObdData d) {
+        if (d.iceRpm < 100 || d.socPct <= 0.5f || d.socPct >= 50.5f) {
+            lowSocLatch = false;
+        } else if (d.socPct <= 42.5f) {
+            lowSocLatch = true;
+        }
+    }
+
+    private boolean isLowSocForcedCharge(ObdData d) {
+        if (!lowSocLatch || d.iceRpm < 100 || "S1a".equalsIgnoreCase(d.warmupStage)) return false;
+        return isStanding(d) || (d.hvPowerKw < -1.0f && d.icePowerKw < 13.0f && d.accelPedalPct < 15f);
     }
 
     private static boolean isWarmup(String s) {

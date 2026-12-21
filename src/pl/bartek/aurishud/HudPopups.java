@@ -1300,8 +1300,8 @@ public final class HudPopups {
 
         // ---- PAGE 0: NAPĘD (5-row eCVT matrix: Układ, Koła, Silnik, MG1, MG2 x RPM/Nm/kW/KM/η% + Bat kW / η Auto) ----
         boolean ecvtWide = b[2] >= dp(act, 460);
-        float cellSp = ecvtWide ? 20f : 15f;
-        int icoDp = ecvtWide ? 22 : 17;
+        float cellSp = ecvtWide ? 25f : 16f;
+        int icoDp = ecvtWide ? 26 : 18;
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setPadding(dp(act, 3), 0, dp(act, 3), dp(act, 3));
@@ -1312,7 +1312,7 @@ public final class HudPopups {
             TextView tv = new TextView(act);
             tv.setText(hCols[c]);
             tv.setTextColor(0xFFB0C4D4);
-            tv.setTextSize(12f);
+            tv.setTextSize(ecvtWide ? 14f : 12f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setGravity(Gravity.CENTER);
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, wts[c]));
@@ -1339,7 +1339,7 @@ public final class HudPopups {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(act, 3), dp(act, 3), dp(act, 3), dp(act, 3));
             row.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 9), dp(act, 1)));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(act, 45));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(act, ecvtWide ? 58 : 47));
             rlp.bottomMargin = dp(act, 4);
             row.setLayoutParams(rlp);
 
@@ -1457,7 +1457,7 @@ public final class HudPopups {
         final LinearLayout[] fTiles = new LinearLayout[fIds.length];
         final TextView[] fVals = new TextView[fIds.length];
         final TextView[] fSubs = new TextView[fIds.length];
-        buildMetricGrid(act, pages[1], 3, fIds, fNames, fTiles, fVals, fSubs, wide ? 24f : 21f, targetIsEco, slotIdx, onChanged);
+        buildMetricGrid(act, pages[1], 3, fIds, fNames, fTiles, fVals, fSubs, wide ? 30f : 23f, targetIsEco, slotIdx, onChanged);
 
         // ---- PAGE 2: TEMP (always 4x2: Row 1 = MG1, MG2, Inwerter, Bateria; Row 2 = Silnik, Kataliz., Kabina, Zewn.) ----
         final int[] tIds = {
@@ -1472,7 +1472,7 @@ public final class HudPopups {
         final LinearLayout[] tTiles = new LinearLayout[tIds.length];
         final TextView[] tVals = new TextView[tIds.length];
         final TextView[] tSubs = new TextView[tIds.length];
-        buildMetricGrid(act, pages[2], 4, tIds, tNames, tTiles, tVals, tSubs, wide ? 24f : 21f, targetIsEco, slotIdx, onChanged);
+        buildMetricGrid(act, pages[2], 4, tIds, tNames, tTiles, tVals, tSubs, wide ? 30f : 23f, targetIsEco, slotIdx, onChanged);
 
         // ---- PAGE 3: DIAG (10 tiles: 3 rows in wide [4+4+2], 4 compact rows in portrait [3+3+3+1]) ----
         final int[] dIds = {
@@ -1485,7 +1485,7 @@ public final class HudPopups {
         final LinearLayout[] dTiles = new LinearLayout[dIds.length];
         final TextView[] dVals = new TextView[dIds.length];
         final TextView[] dSubs = new TextView[dIds.length];
-        buildMetricGrid(act, pages[3], wide ? 4 : 3, dIds, dNames, dTiles, dVals, dSubs, wide ? 21f : 19f, targetIsEco, slotIdx, onChanged);
+        buildMetricGrid(act, pages[3], wide ? 4 : 3, dIds, dNames, dTiles, dVals, dSubs, wide ? 27f : 21f, targetIsEco, slotIdx, onChanged);
 
         // Subtle long-press hint at the bottom
         TextView hint = new TextView(act);

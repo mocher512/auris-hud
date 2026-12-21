@@ -220,10 +220,10 @@ public final class HudOptions {
             final int idx = i;
             TextView tb = new TextView(dCtx);
             tb.setText(tabNames[i]);
-            tb.setTextSize(13f);
+            tb.setTextSize(16f);
             tb.setTypeface(Typeface.DEFAULT_BOLD);
             tb.setGravity(Gravity.CENTER);
-            tb.setPadding(0, Math.round(9 * dp), 0, Math.round(9 * dp));
+            tb.setPadding(0, Math.round(12 * dp), 0, Math.round(12 * dp));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) tlp.leftMargin = Math.round(6 * dp);
             tb.setLayoutParams(tlp);
@@ -1536,8 +1536,8 @@ public final class HudOptions {
         if (w != null) {
             int sw = dCtx.getResources().getDisplayMetrics().widthPixels;
             int sh = dCtx.getResources().getDisplayMetrics().heightPixels;
-            int targetW = Math.min(sw - Math.round(16 * dp), Math.round(500 * dp));
-            int targetH = Math.min(sh - Math.round(48 * dp), Math.round(580 * dp));
+            int targetW = Math.min(sw - Math.round(16 * dp), Math.round(920 * dp));
+            int targetH = sh - Math.round(24 * dp);
             w.setLayout(targetW, targetH);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0xFF0D1520);
@@ -1712,7 +1712,7 @@ public final class HudOptions {
     private static TextView makeSectionHeader(Context c, String title, String hexColor, float dp) {
         TextView tv = new TextView(c);
         tv.setText(title);
-        tv.setTextSize(11.5f);
+        tv.setTextSize(13.5f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(Color.parseColor(hexColor));
         tv.setPadding(Math.round(4 * dp), Math.round(8 * dp), 0, Math.round(5 * dp));
@@ -1755,13 +1755,13 @@ public final class HudOptions {
         tile.setClickable(true);
         TextView t1 = new TextView(c);
         t1.setText(title);
-        t1.setTextSize(14.5f);
+        t1.setTextSize(17f);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
         t1.setTextColor(Color.WHITE);
         tile.addView(t1);
         TextView t2 = new TextView(c);
         t2.setText(subtitle);
-        t2.setTextSize(11.8f);
+        t2.setTextSize(13.5f);
         t2.setTextColor(Color.parseColor(subHex));
         t2.setPadding(0, Math.round(2 * dp), 0, 0);
         tile.addView(t2);
@@ -1785,25 +1785,25 @@ public final class HudOptions {
 
         TextView t1 = new TextView(c);
         t1.setText(title);
-        t1.setTextSize(14f);
+        t1.setTextSize(16.5f);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
         t1.setTextColor(Color.WHITE);
         texts.addView(t1);
 
         TextView t2 = new TextView(c);
         t2.setText(subtitle);
-        t2.setTextSize(11f);
+        t2.setTextSize(13f);
         t2.setTextColor(Color.parseColor("#90A4AE"));
         texts.addView(t2);
         row.addView(texts);
 
         TextView pill = new TextView(c);
         pill.setText("...");
-        pill.setTextSize(12.5f);
+        pill.setTextSize(14.5f);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setGravity(Gravity.CENTER);
-        pill.setMinWidth(Math.round(54 * dp));
-        pill.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        pill.setMinWidth(Math.round(66 * dp));
+        pill.setPadding(Math.round(12 * dp), Math.round(8 * dp), Math.round(12 * dp), Math.round(8 * dp));
         row.addView(pill);
         parent.addView(row);
         return pill;
