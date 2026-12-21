@@ -204,6 +204,33 @@ public final class HudPopups {
         return v;
     }
 
+    /** Crisp vector 5-spoke wheel icon view (works on Android 10+ where 🛞 emoji is missing!). */
+    private static View makeWheelIconView(Context c, int sizeDp, final int color) {
+        int sz = dp(c, sizeDp);
+        View v = new View(c) {
+            final Paint ps = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Paint pf = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float w = getWidth(), h = getHeight(), cx = w * 0.5f, cy = h * 0.5f;
+                float rOut = Math.min(w, h) * 0.44f, rIn = rOut * 0.66f;
+                ps.setStyle(Paint.Style.STROKE);
+                ps.setColor(color);
+                ps.setStrokeWidth(Math.max(2f, w * 0.13f));
+                canvas.drawCircle(cx, cy, rOut, ps);
+                ps.setStrokeWidth(Math.max(1.2f, w * 0.07f));
+                canvas.drawCircle(cx, cy, rIn, ps);
+                for (int i = 0; i < 5; i++) {
+                    double ang = Math.toRadians(-90 + i * 72);
+                    canvas.drawLine(cx, cy, cx + (float) Math.cos(ang) * rIn, cy + (float) Math.sin(ang) * rIn, ps);
+                }
+                pf.setColor(color);
+                canvas.drawCircle(cx, cy, w * 0.10f, pf);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        return v;
+    }
+
     /** Crisp vector spark plug icon view for ignition timing (matches HUD!). */
     private static View makeSparkPlugIconView(Context c, int sizeDp, final int color) {
         int sz = dp(c, sizeDp);
@@ -1295,7 +1322,7 @@ public final class HudPopups {
 
         final String[] rNames = en ? new String[] { "System", "Wheels", "Engine", "MG1", "MG2" }
                                    : new String[] { "Układ", "Koła", "Silnik", "MG1", "MG2" };
-        final String[] rIcons = { "🚗", "🛞", null, "⚡1", "⚡2" };
+        final String[] rIcons = { "🚗", "@WHL", null, "⚡1", "⚡2" };
         final int[] rRpmIds = { -1, HudSlots.RPM_WHEELS, HudSlots.RPM_ICE, HudSlots.RPM_MG1, HudSlots.RPM_MG2 };
         final int[][] rPwrIds = {
             { -1,                   HudSlots.PWR_VEH_KW, HudSlots.PWR_VEH_HP, HudSlots.PWR_ETA_SYS },
@@ -1321,6 +1348,7 @@ public final class HudPopups {
             el.setGravity(Gravity.CENTER);
             el.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, wts[0]));
             if (rIcons[r] == null) el.addView(makeEngineIconView(act, icoDp, 0xFF7CFFB2));
+            else if ("@WHL".equals(rIcons[r])) el.addView(makeWheelIconView(act, icoDp, 0xFFE2ECF4));
             else if ("⚡1".equals(rIcons[r]) || "⚡2".equals(rIcons[r])) {
                 String tag = "⚡1".equals(rIcons[r]) ? "1" : "2";
                 el.addView(makeMotorIconView(act, icoDp, tag, "1".equals(tag) ? 0xFF8CCBFF : 0xFF7CFFB2));

@@ -432,7 +432,7 @@ final class HudV3 {
                 } else if (rpmSrc == HudSlots.RPM_MG2) {
                     rVal = d.mg2Rpm; rCol = GREEN[2]; mTag = "2";
                 } else if (rpmSrc == HudSlots.RPM_WHEELS) {
-                    rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "🛞 ";
+                    rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "◎ ";
                 } else {
                     rVal = d.iceRpm;
                     rCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
@@ -641,7 +641,7 @@ final class HudV3 {
                 } else if (rpmSrc == HudSlots.RPM_MG2) {
                     rVal = d.mg2Rpm; rCol = GREEN[2]; mTag = "2";
                 } else if (rpmSrc == HudSlots.RPM_WHEELS) {
-                    rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "🛞 ";
+                    rVal = HudSlots.wheelRpm(d); rCol = TXT; rPref = "◎ ";
                 } else {
                     rVal = d.iceRpm;
                     rCol = d.iceRpm < RPM_LOW ? 0xFF5AA9FF : (d.iceRpm > RPM_HIGH ? 0xFFFFA726 : 0xFFFFFFFF);
@@ -1387,6 +1387,7 @@ final class HudV3 {
         boolean isDec = true;
         int col = GREEN[2];
         boolean useEngSvg = false;
+        boolean useWheelSvg = false;
         String motorTag = null;
 
         switch (src) {
@@ -1394,7 +1395,7 @@ final class HudV3 {
                 ico = "🚗"; unit = "kW";
                 if (live) { val = HudSlots.sysKw(d); col = val < -0.2f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_VEH_NM:
-                ico = "🛞"; unit = "Nm"; isDec = false;
+                useWheelSvg = true; unit = "Nm"; isDec = false;
                 if (live) { val = HudSlots.wheelNm(d); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_VEH_HP:
                 ico = "🚗"; unit = "KM"; isDec = false;
@@ -1439,13 +1440,13 @@ final class HudV3 {
                 motorTag = "2"; unit = "KM"; isDec = false;
                 if (live) { val = HudSlots.hp(HudSlots.mg2Kw(d)); col = val < 0f ? BLUE[2] : GREEN[2]; } break;
             case HudSlots.PWR_WHL_NM:
-                ico = "🛞"; unit = "Nm"; isDec = false; col = TXT;
+                useWheelSvg = true; unit = "Nm"; isDec = false; col = TXT;
                 if (live) { val = HudSlots.wheelNm(d); col = val < 0f ? BLUE[2] : TXT; } break;
             case HudSlots.PWR_WHL_KW:
-                ico = "🛞"; unit = "kW"; col = TXT;
+                useWheelSvg = true; unit = "kW"; col = TXT;
                 if (live) { val = HudSlots.wheelKw(d); col = val < 0f ? BLUE[2] : TXT; } break;
             case HudSlots.PWR_WHL_HP:
-                ico = "🛞"; unit = "KM"; isDec = false; col = TXT;
+                useWheelSvg = true; unit = "KM"; isDec = false; col = TXT;
                 if (live) { val = HudSlots.hp(HudSlots.wheelKw(d)); col = val < 0f ? BLUE[2] : TXT; } break;
             default: // PWR_BAT_KW: + = charging, - = discharging
                 ico = "🔋"; unit = "kW";
@@ -1462,6 +1463,8 @@ final class HudV3 {
         int icoCol = live ? col : LBL;
         if (useEngSvg) {
             drawEngineIcon(c, x1 + 0.5f, y1 + 1f, 17.5f, 13f, icoCol);
+        } else if (useWheelSvg) {
+            drawWheelIcon(c, x1 + 2f, y1 + 0.5f, 15f, icoCol);
         } else if (motorTag != null) {
             drawMotorIcon(c, x1 + 0.5f, y1 + 0.5f, 16.5f, 14f, motorTag, icoCol);
         } else {
@@ -1629,6 +1632,23 @@ final class HudV3 {
         float cy = (y1 + y2) * 0.5f;
         float numSz = fit("888", (x2 - x1) - 19f, Math.min(33f, (y2 - y1) * 0.94f), tfBlack);
         text(c, tStr, x2, cy + numSz * 0.36f, numSz, icoCol, Paint.Align.RIGHT, tfBlack);
+    }
+
+    /** Crisp vector 5-spoke wheel icon (works on Android 10+ where 🛞 emoji is missing!). */
+    private void drawWheelIcon(Canvas c, float x, float y, float sz, int color) {
+        float cx = x + sz * 0.5f, cy = y + sz * 0.5f;
+        float rOut = sz * 0.46f, rIn = sz * 0.30f;
+        pStroke.setColor(color);
+        pStroke.setStrokeWidth(2.0f);
+        c.drawCircle(cx, cy, rOut, pStroke);
+        pStroke.setStrokeWidth(1.1f);
+        c.drawCircle(cx, cy, rIn, pStroke);
+        for (int i = 0; i < 5; i++) {
+            double ang = Math.toRadians(-90 + i * 72);
+            c.drawLine(cx, cy, cx + (float) Math.cos(ang) * rIn, cy + (float) Math.sin(ang) * rIn, pStroke);
+        }
+        pFill.setColor(color);
+        c.drawCircle(cx, cy, 1.8f, pFill);
     }
 
     /** Crisp vector spark plug icon for ignition timing (matches picker!). */
