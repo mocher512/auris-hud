@@ -123,10 +123,21 @@ public final class HudOptions {
             } catch (Exception ignored) {}
         }
 
+        final boolean en = HudSlots.isEn();
+        final String MANUAL_MAC_SENTINEL = "__MANUAL_MAC__";
+        labels.add(en ? "⌨ Enter Bluetooth MAC manually..." : "⌨ Wpisz adres MAC ręcznie...");
+        macs.add(MANUAL_MAC_SENTINEL);
+        names.add("Manual BT");
+        usbDevs.add(null);
+
         AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Adapter OBD-II (Bluetooth / USB)")
+            .setTitle(en ? "OBD-II Adapter (Bluetooth / USB)" : "Adapter OBD-II (Bluetooth / USB)")
             .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
+                    if (MANUAL_MAC_SENTINEL.equals(macs.get(which))) {
+                        openManualMacDialog(ctx);
+                        return;
+                    }
                     android.hardware.usb.UsbDevice ud = usbDevs.get(which);
                     if (ud != null) {
                         UsbElmTransport.requestPermission(ctx, ud);
@@ -140,7 +151,7 @@ public final class HudOptions {
                     startSvc(ctx, i);
                 }
             })
-            .setNegativeButton("Zamknij", null)
+            .setNegativeButton(en ? "Close" : "Zamknij", null)
             .create();
         HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
         dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -148,6 +159,68 @@ public final class HudOptions {
                 restoreFloatingIfOverlay(ctx);
             }
         });
+        dlg.show();
+    }
+
+    /** Manual Bluetooth MAC input dialog for head units where bonded list is empty (e.g. gocsdk/FYT/TS10). */
+    private static void openManualMacDialog(final Context ctx) {
+        final Context dCtx = HudPopups.dialogContext(ctx);
+        final boolean en = HudSlots.isEn();
+        final float dp = dCtx.getResources().getDisplayMetrics().density;
+
+        LinearLayout box = new LinearLayout(dCtx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = Math.round(16 * dp);
+        box.setPadding(p, Math.round(10 * dp), p, Math.round(4 * dp));
+
+        TextView hint = new TextView(dCtx);
+        hint.setText(en
+            ? "Enter OBD-II adapter MAC address (for radios that hide paired BT devices):"
+            : "Wpisz adres MAC adaptera OBD-II (dla chińskich radii bez listy sparowanych BT):");
+        hint.setTextColor(Color.parseColor("#CBD5E1"));
+        hint.setTextSize(13f);
+        hint.setPadding(0, 0, 0, Math.round(8 * dp));
+        box.addView(hint);
+
+        final android.widget.EditText etMac = new android.widget.EditText(dCtx);
+        etMac.setHint("DC:0D:30:E6:15:7B");
+        etMac.setSingleLine(true);
+        etMac.setTextColor(Color.WHITE);
+        etMac.setHintTextColor(Color.parseColor("#64748B"));
+        etMac.setTextSize(16f);
+        etMac.setTypeface(Typeface.MONOSPACE);
+        String savedMac = ctx.getApplicationContext().getSharedPreferences("aurishud", Context.MODE_PRIVATE).getString("mac", "");
+        if (savedMac != null && !savedMac.isEmpty() && !savedMac.startsWith("USB:")) {
+            etMac.setText(savedMac);
+            etMac.setSelection(savedMac.length());
+        }
+        box.addView(etMac);
+
+        AlertDialog dlg = new AlertDialog.Builder(dCtx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(en ? "⌨ Manual Bluetooth MAC" : "⌨ Ręczny adres MAC Bluetooth")
+            .setView(box)
+            .setPositiveButton(en ? "Connect" : "Połącz", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    String raw = etMac.getText().toString().trim().toUpperCase(java.util.Locale.US).replace("-", ":").replace(" ", "");
+                    // Accept 12 raw hex chars without colons (e.g. DC0D30E6157B -> DC:0D:30:E6:15:7B)
+                    if (raw.matches("^[0-9A-F]{12}$")) {
+                        raw = raw.substring(0,2)+":"+raw.substring(2,4)+":"+raw.substring(4,6)+":"+raw.substring(6,8)+":"+raw.substring(8,10)+":"+raw.substring(10,12);
+                    }
+                    if (!raw.matches("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")) {
+                        Toast.makeText(dCtx, en ? "Invalid MAC format (use XX:XX:XX:XX:XX:XX)" : "Błędny format MAC (użyj XX:XX:XX:XX:XX:XX)", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Intent i = new Intent(ctx.getApplicationContext(), ObdService.class);
+                    i.setAction(ObdService.ACTION_RECONNECT);
+                    i.putExtra(ObdService.EXTRA_MAC, raw);
+                    i.putExtra(ObdService.EXTRA_NAME, "ELM (" + raw + ")");
+                    startSvc(ctx, i);
+                    Toast.makeText(dCtx, (en ? "Connecting to " : "Łączenie z ") + raw, Toast.LENGTH_SHORT).show();
+                }
+            })
+            .setNegativeButton(en ? "Cancel" : "Anuluj", null)
+            .create();
+        HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
         dlg.show();
     }
 
