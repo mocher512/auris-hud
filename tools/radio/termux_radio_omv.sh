@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# One-tap Termux / Termux:Widget bridge: Radio K2401 (Wi-Fi AP) -> OMV (Tailscale 100.97.90.54)
+# One-tap Termux bridge: Radio K2401 (Wi-Fi AP) -> OMV (Tailscale 100.97.90.54)
 # Usage:
 #   r                  # auto-detects radio Wi-Fi gateway IP
 #   r 192.168.x.y      # explicit radio IP (e.g. when phone is hotspot)
@@ -16,14 +16,19 @@ SRC_NOTE=""
 if [ -n "$RADIO_IP" ]; then
     SRC_NOTE="podane ręcznie"
 else
-    RADIO_IP="$(ip route show dev wlan0 2>/dev/null | awk '/default/ {print $3; exit}')"
-    if [ -n "$RADIO_IP" ]; then
-        SRC_NOTE="wykryto automatycznie (brama wlan0)"
-    else
-        RADIO_IP="$(ip route 2>/dev/null | awk '/wlan0/ && /src/ {split($1,a,"."); if (a[1]==192 || a[1]==10 || a[1]==172) {print a[1]"."a[2]"."a[3]".1"; exit}}')"
-        if [ -n "$RADIO_IP" ]; then
-            SRC_NOTE="wykryto automatycznie (podsieć wlan0)"
-        fi
+    # 1. Try per-interface routing tables (Android puts wlan0 default route outside main table)
+    RADIO_IP="$(ip route show table all 2>/dev/null | awk '/default/ && /dev wlan/ {print $3; exit}')"
+    [ -n "$RADIO_IP" ] && SRC_NOTE="wykryto z trasy wlan"
+fi
+if [ -z "$RADIO_IP" ]; then
+    # 2. Fallback: read phone's own IPv4 on wlan* (works on Android 11-16!) -> gateway is .1
+    MY_WLAN_IP="$(ip -4 addr show 2>/dev/null | awk '/inet / && /wlan/ {split($2,a,"/"); print a[1]; exit}')"
+    if [ -z "$MY_WLAN_IP" ] && command -v ifconfig >/dev/null 2>&1; then
+        MY_WLAN_IP="$(ifconfig wlan0 2>/dev/null | awk '/inet / {gsub("addr:",""); print $2; exit}')"
+    fi
+    if [ -n "$MY_WLAN_IP" ]; then
+        RADIO_IP="$(echo "$MY_WLAN_IP" | awk -F. '{print $1"."$2"."$3".1"}')"
+        SRC_NOTE="wykryto z podsieci Wi-Fi (${MY_WLAN_IP} -> .1)"
     fi
 fi
 
@@ -55,6 +60,9 @@ if ! command -v ssh >/dev/null 2>&1; then
     echo "Brak openssh w Termux! Instaluję: pkg install -y openssh"
     pkg install -y openssh || exit 1
 fi
+
+echo "Zwalniam stary port ${REMOTE_PORT} na OMV (jeśli wisiał)..."
+ssh -o ConnectTimeout=8 "${OMV_USER}@${OMV_HOST}" "fuser -k ${REMOTE_PORT}/tcp 2>/dev/null || true" 2>/dev/null || true
 
 echo "Łączę tunel przez Tailscale..."
 echo "(Gdy połączy, OMV widzi radio pod 127.0.0.1:${REMOTE_PORT})"
