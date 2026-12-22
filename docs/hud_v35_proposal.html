@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<title>Hybrid HUD v3.5 — Dokładna proporcja 195×330</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, 'Segoe UI', Roboto, Arial, sans-serif);
+    color: var(--foreground, #E8EEF5);
+  }
+  .wrap { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+  .sec-lbl {
+    font-size: 11px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.7px; color: var(--info, #38BDF8); margin-bottom: 5px;
+  }
+  .top-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  .hud-col { display: flex; flex-direction: column; align-items: flex-start; }
+  .hud-svg {
+    width: 312px;   /* exact 195 * 1.6 */
+    height: 528px;  /* exact 330 * 1.6 */
+    display: block;
+    border-radius: 22px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+  }
+  .side-col { flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: #0C121B; border: 1.5px solid #2A3A4F; border-radius: 12px;
+    padding: 10px 11px; color: #E8EEF5; display: flex; flex-direction: column; gap: 6px;
+  }
+  .card-h { font-size: 12px; font-weight: 900; color: #7DD3FC; display: flex; justify-content: space-between; align-items: center; }
+  .card-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #CBD5E1; gap: 8px; }
+  .pill-on { background: #14532D; border: 1px solid #22C55E; color: #86EFAC; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 99px; }
+  .pill-val { background: #1E293B; border: 1px solid #475569; color: #F8FAFC; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  .note { font-size: 10.5px; color: #94A3B8; line-height: 1.35; }
+
+  /* Fullscreen popup preview (exact 16:9 ratio of 1280x720 radio) */
+  .screen {
+    width: 100%; background: #0C121B; border: 1.5px solid #334155;
+    border-radius: 12px; padding: 9px 10px; color: #E8EEF5;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .scr-hdr { display: flex; justify-content: space-between; align-items: center; padding-bottom: 4px; border-bottom: 1px solid #1E293B; }
+  .scr-title { font-size: 13px; font-weight: 900; color: #F8FAFC; }
+  .scr-close { background: #1E293B; border: 1px solid #475569; color: #E2E8F0; font-weight: 800; font-size: 11px; padding: 3px 10px; border-radius: 7px; }
+  .ecvt-grid { display: grid; grid-template-rows: 16px repeat(4, 64px); gap: 5px; }
+  .ecvt-row { display: grid; grid-template-columns: 74px 1.15fr 1fr 1fr 1fr; gap: 5px; }
+  .ecvt-th { font-size: 10px; font-weight: 800; color: #94A3B8; text-align: center; align-self: center; }
+  .ecvt-name { background: #131C29; border: 1px solid #243244; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 900; }
+  .ecvt-cell { background: #111A26; border: 1.5px solid #253447; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+  .ecvt-cell.pinned { background: #0F2B1D; border-color: #22C55E; }
+  .ecvt-big { font-size: 26px; font-weight: 900; line-height: 1; }
+  .ecvt-unit { font-size: 9.5px; font-weight: 700; color: #94A3B8; margin-top: 2px; }
+  .c-green { color: #4ADE80; } .c-amber { color: #FBBF24; } .c-cyan { color: #38BDF8; } .c-white { color: #F8FAFC; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-row">
+    <!-- EXACT 1:1 SVG OF HudV3.java (viewBox 0 0 195 330) -->
+    <div class="hud-col">
+      <div class="sec-lbl">1. Główny HUD — dokładna proporcja 195×330 (jak w aucie!)</div>
+      <svg class="hud-svg" viewBox="0 0 195 330" xmlns="http://www.w3.org/2000/svg">
+        <!-- Outer floating frame -->
+        <rect x="0.5" y="0.5" width="194" height="329" rx="14" fill="#0A0E14" stroke="#2B3A4D" stroke-width="1.5"/>
+
+        <!-- Main colored band (x=5..190, y=5..277) -->
+        <rect x="5" y="5" width="185" height="272" rx="12" fill="#33270A" stroke="#FFC400" stroke-width="2"/>
+
+        <!-- ROW 1: Speed 110 km/h | S 5,0 + S4 -->
+        <circle cx="144" cy="14.5" r="3.6" fill="#00E676"/>
+        <text x="182" y="18" text-anchor="end" font-size="11" font-weight="700" fill="#7CFFB2" font-family="sans-serif">S 5,0</text>
+        <rect x="150" y="24" width="32" height="20" rx="5" fill="#0D3520" stroke="#00E676" stroke-width="1.6"/>
+        <text x="166" y="39" text-anchor="middle" font-size="14" font-weight="900" fill="#7CFFB2" font-family="sans-serif">S4</text>
+
+        <text x="11" y="63" font-size="60" font-weight="900" fill="#FFFFFF" font-family="sans-serif" letter-spacing="-2">110</text>
+        <text x="112" y="63" font-size="11" font-weight="700" fill="#9FB2C0" font-family="sans-serif">km/h</text>
+
+        <!-- ROW 2: State word | RPM -->
+        <text x="13" y="92" font-size="18.5" font-weight="900" fill="#FFD966" font-family="sans-serif">-- GAZU</text>
+        <text x="182" y="94" text-anchor="end" font-size="29" font-weight="900" fill="#FFA726" font-family="sans-serif" letter-spacing="-0.5">3057</text>
+
+        <!-- ROW 3: Coach Bar (y=105..137, height 32) with KM · Chwilowe L · η% -->
+        <clipPath id="barClip"><rect x="13" y="105" width="169" height="32" rx="6"/></clipPath>
+        <g clip-path="url(#barClip)">
+          <rect x="13" y="105" width="51" height="32" fill="#1D2B3A"/>
+          <rect x="64" y="105" width="71" height="32" fill="#186A3B"/>
+          <rect x="135" y="105" width="47" height="32" fill="#4A370A"/>
+        </g>
+        <rect x="13" y="105" width="169" height="32" rx="6" fill="none" stroke="#334155" stroke-width="1"/>
+        <!-- Needle -->
+        <rect x="148" y="103" width="6" height="36" rx="3" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+        <!-- Center bar text: KM · Instant L/100 · η% -->
+        <text x="97.5" y="125.5" text-anchor="middle" font-size="12.5" font-weight="900" fill="#000000" stroke="#000000" stroke-width="3.2" font-family="sans-serif">42 KM · 5,2 L · η 36%</text>
+        <text x="97.5" y="125.5" text-anchor="middle" font-size="12.5" font-weight="900" fill="#FFFFFF" font-family="sans-serif">42 KM · <tspan fill="#FFE57F">5,2 L</tspan> · η 36%</text>
+
+        <!-- ==================== ROW 4 (y=144..271, height 127) ==================== -->
+        <!-- SWAPPED! LEFT (x=13..95, w=82) = 3 Numerical Slots (with icon / sign-gap / unit!) -->
+        <!-- Slot 1 (y=144..186): Power (showing 3-digit minus tucked between icon & unit!) -->
+        <g>
+          <!-- Prefix column centered at x=24: icon top, sign middle (gap!), unit bottom -->
+          <text x="24" y="156" text-anchor="middle" font-size="11" fill="#7CFFB2">🔋</text>
+          <!-- Sign gap between icon and unit (shown here for 3-digit example: -118 Nm / or empty on 2-digit) -->
+          <text x="24" y="169" text-anchor="middle" font-size="11.5" font-weight="900" fill="#7CFFB2" font-family="sans-serif">−</text>
+          <text x="24" y="182" text-anchor="middle" font-size="8.5" font-weight="900" fill="#8FA3B3" font-family="sans-serif">kW</text>
+          <text x="94" y="175" text-anchor="end" font-size="28" font-weight="900" fill="#7CFFB2" font-family="sans-serif" letter-spacing="-0.8">13,2</text>
+        </g>
+
+        <!-- Slot 2 (y=186..228): AVG Fuel (ŚREDNIE spalanie zamiast chwilowego!) -->
+        <g>
+          <text x="24" y="201" text-anchor="middle" font-size="12" fill="#7CFFB2">📊</text>
+          <text x="24" y="224" text-anchor="middle" font-size="7.5" font-weight="900" fill="#8FA3B3" font-family="sans-serif">L/100</text>
+          <text x="94" y="218" text-anchor="end" font-size="28" font-weight="900" fill="#7CFFB2" font-family="sans-serif" letter-spacing="-0.8">4,6</text>
+        </g>
+
+        <!-- Slot 3 (y=228..271): Engine Temp (vector engine icon + °C + BIG number) -->
+        <g>
+          <!-- Vector engine silhouette matching drawEngineIcon() -->
+          <g transform="translate(15,232) scale(0.72,0.66)" fill="none" stroke="#E8EEF2" stroke-width="2.2" stroke-linejoin="round">
+            <path d="M6,2 L16,2 L16,5 L13,5 L13,7 L18,7 L20,9 L23,9 L23,17 L20,17 L18,19 L6,19 L4,16 L1,16 L1,9 L4,9 L6,7 L10,7 L10,5 L6,5 Z"/>
+          </g>
+          <text x="24" y="266" text-anchor="middle" font-size="8.5" font-weight="900" fill="#8FA3B3" font-family="sans-serif">°C</text>
+          <text x="94" y="261" text-anchor="end" font-size="30" font-weight="900" fill="#E8EEF2" font-family="sans-serif" letter-spacing="-0.8">84</text>
+        </g>
+
+        <!-- SWAPPED! RIGHT (x=100..182, w=82) = Battery Icon with BIGGER Temp, BIGGER 6-blade Turbine Fan, BIGGER Amb & Cabin! -->
+        <g>
+          <!-- Top terminal nub -->
+          <rect x="128" y="144" width="26" height="6.5" rx="3" fill="#00E676"/>
+          <!-- Battery shell (x=100..182, y=150..271) -->
+          <rect x="100" y="150" width="82" height="121" rx="9" fill="rgba(0,0,0,0.32)" stroke="#00E676" stroke-width="2.2"/>
+
+          <!-- Big SOC% -->
+          <text x="136" y="191" text-anchor="middle" font-size="42" font-weight="900" fill="#7CFFB2" font-family="sans-serif" letter-spacing="-1.5">56</text>
+          <text x="163" y="191" font-size="13" font-weight="900" fill="#7CFFB2" font-family="sans-serif">%</text>
+
+          <!-- Divider 1 -->
+          <rect x="106" y="197" width="70" height="1" fill="rgba(255,255,255,0.18)"/>
+
+          <!-- Middle: BIGGER Battery Temp (26px) + BIGGER 6-blade Pitched Turbine Fan (r=16.5!) -->
+          <text x="106" y="229" font-size="25" font-weight="900" fill="#E8EEF2" font-family="sans-serif" letter-spacing="-1">33</text>
+          <text x="135" y="218" font-size="12" font-weight="900" fill="#8FA3B3" font-family="sans-serif">°</text>
+
+          <!-- Exact drawTurbineFan() 6 pitched propeller blades (speed=4 lit cyan, 2 dim) + hub A4 -->
+          <g transform="translate(161.5, 220)">
+            <g transform="rotate(-90) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#38BDF8"/></g>
+            <g transform="rotate(-30) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#38BDF8"/></g>
+            <g transform="rotate(30) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#38BDF8"/></g>
+            <g transform="rotate(90) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#38BDF8"/></g>
+            <g transform="rotate(150) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#1F2E40"/></g>
+            <g transform="rotate(210) translate(8.9,0) rotate(24)"><ellipse rx="7.3" ry="3.1" fill="#1F2E40"/></g>
+            <circle r="9.2" fill="#09121C" stroke="#38BDF8" stroke-width="1.4"/>
+            <text x="0" y="3.5" text-anchor="middle" font-size="9.5" font-weight="900" fill="#FFFFFF" font-family="sans-serif">A4</text>
+          </g>
+
+          <!-- Divider 2 -->
+          <rect x="106" y="243" width="70" height="1" fill="rgba(255,255,255,0.16)"/>
+
+          <!-- Bottom strip: BIGGER Ambient (12.5px) + BIGGER Cabin (seat icon + 12.5px) -->
+          <text x="104" y="262" font-size="12.5" font-weight="800" fill="#C9D6DF" font-family="sans-serif">🌤12°</text>
+          <!-- Vector passenger-seat icon matching drawCabinIcon() -->
+          <g transform="translate(143, 251)" fill="#FFD966" stroke="#FFD966" stroke-width="1.6" stroke-linecap="round">
+            <circle cx="4.2" cy="2.4" r="1.7" stroke="none"/>
+            <line x1="3.2" y1="4.8" x2="5.0" y2="9.2"/>
+            <line x1="5.0" y1="9.2" x2="9.6" y2="9.2"/>
+            <line x1="9.6" y1="9.2" x2="10.6" y2="12.0"/>
+          </g>
+          <text x="178" y="262" text-anchor="end" font-size="12.5" font-weight="800" fill="#C9D6DF" font-family="sans-serif">21°</text>
+        </g>
+
+        <!-- Bottom 3 Buttons (y=282..325) -->
+        <rect x="5" y="282" width="59" height="43" rx="9" fill="#111821" stroke="#243242" stroke-width="1.5"/>
+        <text x="34.5" y="308" text-anchor="middle" font-size="12" font-weight="800" fill="#C9D6DF" font-family="sans-serif">OPCJE</text>
+        <rect x="68" y="282" width="59" height="43" rx="9" fill="#111821" stroke="#243242" stroke-width="1.5"/>
+        <text x="97.5" y="308" text-anchor="middle" font-size="12" font-weight="800" fill="#C9D6DF" font-family="sans-serif">DTC</text>
+        <rect x="131" y="282" width="59" height="43" rx="9" fill="#111821" stroke="#243242" stroke-width="1.5"/>
+        <text x="155" y="308" text-anchor="middle" font-size="12" font-weight="800" fill="#C9D6DF" font-family="sans-serif">LOG</text>
+        <circle cx="176" cy="303.5" r="3.5" fill="#FF5252"/>
+      </svg>
+    </div>
+
+    <!-- RIGHT SIDE: Exact diff summary + Options -->
+    <div class="side-col">
+      <div class="sec-lbl">Co dokładnie zmieniamy w stosunku do obecnej wersji</div>
+      <div class="card">
+        <div class="card-h"><span>📐 Ten sam rozmiar 195×330 i te same elementy</span><span class="pill-on">1:1</span></div>
+        <div class="note">
+          • <b>Szerokość i proporcje pływającego okna (195×330) bez zmian</b> — nadal idealnie przykrywa odtwarzacz muzyki w Android Auto.<br>
+          • <b>Zamiana L↔P na dole:</b> 3 sloty liczbowe idą do <b>lewej krawędzi</b> (z zachowaniem kolumny: ikonka / przerwa na znak przy 3 cyfrach / jednostka), a <b>Bateria HV</b> idzie na prawo.<br>
+          • <b>W baterii większe:</b> temp. baterii (`22 → 25px`), 6-łopatkowy wiatraczek turbiny (`r 13.5 → 16.5px`), zewn. + kabina (`9.5 → 12.5px`).<br>
+          • <b>Spalanie:</b> chwilowe (`5,2 L`) wchodzi na środek paska między `KM` a `η%`, a w lewym slocie domyślnie wyświetla się <b>średnie spalanie</b> (`4,6 L/100`).
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span>❄ KLIMA 7C4 — Eko-pauza &amp; Przegrzanie</span><span class="pill-on">OPCJE</span></div>
+        <div class="card-row"><span>Eko-pauza dmuchawy (poniżej ICE):</span><span class="pill-val">&lt; 55 °C</span></div>
+        <div class="card-row"><span>Nadpisanie z panelu (nie wyłączaj):</span><span class="pill-val">bieg ≥ 26 lub Szyba</span></div>
+        <div class="card-row"><span>Awaryjne MAX grzanie (przegrzanie):</span><span class="pill-val">≥ 95 °C → ≤ 88 °C</span></div>
+        <div class="note">Nigdy nie ustawia LO — pauzuje tylko dmuchawę (`30 02 00 00`), więc przy włączonym A/C nie zamrozi. Plus 2 przyciski testowe 5 s.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span>📡 Start BT &amp; Tryb Dzień/Noc</span><span class="pill-on">OPCJE</span></div>
+        <div class="card-row"><span>Opóźnienie startu BT (dla AA):</span><span class="pill-val">0 – 60 s (dom. 15 s)</span></div>
+        <div class="card-row"><span>Przywracanie Dzień/Noc po starcie:</span><span class="pill-on">OD RAZU + PO 6 s</span></div>
+        <div class="note">Wymusza zapamiętany tryb z `display_mode` od razu przy starcie aplikacji i powtarza po uruchomieniu ZLINK.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN POPUP EXAMPLE (1280x720 condensed live) -->
+  <div>
+    <div class="sec-lbl">2. Przykład pełnoekranowego popupu (1280×720) — skondensowany, ogromne cyfry live 5 Hz</div>
+    <div class="screen">
+      <div class="scr-hdr">
+        <span class="scr-title">NAPĘD eCVT — LIVE (kliknij kafelek, aby przypiąć do HUD)</span>
+        <div class="scr-close">ZAMKNIJ ✕</div>
+      </div>
+      <div class="ecvt-grid">
+        <div class="ecvt-row">
+          <div class="ecvt-th">NAPĘD</div><div class="ecvt-th">OBROTY (RPM)</div><div class="ecvt-th">MOMENT (Nm)</div><div class="ecvt-th">MOC (kW)</div><div class="ecvt-th">MOC (KM)</div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-name">⚙ ICE</div>
+          <div class="ecvt-cell pinned"><div class="ecvt-big c-amber">2450</div><div class="ecvt-unit">✓ HUD</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-white">118</div><div class="ecvt-unit">Nm</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-amber">30,3</div><div class="ecvt-unit">kW</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-white">41</div><div class="ecvt-unit">KM</div></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-name">⚡ MG2</div>
+          <div class="ecvt-cell"><div class="ecvt-big c-green">6120</div><div class="ecvt-unit">RPM</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-green">+24</div><div class="ecvt-unit">Nm</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-green">+15,4</div><div class="ecvt-unit">kW</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-green">+21</div><div class="ecvt-unit">KM</div></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-name">⚡ MG1</div>
+          <div class="ecvt-cell"><div class="ecvt-big c-cyan">−1840</div><div class="ecvt-unit">RPM</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-cyan">−33</div><div class="ecvt-unit">Nm</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-cyan">−6,4</div><div class="ecvt-unit">kW</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-cyan">−9</div><div class="ecvt-unit">KM</div></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-name">🛞 KOŁA</div>
+          <div class="ecvt-cell"><div class="ecvt-big c-white">925</div><div class="ecvt-unit">RPM</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-white">312</div><div class="ecvt-unit">Nm</div></div>
+          <div class="ecvt-cell pinned"><div class="ecvt-big c-green">+13,0</div><div class="ecvt-unit">✓ HV kW</div></div>
+          <div class="ecvt-cell"><div class="ecvt-big c-white">42</div><div class="ecvt-unit">KM sys</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

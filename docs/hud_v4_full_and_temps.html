@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auris HUD v4 — klikalne selektory slotów (Temperatury / Spalanie / Obroty i Momenty)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #e8eef2;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 195px 1fr;
+    gap: 18px;
+    align-items: start;
+    width: 100%;
+  }
+  .col-cap {
+    font-size: 11px; font-weight: 800; color: #94a3b8;
+    text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px;
+  }
+
+  /* ===== LEFT: FULL 195x720 RADIO COLUMN ===== */
+  .hud {
+    width: 195px;
+    height: 720px;
+    background: #0a0e14;
+    border: 1.5px solid #263242;
+    border-radius: 10px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .band {
+    height: 268px;
+    border-radius: 12px;
+    border: 2px solid #00e676;
+    background: #0d3520;
+    padding: 3px 8px 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+  }
+  .r1 { position: relative; height: 62px; display: flex; align-items: flex-end; }
+  .spd-wrap { display: flex; align-items: baseline; z-index: 2; }
+  .spd { font-size: 74px; font-weight: 900; line-height: 0.78; color: #fff; letter-spacing: -4px; }
+  .kmh { font-size: 11px; font-weight: 800; color: #9fb2c0; margin-left: 2px; }
+  .r1-right { position: absolute; top: 2px; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .conn { font-size: 11px; font-weight: 800; color: #7cffb2; display: flex; align-items: center; gap: 4px; line-height: 1; }
+  .conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #00e676; }
+  .stage { font-size: 14px; font-weight: 900; line-height: 1; padding: 2px 6px; border-radius: 5px; border: 1.5px solid #00e676; background: #0d3520; color: #7cffb2; }
+  .r2 { display: flex; justify-content: space-between; align-items: center; height: 32px; }
+  .thumb { font-size: 28px; line-height: 1; }
+  .rpm {
+    font-size: 30px; font-weight: 900; color: #fff; letter-spacing: -1px;
+    outline: 2px dashed #a78bfa; outline-offset: 2px; border-radius: 5px; padding: 0 2px;
+  }
+  .bar { width: 100%; height: 32px; border-radius: 8px; background: #2a3542; position: relative; overflow: hidden; }
+  .bar-opt { position: absolute; top: 0; bottom: 0; left: 30%; width: 40%; background: #1f7a45; }
+  .bar-hi  { position: absolute; top: 0; bottom: 0; left: 70%; right: 0; background: #5a4510; }
+  .bar-needle { position: absolute; top: -2px; bottom: -2px; left: 48%; width: 6px; background: #fff; border: 1.5px solid #000; border-radius: 3px; }
+
+  .r4 { display: flex; justify-content: space-between; align-items: flex-end; height: 114px; gap: 4px; }
+  .bat-icon-wrap { display: flex; flex-direction: column; align-items: center; width: 82px; flex-shrink: 0; }
+  .bat-cap { width: 26px; height: 6px; border-radius: 3px 3px 0 0; background: #00e676; }
+  .bat-body {
+    width: 82px; height: 102px; border-radius: 9px; border: 2.5px solid #00e676;
+    background: rgba(0,0,0,0.28); display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; padding: 6px 3px 5px;
+  }
+  .soc-row { display: flex; align-items: baseline; line-height: 0.85; color: #7cffb2; }
+  .soc-num { font-size: 56px; font-weight: 900; letter-spacing: -3px; }
+  .soc-pct { font-size: 13px; font-weight: 900; margin-left: 1px; }
+  .bat-temp-row { display: flex; align-items: center; justify-content: space-between; width: 92%; border-top: 1px solid rgba(255,255,255,0.14); padding-top: 4px; }
+  .bat-t-left { display: flex; align-items: flex-start; line-height: 0.9; }
+  .bat-temp { font-size: 24px; font-weight: 900; color: #e2ecf4; letter-spacing: -1px; }
+  .bat-deg  { font-size: 10px; font-weight: 900; color: #9fb2c0; }
+  .fan-btn {
+    width: 24px; height: 24px; border-radius: 50%; background: rgba(56,189,248,0.16);
+    border: 1.5px solid #38bdf8; position: relative; display: flex; align-items: center; justify-content: center;
+  }
+  .fan-val { font-size: 12px; font-weight: 900; color: #fff; }
+
+  .right-stack { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; height: 112px; min-width: 0; }
+  .kw-row { display: flex; align-items: center; justify-content: space-between; width: 100%; line-height: 0.84; color: #7cffb2; }
+  .kw-meta {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    line-height: 0.9; gap: 1px; flex-shrink: 0; min-width: 18px;
+  }
+  .kw-ico  { font-size: 10px; line-height: 1; }
+  .kw-sign { font-size: 11px; font-weight: 900; line-height: 0.8; color: #8ccbff; }
+  .kw-unit { font-size: 8.5px; font-weight: 900; line-height: 0.9; opacity: 0.9; }
+  .kw-num  { font-size: 36px; font-weight: 900; letter-spacing: -1.8px; }
+  .fuel-row {
+    display: flex; align-items: center; justify-content: space-between; width: 100%; line-height: 0.86;
+    outline: 2px dashed #ffc400; outline-offset: 1px; border-radius: 5px; padding: 0 2px;
+  }
+  .fuel-ico { font-size: 14px; flex-shrink: 0; }
+  .fuel-num { font-size: 32px; font-weight: 900; letter-spacing: -1.5px; color: #e8eef2; }
+  .temp-row {
+    display: flex; align-items: center; justify-content: space-between; width: 100%; line-height: 0.84;
+    outline: 2px dashed #38bdf8; outline-offset: 1px; border-radius: 5px; padding: 0 2px;
+  }
+  .eng-svg { width: 18px; height: 15px; fill: #9fb2c0; flex-shrink: 0; }
+  .eng-svg.big { width: 22px; height: 18px; fill: #7cffb2; }
+  .temp-right { display: flex; align-items: flex-start; }
+  .temp-num { font-size: 38px; font-weight: 900; letter-spacing: -1.5px; color: #e8eef2; }
+  .temp-deg { font-size: 14px; font-weight: 900; color: #9fb2c0; margin-top: 2px; }
+
+  /* Body below band */
+  .body { flex: 1; display: grid; grid-template-columns: 58% 1fr; gap: 5px; min-height: 0; }
+  .left-col { display: flex; flex-direction: column; gap: 5px; }
+  .card {
+    background: #111821; border: 1px solid #1d2833; border-radius: 9px;
+    padding: 6px 7px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .lbl { font-size: 8.5px; font-weight: 800; color: #8fa3b3; text-transform: uppercase; letter-spacing: 0.3px; }
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .big-stat { font-size: 24px; font-weight: 900; line-height: 1; color: #fff; letter-spacing: -1px; }
+  .big-stat.g { color: #7cffb2; }
+  .sub-lbl { font-size: 8.5px; color: #8fa3b3; font-weight: 700; }
+  .mini-temps { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .mt-box { background: #111821; border: 1px solid #1d2833; border-radius: 8px; padding: 5px 4px; text-align: center; }
+  .mt-v { font-size: 20px; font-weight: 900; color: #e8eef2; line-height: 1.05; }
+  .nm-card {
+    flex: 1; background: #111821; border: 1px solid #1d2833; border-radius: 9px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .nm-v { font-size: 46px; font-weight: 900; color: #e8eef2; line-height: 0.9; letter-spacing: -2px; }
+  .right-col { display: flex; gap: 4px; }
+  .pbar {
+    flex: 1; background: #111821; border: 1px solid #1d2833; border-radius: 9px;
+    padding: 5px 3px; display: flex; flex-direction: column; align-items: center;
+  }
+  .pbar-v { font-size: 11px; font-weight: 900; color: #7cffb2; margin-top: 2px; }
+  .pbar-track { flex: 1; width: 78%; background: #16202a; border-radius: 5px; margin-top: 5px; position: relative; overflow: hidden; }
+  .pbar-zero { position: absolute; left: 0; right: 0; top: 50%; height: 1.5px; background: #9fb2c0; }
+  .bot { height: 48px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .bbtn {
+    background: #141c26; border: 1px solid #26323f; border-radius: 8px;
+    font-size: 11px; font-weight: 900; color: #cfdae2;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+  }
+  .log-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff5252; }
+
+  /* ===== RIGHT: 3 INTERACTIVE SELECTOR DIALOGS ===== */
+  .dialog {
+    background: #0e141d;
+    border: 2px solid #2b3a4e;
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dlg-head {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid #1e2a38; padding-bottom: 8px;
+  }
+  .dlg-title { font-size: 15px; font-weight: 900; color: #fff; display: flex; align-items: center; gap: 7px; }
+  .dlg-sub {
+    font-size: 10.5px; font-weight: 700; color: #7cffb2;
+    background: #0d3520; border: 1px solid #00e676; border-radius: 6px; padding: 2px 8px;
+  }
+
+  .t-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .t-tile {
+    background: #141c27; border: 1.5px solid #243244; border-radius: 10px;
+    padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    position: relative;
+  }
+  .t-tile.ok   { border-color: #1f5c3a; background: #0f2119; }
+  .t-tile.cold { border-color: #255685; background: #0e1d2e; }
+  .t-tile.warn { border-color: #8a6a12; background: #261e0c; }
+  .t-tile.selected { box-shadow: 0 0 0 2px #38bdf8; }
+  .sel-pill {
+    position: absolute; top: -7px; right: 8px;
+    background: #38bdf8; color: #091018; font-size: 8px; font-weight: 900;
+    padding: 1px 5px; border-radius: 4px; text-transform: uppercase;
+  }
+
+  .t-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .t-ico {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; flex-shrink: 0;
+  }
+  .t-name { font-size: 12px; font-weight: 800; color: #e2ecf4; line-height: 1.15; }
+  .t-desc { font-size: 9.5px; color: #8fa3b3; font-weight: 600; margin-top: 1px; }
+  .t-val {
+    font-size: 26px; font-weight: 900; letter-spacing: -1px; color: #fff;
+    white-space: nowrap; line-height: 1;
+  }
+  .t-val.ok   { color: #7cffb2; }
+  .t-val.cold { color: #8ccbff; }
+  .t-val.warn { color: #ffd966; }
+  .t-val small { font-size: 12px; font-weight: 800; opacity: 0.78; }
+
+  /* eCVT 4-metric matrix: Element | RPM | Nm | kW | KM — all equal big numbers, independently clickable! */
+  .ecvt-head {
+    display: grid; grid-template-columns: 96px repeat(4, 1fr); gap: 5px;
+    padding: 0 8px; font-size: 9.5px; font-weight: 800; color: #94a3b8; text-transform: uppercase; text-align: right;
+  }
+  .ecvt-head span:first-child { text-align: left; }
+  .ecvt-list { display: flex; flex-direction: column; gap: 6px; }
+  .ecvt-row {
+    background: #141c27; border: 1.5px solid #2b3850; border-radius: 10px;
+    padding: 6px 8px; display: grid; grid-template-columns: 96px repeat(4, 1fr); align-items: center; gap: 5px;
+  }
+  .ecvt-el { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ecvt-ico {
+    width: 26px; height: 26px; border-radius: 7px; background: rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0;
+  }
+  .ecvt-chip {
+    background: #0d141f; border: 1.5px solid #28374e; border-radius: 7px;
+    padding: 5px 5px; display: flex; align-items: baseline; justify-content: flex-end; gap: 2px;
+  }
+  .ecvt-chip.sel-rpm { border-color: #a78bfa; background: #1d1433; }
+  .ecvt-chip.sel-pwr { border-color: #00e676; background: #0d2b1c; }
+  .ecvt-num { font-size: 17px; font-weight: 900; letter-spacing: -0.8px; color: #fff; line-height: 1; }
+  .bolt-ico {
+    font-size: 13px; font-weight: 900; color: #8ccbff; display: flex; align-items: baseline; line-height: 1;
+  }
+  .bolt-ico.m2 { color: #7cffb2; }
+  .bolt-ico sub { font-size: 8.5px; font-weight: 900; margin-left: -1px; }
+  .slot-samples {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px;
+  }
+  .slot-ex {
+    background: #0d3520; border: 1.5px solid #00e676; border-radius: 8px;
+    padding: 5px 7px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .slot-ex.blue { background: #0b2338; border-color: #40a9ff; }
+  .slot-ex.amber { background: #33270a; border-color: #ffc400; }
+  .slot-ex-cap { font-size: 9px; color: #94a3b8; text-align: center; margin-top: 2px; font-weight: 700; }
+
+  .dlg-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-top: 6px; border-top: 1px solid #1e2a38; gap: 8px;
+  }
+  .dlg-hint { font-size: 10.5px; color: #94a3b8; }
+  .dlg-btn {
+    background: #1e293b; border: 1px solid #334155; color: #fff;
+    border-radius: 8px; padding: 6px 14px; font-size: 12px; font-weight: 800; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- LEFT: FULL 195x720 COLUMN -->
+  <div>
+    <div class="col-cap">Pełna kolumna 195×720</div>
+    <div class="hud">
+      <div class="band">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">124</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage">S4</div></div>
+        </div>
+        <div class="r2"><span class="thumb">👍</span><span class="rpm">1900</span></div>
+        <div class="bar"><div class="bar-opt"></div><div class="bar-hi"></div><div class="bar-needle"></div></div>
+        <div class="r4">
+          <div class="bat-icon-wrap">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row"><span class="soc-num">58</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">29</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn"><span class="fan-val">3</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row" style="color:#8ccbff;">
+              <div class="kw-meta">
+                <span class="kw-ico">🚗</span>
+                <span class="kw-sign">−</span>
+                <span class="kw-unit">Nm</span>
+              </div>
+              <span class="kw-num">264</span>
+            </div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num">5,1</span></div>
+            <div class="temp-row">
+              <svg class="eng-svg" viewBox="0 0 24 20"><path d="M7 2h8v2h-3v2h4l2 2h3v3h2v4h-2v2h-3l-2 2H7l-2-2H3v-2H1v-4h2V8h2l2-2h3V4H7V2zm1 6L6 10v5l2 2h8l2-2v-5l-2-2H8z"/></svg>
+              <div class="temp-right"><span class="temp-num">89</span><span class="temp-deg">°</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="body">
+        <div class="left-col">
+          <div class="card">
+            <span class="lbl">Trasa · średnio</span>
+            <div class="stat-row"><span class="big-stat">4,4</span><span class="big-stat g">34%</span></div>
+            <div class="stat-row"><span class="sub-lbl">L/100</span><span class="sub-lbl">sprawność</span></div>
+          </div>
+          <div class="card">
+            <span class="lbl">Udział EV</span>
+            <div class="stat-row"><span class="big-stat g">48%</span><span class="sub-lbl">trasy</span></div>
+          </div>
+          <div class="mini-temps">
+            <div class="mt-box"><div class="lbl">INW</div><div class="mt-v">44°</div></div>
+            <div class="mt-box"><div class="lbl">MG2</div><div class="mt-v">47°</div></div>
+          </div>
+          <div class="nm-card"><span class="lbl">Moment Nm</span><span class="nm-v">140</span></div>
+        </div>
+        <div class="right-col">
+          <div class="pbar"><span class="lbl">ICE</span><span class="pbar-v">18</span><div class="pbar-track"><div style="position:absolute;bottom:0;left:0;right:0;height:28%;background:#00e676;"></div></div></div>
+          <div class="pbar"><span class="lbl">EV</span><span class="pbar-v" style="color:#8ccbff;">+3,0</span><div class="pbar-track"><div class="pbar-zero"></div><div style="position:absolute;top:50%;left:0;right:0;height:10%;background:#40a9ff;"></div></div></div>
+        </div>
+      </div>
+
+      <div class="bot">
+        <div class="bbtn">OPCJE</div>
+        <div class="bbtn">DTC</div>
+        <div class="bbtn">LOG <span class="log-dot"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: 3 SELECTOR POPUPS -->
+  <div>
+    <!-- 1. TEMPERATURES (same engine SVG icon + click tile to pin into HUD!) -->
+    <div class="col-cap">1. Klik w 89° → Temperatury (kliknięty kafelek wpina się w ten slot z ikonką!)</div>
+    <div class="dialog">
+      <div class="dlg-head">
+        <div class="dlg-title">🌡️ Temperatury układu HSD</div>
+        <div class="dlg-sub">Dotknij kafelka, aby przypiąć</div>
+      </div>
+      <div class="t-grid">
+        <div class="t-tile ok selected">
+          <span class="sel-pill">na HUD</span>
+          <div class="t-left">
+            <div class="t-ico"><svg class="eng-svg big" viewBox="0 0 24 20"><path d="M7 2h8v2h-3v2h4l2 2h3v3h2v4h-2v2h-3l-2 2H7l-2-2H3v-2H1v-4h2V8h2l2-2h3V4H7V2zm1 6L6 10v5l2 2h8l2-2v-5l-2-2H8z"/></svg></div>
+            <div><div class="t-name">Silnik (ICE)</div><div class="t-desc">Płyn chłodniczy</div></div>
+          </div>
+          <div class="t-val ok">89<small>°C</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">🔋</div><div><div class="t-name">Bateria HV</div><div class="t-desc">min 27° · max 29°</div></div></div>
+          <div class="t-val ok">29<small>°C</small></div>
+        </div>
+        <div class="t-tile cold">
+          <div class="t-left"><div class="t-ico">🌬️</div><div><div class="t-name">Wlot baterii</div><div class="t-desc">Powietrze z kabiny</div></div></div>
+          <div class="t-val cold">22<small>°C</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">⚡</div><div><div class="t-name">Inwerter</div><div class="t-desc">Falownik</div></div></div>
+          <div class="t-val ok">44<small>°C</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">⚙️</div><div><div class="t-name">MG1</div><div class="t-desc">Generator</div></div></div>
+          <div class="t-val ok">39<small>°C</small></div>
+        </div>
+        <div class="t-tile warn">
+          <div class="t-left"><div class="t-ico">🛞</div><div><div class="t-name">MG2</div><div class="t-desc">Napęd trakcyjny</div></div></div>
+          <div class="t-val warn">64<small>°C</small></div>
+        </div>
+        <div class="t-tile cold">
+          <div class="t-left"><div class="t-ico">🌤️</div><div><div class="t-name">Zewnętrzna</div><div class="t-desc">Otoczenie</div></div></div>
+          <div class="t-val cold">6<small>°C</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">🌀</div><div><div class="t-name">Wentylator</div><div class="t-desc">Bieg 3/6</div></div></div>
+          <div class="t-val" style="color:#38bdf8;">3<small>/6</small></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. FUEL & EFFICIENCY (includes Chwilowe as default option!) -->
+    <div class="col-cap" style="margin-top:12px;">2. Klik w ⛽ 5,1 → Spalanie (z chwilowym do wyboru + średnie / L/kWh / sprawność / EV)</div>
+    <div class="dialog" style="border-color:#6b5416;">
+      <div class="dlg-head">
+        <div class="dlg-title">⛽ Spalanie i sprawność trasy</div>
+        <div class="dlg-sub" style="color:#ffd966;background:#33270a;border-color:#ffc400;">18,4 km · 24 min</div>
+      </div>
+      <div class="t-grid">
+        <div class="t-tile ok selected" style="grid-column: span 2;">
+          <span class="sel-pill">domyślnie na HUD</span>
+          <div class="t-left"><div class="t-ico">⛽</div><div><div class="t-name">Spalanie chwilowe</div><div class="t-desc">Bieżące L/100 (na postoju L/h)</div></div></div>
+          <div class="t-val ok">5,1<small> L/100</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">📊</div><div><div class="t-name">Spalanie średnie</div><div class="t-desc">Cały przejazd</div></div></div>
+          <div class="t-val ok">4,4<small> L/100</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">⚡</div><div><div class="t-name">Na kWh</div><div class="t-desc">BSFC 231 g/kWh</div></div></div>
+          <div class="t-val ok">0,31<small> L/kWh</small></div>
+        </div>
+        <div class="t-tile ok">
+          <div class="t-left"><div class="t-ico">📈</div><div><div class="t-name">Śr. sprawność</div><div class="t-desc">Cieplna ICE</div></div></div>
+          <div class="t-val ok">36<small>%</small></div>
+        </div>
+        <div class="t-tile cold">
+          <div class="t-left"><div class="t-ico">🔋</div><div><div class="t-name">Czas na EV</div><div class="t-desc">15 min (54% trasy)</div></div></div>
+          <div class="t-val cold">62<small>%</small></div>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <div class="dlg-btn" style="background:#2b1b1b;border-color:#7f1d1d;color:#fca5a5;">Resetuj trasę</div>
+        <div class="dlg-btn">Zamknij</div>
+      </div>
+    </div>
+
+    <!-- 3. eCVT RPM + Nm + kW + KM (all 5 rows: Cały pojazd, Silnik, MG1 ⚡₁, MG2 ⚡₂, Koła 🛞) -->
+    <div class="col-cap" style="margin-top:12px;">3. Klik w 1900 lub kW → Napęd eCVT (Cały pojazd 🚗 · Silnik · MG1 ⚡₁ · MG2 ⚡₂ · Koła 🛞)</div>
+    <div class="dialog" style="border-color:#5b3ea8;">
+      <div class="dlg-head">
+        <div class="dlg-title">⚙️ Napęd eCVT — obroty, moment, moc</div>
+        <div class="dlg-sub" style="color:#c4b5fd;background:#22153d;border-color:#8b5cf6;">Kliknij dowolną komórkę</div>
+      </div>
+
+      <!-- 4 live examples of how the power slot looks with icon + sign + unit on the left -->
+      <div class="slot-samples">
+        <div>
+          <div class="slot-ex">
+            <div class="kw-meta"><span class="kw-ico">🚗</span><span class="kw-sign" style="color:#7cffb2;">+</span><span class="kw-unit">kW</span></div>
+            <span class="kw-num" style="font-size:28px;color:#7cffb2;">15,2</span>
+          </div>
+          <div class="slot-ex-cap">Pojazd napęd</div>
+        </div>
+        <div>
+          <div class="slot-ex blue">
+            <div class="kw-meta"><span class="kw-ico">🔋</span><span class="kw-sign" style="color:#8ccbff;">+</span><span class="kw-unit">kW</span></div>
+            <span class="kw-num" style="font-size:28px;color:#8ccbff;">17</span>
+          </div>
+          <div class="slot-ex-cap">Bat. ładuje (+)</div>
+        </div>
+        <div>
+          <div class="slot-ex amber">
+            <div class="kw-meta"><span class="kw-ico">🔋</span><span class="kw-sign" style="color:#ffd966;">−</span><span class="kw-unit">kW</span></div>
+            <span class="kw-num" style="font-size:28px;color:#ffd966;">12</span>
+          </div>
+          <div class="slot-ex-cap">Bat. oddaje (−)</div>
+        </div>
+        <div>
+          <div class="slot-ex blue">
+            <div class="kw-meta"><span class="kw-ico">🚗</span><span class="kw-sign" style="color:#8ccbff;">−</span><span class="kw-unit">Nm</span></div>
+            <span class="kw-num" style="font-size:28px;color:#8ccbff;">264</span>
+          </div>
+          <div class="slot-ex-cap">Hamowanie Nm</div>
+        </div>
+      </div>
+
+      <div class="ecvt-head">
+        <span>Element</span><span>RPM</span><span>Nm</span><span>kW</span><span>KM</span>
+      </div>
+      <div class="ecvt-list">
+        <div class="ecvt-row">
+          <div class="ecvt-el"><div class="ecvt-ico">🚗</div><div class="t-name">Pojazd</div></div>
+          <div class="ecvt-chip" style="opacity:0.4;justify-content:center;"><span class="ecvt-num">—</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+140</span></div>
+          <div class="ecvt-chip sel-pwr"><span class="ecvt-num" style="color:#7cffb2;">+15,2</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+21</span></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-el">
+            <div class="ecvt-ico"><svg class="eng-svg" style="width:16px;height:13px;fill:#7cffb2;" viewBox="0 0 24 20"><path d="M7 2h8v2h-3v2h4l2 2h3v3h2v4h-2v2h-3l-2 2H7l-2-2H3v-2H1v-4h2V8h2l2-2h3V4H7V2zm1 6L6 10v5l2 2h8l2-2v-5l-2-2H8z"/></svg></div>
+            <div class="t-name">Silnik</div>
+          </div>
+          <div class="ecvt-chip sel-rpm"><span class="ecvt-num" style="color:#c4b5fd;">1900</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+91</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">18,0</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">24</span></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-el"><div class="ecvt-ico"><span class="bolt-ico">⚡<sub>1</sub></span></div><div class="t-name">MG1</div></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#8ccbff;">−3420</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#8ccbff;">−25</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#8ccbff;">+9,1</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#8ccbff;">+12</span></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-el"><div class="ecvt-ico"><span class="bolt-ico m2">⚡<sub>2</sub></span></div><div class="t-name">MG2</div></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#7cffb2;">4180</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#7cffb2;">+20</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#7cffb2;">−8,8</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num" style="color:#7cffb2;">−12</span></div>
+        </div>
+        <div class="ecvt-row">
+          <div class="ecvt-el"><div class="ecvt-ico">🛞</div><div class="t-name">Koła</div></div>
+          <div class="ecvt-chip"><span class="ecvt-num">1038</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+140</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+15,2</span></div>
+          <div class="ecvt-chip"><span class="ecvt-num">+21</span></div>
+        </div>
+      </div>
+      <div class="dlg-foot">
+        <div class="dlg-btn" style="border-color:#00e676;color:#7cffb2;">🔋 Moc baterii HV (kW)</div>
+        <div class="dlg-btn">Zamknij</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

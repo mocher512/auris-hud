@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Propozycja górnego banera Auris HUD — pełne 124 km/h + ikona baterii (% + temp) + duża temp. silnika</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #e8eef2;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 195px);
+    justify-content: space-between;
+    gap: 14px;
+    width: 100%;
+  }
+  .col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .cap {
+    font-size: 11px; font-weight: 800; color: #94a3b8;
+    text-transform: uppercase; letter-spacing: 0.4px; text-align: center;
+  }
+
+  .hud-crop {
+    width: 195px;
+    background: #0a0e14;
+    border: 1px solid #263242;
+    border-radius: 10px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .band {
+    width: 183px;
+    height: 268px;
+    border-radius: 12px;
+    border: 2px solid #00e676;
+    background: #0d3520;
+    padding: 3px 8px 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+  }
+  .band.amber { background: #33270a; border-color: #ffc400; }
+  .band.blue  { background: #0b2338; border-color: #40a9ff; }
+  .band.red   { background: #2e0e11; border-color: #ff5252; }
+
+  /* Row 1: Speed HUGE (72px!) right up against the top border; km/h sits directly next to it and slides under S4 on 3 digits */
+  .r1 {
+    position: relative;
+    height: 62px;
+    display: flex;
+    align-items: flex-end;
+  }
+  .spd-wrap {
+    display: flex;
+    align-items: baseline;
+    z-index: 2;
+  }
+  .spd {
+    font-size: 74px;
+    font-weight: 900;
+    line-height: 0.78;
+    color: #fff;
+    letter-spacing: -4px;
+  }
+  .kmh {
+    font-size: 11px;
+    font-weight: 800;
+    color: #9fb2c0;
+    margin-left: 2px;
+    line-height: 1;
+  }
+  .r1-right {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    z-index: 1;
+  }
+  .conn {
+    font-size: 11px; font-weight: 800; color: #7cffb2;
+    display: flex; align-items: center; gap: 4px; line-height: 1;
+  }
+  .conn::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: #00e676;
+  }
+  .stage {
+    font-size: 14px; font-weight: 900; line-height: 1;
+    padding: 2px 6px; border-radius: 5px; border: 1.5px solid #00e676;
+    background: #0d3520; color: #7cffb2;
+  }
+  .stage.s2 { border-color: #40a9ff; background: #0b2338; color: #8ccbff; }
+  .stage.s1 { border-color: #40a9ff; background: #0b2338; color: #8ccbff; }
+
+  /* Row 2: State word + EV/RPM */
+  .r2 {
+    display: flex; justify-content: space-between; align-items: center;
+    height: 32px;
+  }
+  .word { font-size: 21px; font-weight: 900; color: #7cffb2; letter-spacing: -0.5px; }
+  .band.amber .word { color: #ffd966; }
+  .band.blue  .word { color: #8ccbff; }
+  .band.red   .word { color: #ff8a8a; }
+  .ev-badge {
+    font-size: 18px; font-weight: 900; color: #7cffb2;
+    border: 2px solid #00e676; background: #0d3520;
+    border-radius: 7px; padding: 1px 9px; line-height: 1.15;
+  }
+  .rpm { font-size: 30px; font-weight: 900; color: #fff; line-height: 1; letter-spacing: -1px; }
+  .thumb { font-size: 28px; line-height: 1; filter: drop-shadow(0 0 2px #00e676); }
+
+  /* Row 3: Coach bar */
+  .bar {
+    width: 100%; height: 32px; border-radius: 8px;
+    background: #1a2a22; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+  .bar-stripe { position: absolute; right: 0; top: 3px; bottom: 3px; width: 4px; }
+  .bar-opt { position: absolute; top: 0; bottom: 0; left: 30%; width: 40%; background: #1f7a45; }
+  .bar-hi  { position: absolute; top: 0; bottom: 0; left: 70%; right: 0; background: #5a4510; }
+  .bar-needle {
+    position: absolute; top: -2px; bottom: -2px; width: 6px;
+    background: #fff; border: 1.5px solid #000; border-radius: 3px;
+  }
+  .bar-txt {
+    position: relative; z-index: 3;
+    font-size: 16px; font-weight: 900; color: #fff;
+    text-shadow: 0 1px 4px #000, 0 0 6px #000;
+  }
+
+  /* Row 4: Battery Icon (SOC% + Battery Temp) left | 3-row Right Stack: kW + Fuel (⛽) + Engine Temp */
+  .r4 {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    height: 114px;
+    gap: 4px;
+  }
+
+  /* Battery shell icon with top terminal cap */
+  .bat-icon-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 82px;
+    flex-shrink: 0;
+  }
+  .bat-cap {
+    width: 26px;
+    height: 6px;
+    border-radius: 3px 3px 0 0;
+    background: #00e676;
+  }
+  .bat-body {
+    width: 82px;
+    height: 102px;
+    border-radius: 9px;
+    border: 2.5px solid #00e676;
+    background: rgba(0, 0, 0, 0.28);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 3px 5px;
+    position: relative;
+  }
+  .bat-red .bat-cap { background: #ff5252; }
+  .bat-red .bat-body { border-color: #ff5252; }
+  .bat-amber .bat-cap { background: #ffc400; }
+  .bat-amber .bat-body { border-color: #ffc400; }
+  .bat-blue .bat-cap { background: #60a5fa; }
+  .bat-blue .bat-body { border-color: #60a5fa; }
+
+  .soc-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    line-height: 0.85;
+  }
+  .soc-num {
+    font-size: 56px; font-weight: 900; letter-spacing: -3px;
+  }
+  .soc-pct {
+    font-size: 13px; font-weight: 900; margin-left: 1px;
+  }
+  .soc-green { color: #7cffb2; }
+  .soc-amber { color: #ffd966; }
+  .soc-red   { color: #ff6b6b; }
+  .soc-blue  { color: #60a5fa; }
+
+  .bat-temp-row {
+    display: flex; align-items: center; justify-content: space-between;
+    line-height: 0.9;
+    border-top: 1px solid rgba(255,255,255,0.14);
+    width: 92%;
+    padding-top: 4px;
+    gap: 2px;
+  }
+  .bat-t-left { display: flex; align-items: flex-start; }
+  .bat-temp { font-size: 24px; font-weight: 900; color: #e2ecf4; letter-spacing: -1px; }
+  .bat-deg  { font-size: 10px; font-weight: 900; color: #9fb2c0; }
+
+  /* Clickable fan icon with speed/mode badge overlaid on top */
+  .fan-btn {
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1.5px solid #38bdf8;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .fan-btn.auto { border-color: #64748b; background: rgba(100, 116, 139, 0.18); }
+  .fan-btn.test { border-color: #40a9ff; background: rgba(64, 169, 255, 0.22); }
+  .fan-btn.high { border-color: #ffc400; background: rgba(255, 196, 0, 0.20); }
+  .fan-svg {
+    width: 20px; height: 20px; opacity: 0.38;
+    position: absolute;
+  }
+  .fan-val {
+    position: relative; z-index: 2;
+    font-size: 12px; font-weight: 900; color: #fff;
+    text-shadow: 0 1px 2px #000;
+    line-height: 1;
+  }
+
+  /* Right stack: kW (top) + Fuel with pump icon (mid) + Engine Temp (bottom) */
+  .right-stack {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    height: 110px;
+    min-width: 0;
+  }
+  .kw-row {
+    display: flex; align-items: baseline; line-height: 0.86; white-space: nowrap;
+  }
+  .kw-num {
+    font-size: 34px; font-weight: 900; letter-spacing: -1.5px;
+  }
+  .kw-num.dec { font-size: 28px; }
+  .kw-unit {
+    font-size: 10px; font-weight: 800; margin-left: 1px; opacity: 0.9;
+  }
+  .fuel-row {
+    display: flex; align-items: baseline; gap: 3px; line-height: 0.9; white-space: nowrap;
+  }
+  .fuel-ico { font-size: 13px; opacity: 0.9; }
+  .fuel-num { font-size: 26px; font-weight: 900; letter-spacing: -1px; color: #7cffb2; }
+  .fuel-num.ice { color: #e8eef2; }
+  .temp-row {
+    display: flex; align-items: flex-start; line-height: 0.84; white-space: nowrap;
+  }
+  .temp-num {
+    font-size: 38px; font-weight: 900; letter-spacing: -1.5px; color: #e8eef2;
+  }
+  .temp-deg {
+    font-size: 14px; font-weight: 900; color: #9fb2c0; margin-top: 2px;
+  }
+  .t-cold { color: #8ccbff; }
+  .t-hot  { color: #ff6b6b; }
+
+  .ref-strip {
+    background: #111821; border: 1px solid #1d2833; border-radius: 8px;
+    padding: 4px 8px; display: flex; justify-content: space-between; align-items: center;
+    font-size: 10px; color: #8fa3b3;
+  }
+  .ref-strip b { color: #e8eef2; }
+
+  .legend {
+    margin-top: 10px;
+    background: var(--card, #111821);
+    border: 1px solid var(--border, #263242);
+    border-radius: var(--radius, 8px);
+    padding: 8px 12px;
+    font-size: 11.5px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .leg-item { display: flex; align-items: center; gap: 5px; font-weight: 700; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="grid">
+  <!-- 1. GLIDE EV -->
+  <div class="col">
+    <div class="cap">1. GLIDE (52 km/h)</div>
+    <div class="hud-crop">
+      <div class="band">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">52</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage">S4</div></div>
+        </div>
+        <div class="r2"><span class="word">GLIDE</span><span class="ev-badge">EV</span></div>
+        <div class="bar"><div class="bar-fill" style="width:16%;background:#00c853;"></div><div class="bar-stripe" style="background:#ffc400;"></div></div>
+        <div class="r4">
+          <div class="bat-icon-wrap">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-green"><span class="soc-num">62</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">27</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn auto"><svg class="fan-svg" viewBox="0 0 24 24" fill="#94a3b8"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">A</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row soc-green"><span class="kw-num dec">−1,8</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num">0,0</span></div>
+            <div class="temp-row"><span class="temp-num">84</span><span class="temp-deg">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span>&lt;100: <b>km/h obok</b></span><span>T siln.: <b>44 px</b></span></div>
+    </div>
+  </div>
+
+  <!-- 2. LOW BATTERY (SOC 43% RED) -->
+  <div class="col">
+    <div class="cap">2. NISKA BAT (43% → ICE)</div>
+    <div class="hud-crop">
+      <div class="band amber">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">38</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage">S4</div></div>
+        </div>
+        <div class="r2"><span class="word">MAX EV</span><span class="ev-badge">EV</span></div>
+        <div class="bar"><div class="bar-fill" style="width:76%;background:#ffc400;"></div><div class="bar-stripe" style="background:#ffc400;"></div></div>
+        <div class="r4">
+          <div class="bat-icon-wrap bat-red">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-red"><span class="soc-num">43</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">29</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn"><svg class="fan-svg" viewBox="0 0 24 24" fill="#38bdf8"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">3</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row soc-amber"><span class="kw-num">−12</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num">0,0</span></div>
+            <div class="temp-row"><span class="temp-num">84</span><span class="temp-deg">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span>Ikona baterii: <b>SOC + temp</b></span></div>
+    </div>
+  </div>
+
+  <!-- 3. ICE 124 KM/H (FULL 64px speed, km/h slides right under S4!) -->
+  <div class="col">
+    <div class="cap">3. ICE 124 KM/H (PEŁNE 64px!)</div>
+    <div class="hud-crop">
+      <div class="band">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">124</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage">S4</div></div>
+        </div>
+        <div class="r2"><span class="thumb">👍</span><span class="rpm">1900</span></div>
+        <div class="bar" style="background:#2a3542;"><div class="bar-opt"></div><div class="bar-hi"></div><div class="bar-needle" style="left:48%;"></div></div>
+        <div class="r4">
+          <div class="bat-icon-wrap">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-green"><span class="soc-num">58</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">29</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn"><svg class="fan-svg" viewBox="0 0 24 24" fill="#38bdf8"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">3</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row soc-green"><span class="kw-num">18</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num ice">5,1</span></div>
+            <div class="temp-row"><span class="temp-num">89</span><span class="temp-deg">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span><b>124</b> bez zmniejszania · km/h pod S4!</span></div>
+    </div>
+  </div>
+
+  <!-- 4. FULL BATTERY (SOC 79% BLUE) -->
+  <div class="col">
+    <div class="cap">4. PEŁNA BAT (79% MAX)</div>
+    <div class="hud-crop">
+      <div class="band">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">41</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage s2">S2</div></div>
+        </div>
+        <div class="r2"><span class="word" style="font-size:17px;">REKUPERACJA</span><span class="ev-badge">EV</span></div>
+        <div class="bar"><div class="bar-fill" style="width:68%;background:#00c853;"></div><div class="bar-stripe" style="background:#e53935;"></div></div>
+        <div class="r4">
+          <div class="bat-icon-wrap bat-blue">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-blue"><span class="soc-num">79</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">30</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn test"><svg class="fan-svg" viewBox="0 0 24 24" fill="#40a9ff"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">T</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row soc-green"><span class="kw-num">+17</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num">0,0</span></div>
+            <div class="temp-row"><span class="temp-num">58</span><span class="temp-deg">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span>&gt;76% = <b style="color:#60a5fa;">niebieska</b> ikona</span></div>
+    </div>
+  </div>
+
+  <!-- 5. HAMUJ LŻEJ 118 KM/H -->
+  <div class="col">
+    <div class="cap">5. HAMUJ 118 KM/H</div>
+    <div class="hud-crop">
+      <div class="band red">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">118</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage">S4</div></div>
+        </div>
+        <div class="r2"><span class="word" style="font-size:18px;">HAMUJ LŻEJ</span><span class="ev-badge">EV</span></div>
+        <div class="bar" style="background:#e53935;">
+          <div class="bar-fill" style="width:73%;background:#2f8cff;border-radius:0;"></div>
+          <span class="bar-txt">27% w klocki</span>
+        </div>
+        <div class="r4">
+          <div class="bat-icon-wrap">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-green"><span class="soc-num">66</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp">31</span><span class="bat-deg">°</span></div>
+                <div class="fan-btn high"><svg class="fan-svg" viewBox="0 0 24 24" fill="#ffc400"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">6</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row" style="color:#ff8a8a;"><span class="kw-num">+25</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num">0,0</span></div>
+            <div class="temp-row"><span class="temp-num">86</span><span class="temp-deg">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span><b>27% na pasku</b> · pełna telemetria!</span></div>
+    </div>
+  </div>
+
+  <!-- 6. WARM UP S1b (36° -> 40°) -->
+  <div class="col">
+    <div class="cap">6. WARM UP S1b (36° → 40°)</div>
+    <div class="hud-crop">
+      <div class="band blue">
+        <div class="r1">
+          <div class="spd-wrap"><span class="spd">0</span><span class="kmh">km/h</span></div>
+          <div class="r1-right"><div class="conn">S 4.2</div><div class="stage s1">S1b</div></div>
+        </div>
+        <div class="r2"><span class="word" style="font-size:17px;">WARM UP</span><span class="rpm">1300</span></div>
+        <div class="bar" style="background:#10202e;">
+          <div class="bar-fill" style="width:86%;background:#40a9ff;"></div>
+          <span class="bar-txt">36° → 40°</span>
+        </div>
+        <div class="r4">
+          <div class="bat-icon-wrap">
+            <div class="bat-cap"></div>
+            <div class="bat-body">
+              <div class="soc-row soc-green"><span class="soc-num">67</span><span class="soc-pct">%</span></div>
+              <div class="bat-temp-row">
+                <div class="bat-t-left"><span class="bat-temp t-cold">8</span><span class="bat-deg t-cold">°</span></div>
+                <div class="fan-btn auto"><svg class="fan-svg" viewBox="0 0 24 24" fill="#94a3b8"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 2 3.3 4.2-.5 1.6-1.8 2.4-2.5 3.1 1.4-.4 3.2-.6 4.7.2 2.1 1.1 2.7 3.6 1.5 5.6-1 1.7-3.1 2-4.8 1.2-.8-.4-1.5-1.2-2.2-1.8.4 1.4.6 3.2-.2 4.7-1.1 2.1-3.6 2.7-5.6 1.5-1.7-1-2-3.1-1.2-4.8.4-.8 1.2-1.5 1.8-2.2-1.4.4-3.2.6-4.7-.2C.1 11.4-.5 8.9.7 6.9c1-1.7 3.1-2 4.8-1.2.8.4 1.5 1.2 2.2 1.8-.4-1.4-.6-3.2.2-4.7C8.6 1.6 10.2 2 12 2z"/></svg><span class="fan-val">0</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="right-stack">
+            <div class="kw-row soc-blue"><span class="kw-num dec">+2,5</span><span class="kw-unit">kW</span></div>
+            <div class="fuel-row"><span class="fuel-ico">⛽</span><span class="fuel-num ice">1,0</span></div>
+            <div class="temp-row"><span class="temp-num t-cold">36</span><span class="temp-deg t-cold">°</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ref-strip"><span>S1b cel <b>40°</b> · zimna bat <b>8°</b></span></div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <div class="leg-item"><span class="dot" style="background:#ff6b6b;"></span>&lt;45% wymusi ICE</div>
+  <div class="leg-item"><span class="dot" style="background:#ffd966;"></span>45–49% / 73–76% ostrzeż.</div>
+  <div class="leg-item"><span class="dot" style="background:#7cffb2;"></span>50–72% optimum NiMH</div>
+  <div class="leg-item"><span class="dot" style="background:#60a5fa;"></span>&gt;76% pełna (brak odzysku)</div>
+</div>
+</body>
+</html>

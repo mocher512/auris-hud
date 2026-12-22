@@ -16,3 +16,6 @@ GTS_SetupEU_*
 
 # Local Techstream research dumps (Toyota data, keep local)
 research/
+
+logs_car/
+logs_phone/

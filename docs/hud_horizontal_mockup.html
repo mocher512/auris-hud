@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auris HUD — Makieta poziomego paska 1280×110 / 1280×135</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground, #e8eef2);
+    line-height: 1.4;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .btn-group {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: var(--secondary, #1c2430);
+    color: var(--foreground, #e8eef2);
+    border: 1px solid var(--border, #2b3646);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn.active {
+    background: var(--primary, #2563eb);
+    color: #fff;
+    border-color: var(--primary, #2563eb);
+  }
+  .meta-line {
+    font-size: 12px;
+    color: var(--muted-foreground, #94a3b8);
+    font-family: var(--font-mono, monospace);
+  }
+
+  /* 1280x720 scaled container (712px wide -> scale 0.55625, height 400.5px) */
+  .screen-frame {
+    width: 100%;
+    aspect-ratio: 1280 / 720;
+    background: #06090d;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 2px solid #263242;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+
+  /* TOP HUD BAR */
+  .hud-bar {
+    width: 100%;
+    height: 15.28%; /* 110 / 720 */
+    background: #0a0f16;
+    border-bottom: 2px solid #1f2b38;
+    display: grid;
+    grid-template-columns: 16.4% 20.3% 14.5% 18.8% 12.8% 17.2%;
+    gap: 3px;
+    padding: 3px 4px;
+    transition: height 0.2s ease;
+    position: relative;
+    z-index: 5;
+  }
+  .screen-frame.tall .hud-bar {
+    height: 18.75%; /* 135 / 720 */
+  }
+
+  .zone {
+    background: #111821;
+    border: 1px solid #1e2a36;
+    border-radius: 5px;
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* State tint for Zone 1+2 */
+  .state-ev .zone-accent { background: #0d3520; border-color: #00e676; }
+  .state-ev .accent-txt { color: #7cffb2; }
+  .state-warm .zone-accent { background: #0b2338; border-color: #40a9ff; }
+  .state-warm .accent-txt { color: #8ccbff; }
+  .state-ice .zone-accent { background: #33270a; border-color: #ffc400; }
+  .state-ice .accent-txt { color: #ffd966; }
+  .state-brk .zone-accent { background: #3a0d10; border-color: #ff5252; }
+  .state-brk .accent-txt { color: #ff8a8a; }
+
+  .z1-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .spd { font-size: 24px; font-weight: 900; line-height: 0.95; color: #fff; }
+  .spd-unit { font-size: 8px; color: #8fa3b3; font-weight: 700; margin-left: 2px; }
+  .elm-dot { font-size: 8px; font-weight: 800; color: #3deb7a; display: flex; align-items: center; gap: 3px; }
+  .elm-dot::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #3deb7a; display: inline-block; }
+  .z1-bot { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .badge {
+    font-size: 9px; font-weight: 900; padding: 1px 5px; border-radius: 3px;
+    border: 1px solid currentColor; letter-spacing: 0.3px;
+  }
+  .rpm-txt { font-size: 11px; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+
+  /* Zone 2: Coach + Power */
+  .z2-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  .kw-big { font-size: 14px; font-weight: 900; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .kw-sub { font-size: 7.5px; color: #b8c7d4; font-weight: 700; white-space: nowrap; }
+  .coach-bar {
+    height: 8px;
+    background: #1a2430;
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid #2b3a4a;
+  }
+  .coach-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.2s, background 0.2s;
+  }
+  .coach-mark {
+    position: absolute; top: 0; bottom: 0; left: 68%;
+    width: 2px; background: #ffc400;
+  }
+  .z2-lbl { font-size: 7.5px; color: #9fb2c0; display: flex; justify-content: space-between; }
+
+  /* Zone 3: Fuel */
+  .lbl { font-size: 7px; font-weight: 800; color: #8fa3b3; text-transform: uppercase; letter-spacing: 0.3px; }
+  .val-row { display: flex; align-items: baseline; justify-content: space-between; }
+  .fuel-big { font-size: 15px; font-weight: 900; color: #3deb7a; line-height: 1; }
+  .stage-pill {
+    font-size: 7.5px; font-weight: 900; color: #3deb7a;
+    border: 1px solid #3deb7a; border-radius: 3px; padding: 0 3px;
+  }
+  .sub-grid { display: flex; justify-content: space-between; font-size: 8px; font-weight: 700; color: #d0dce5; white-space: nowrap; }
+
+  /* Zone 4: Battery + Temps */
+  .bat-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .soc-big { font-size: 16px; font-weight: 900; color: #fff; line-height: 1; }
+  .soc-bar {
+    flex: 1; height: 7px; background: #1a2430; border-radius: 3px; overflow: hidden; border: 1px solid #2b3a4a;
+  }
+  .soc-fill { height: 100%; width: 58%; background: #3deb7a; }
+  .temp-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px;
+    font-size: 8.5px; font-weight: 800; color: #e2ecf4;
+  }
+  .temp-grid span b { color: #8fa3b3; font-weight: 700; font-size: 7px; margin-right: 2px; }
+
+  /* Zone 5: EV/ICE kW mini */
+  .mini-bars { display: flex; flex-direction: column; gap: 3px; justify-content: center; flex: 1; }
+  .mbar-row { display: flex; align-items: center; gap: 4px; font-size: 8px; font-weight: 800; }
+  .mbar-lbl { width: 22px; color: #8fa3b3; font-size: 7px; }
+  .mbar-track { flex: 1; height: 6px; background: #1a2430; border-radius: 2px; overflow: hidden; }
+  .mbar-val { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Zone 6: Built-in Action Tiles (replaces floating pill!) */
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 3px;
+    padding: 2px;
+    background: #0c121a;
+  }
+  .act-btn {
+    background: #172230;
+    border: 1px solid #2c3e52;
+    border-radius: 4px;
+    color: #e8eef2;
+    font-size: 7.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+  .act-btn.cam { border-color: #38bdf8; color: #7dd3fc; }
+  .act-btn.night { border-color: #60a5fa; color: #93c5fd; }
+  .act-btn.fan { border-color: #3deb7a; color: #7cffb2; }
+
+  /* ANDROID AUTO COOLWALK AREA BELOW */
+  .aa-area {
+    flex: 1;
+    background: #0d131c;
+    display: flex;
+    flex-direction: column;
+    padding: 6px 8px 4px;
+    gap: 5px;
+    position: relative;
+  }
+  .aa-main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 67% 1fr;
+    gap: 7px;
+    min-height: 0;
+  }
+  .aa-map {
+    background: radial-gradient(circle at 45% 55%, #162a42 0%, #0f1c2e 65%, #0c1522 100%);
+    border-radius: 10px;
+    border: 1px solid #1f3047;
+    position: relative;
+    overflow: hidden;
+    padding: 8px;
+  }
+  /* Stylized roads */
+  .road-h { position: absolute; left: 0; right: 0; height: 5px; background: #264160; top: 44%; transform: rotate(-4deg); }
+  .road-v { position: absolute; top: 0; bottom: 0; width: 7px; background: #2c4c70; left: 58%; transform: rotate(9deg); }
+  .road-v2 { position: absolute; top: 0; bottom: 0; width: 4px; background: #203752; left: 28%; transform: rotate(-12deg); }
+  .aa-search {
+    position: relative; z-index: 2;
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(14, 19, 27, 0.92);
+    border: 1px solid #2b3848;
+    border-radius: 14px;
+    padding: 4px 14px;
+    font-size: 11px; font-weight: 700; color: #e2e8f0;
+  }
+  .aa-search-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+  .aa-car {
+    position: absolute; bottom: 18%; left: 46%; z-index: 2;
+    width: 16px; height: 22px; border-radius: 5px;
+    background: #e2e8f0; border: 2px solid #38bdf8;
+    box-shadow: 0 0 10px rgba(56,189,248,0.6);
+  }
+  .aa-limit {
+    position: absolute; bottom: 10px; right: 10px; z-index: 2;
+    background: #0e141d; border: 1px solid #2c3846; border-radius: 12px;
+    padding: 2px 7px; display: flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 800; color: #fff;
+  }
+  .aa-limit-sign {
+    width: 16px; height: 16px; border-radius: 50%; background: #fff; color: #111;
+    border: 2px solid #ef4444; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 900;
+  }
+
+  .aa-right {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+  }
+  .aa-card {
+    background: #171f2b;
+    border: 1px solid #263244;
+    border-radius: 10px;
+    padding: 7px 10px;
+  }
+  .aa-dest {
+    display: flex; flex-direction: column; gap: 5px;
+    font-size: 10px;
+  }
+  .aa-dest-row { display: flex; justify-content: space-between; align-items: center; }
+  .aa-dest-row b { color: #f1f5f9; font-weight: 700; }
+  .aa-dest-row span { color: #4ade80; font-weight: 700; font-size: 9px; }
+  .aa-music {
+    flex: 1;
+    background: linear-gradient(135deg, #252a34 0%, #151a23 100%);
+    border: 1px solid #2d3848;
+    border-radius: 10px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .aa-track { font-size: 11px; font-weight: 800; color: #fff; }
+  .aa-artist { font-size: 9px; color: #94a3b8; }
+  .aa-mbtns {
+    display: flex; align-items: center; justify-content: space-around;
+    margin-top: 4px;
+  }
+  .aa-play {
+    background: #cbd5e1; color: #0f172a; border-radius: 12px;
+    padding: 3px 16px; font-size: 10px; font-weight: 900;
+  }
+  .aa-skip { color: #cbd5e1; font-size: 11px; font-weight: 800; }
+
+  /* AA bottom dock */
+  .aa-dock {
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    font-size: 10px;
+    color: #cbd5e1;
+  }
+  .aa-icons { display: flex; gap: 10px; align-items: center; }
+  .aa-ic {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #233044; border: 1px solid #3b4f6b;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 9px;
+  }
+
+  /* Dimension callout overlays */
+  .dim-badge {
+    position: absolute;
+    right: 6px;
+    background: rgba(245, 158, 11, 0.92);
+    color: #0b0f14;
+    font-size: 9px;
+    font-weight: 900;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: var(--font-mono, monospace);
+    pointer-events: none;
+  }
+  .dim-hud { top: 4px; z-index: 10; }
+  .dim-aa { bottom: 32px; left: 14px; right: auto; z-index: 10; background: rgba(56, 189, 248, 0.9); }
+
+  /* Comparison table */
+  .cmp-box {
+    background: var(--card, #111821);
+    border: 1px solid var(--border, #263242);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border, #222e3d);
+  }
+  th {
+    color: var(--muted-foreground, #94a3b8);
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+  }
+  tr:last-child td { border-bottom: none; }
+  .good { color: #3deb7a; font-weight: 700; }
+  .warn { color: #ffc400; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls">
+    <div class="btn-group">
+      <button class="btn active" onclick="setState('ev', this)">EV (jazda)</button>
+      <button class="btn" onclick="setState('warm', this)">WARM UP (S2)</button>
+      <button class="btn" onclick="setState('ice', this)">ICE (przysp.)</button>
+      <button class="btn" onclick="setState('brk', this)">HAMOWANIE</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn active" id="b110" onclick="setH(110)">Pasek 110 px</button>
+      <button class="btn" id="b135" onclick="setH(135)">Pasek 135 px</button>
+    </div>
+  </div>
+
+  <div class="meta-line" id="metaLine">Ekran K2401: 1280×720 · Pasek HUD (overlay): 1280×110 px (15,3%) · Android Auto (overscan): 1280×610 px (proporcja 2,10:1)</div>
+
+  <div class="screen-frame state-ev" id="frame">
+    <!-- TOP HUD OVERLAY BAR -->
+    <div class="hud-bar">
+      <!-- Zone 1: Speed + Mode (210 px) -->
+      <div class="zone zone-accent">
+        <div class="z1-top">
+          <div><span class="spd" id="vSpd">54</span><span class="spd-unit">km/h</span></div>
+          <div class="elm-dot">S 4.2</div>
+        </div>
+        <div class="z1-bot">
+          <span class="badge accent-txt" id="vMode">EV</span>
+          <span class="rpm-txt" id="vRpm">0 RPM</span>
+        </div>
+      </div>
+
+      <!-- Zone 2: Coach + Power (260 px) -->
+      <div class="zone zone-accent">
+        <div class="z2-top">
+          <span class="kw-big accent-txt" id="vKw">+8.4 kW</span>
+          <span class="kw-sub" id="vHint">ICE &gt;14kW</span>
+        </div>
+        <div class="coach-bar">
+          <div class="coach-fill" id="vBar" style="width:55%; background:#00e676;"></div>
+          <div class="coach-mark"></div>
+        </div>
+        <div class="z2-lbl"><span id="vBarL">EV / REK</span><span id="vBarR">DCL 27 kW</span></div>
+      </div>
+
+      <!-- Zone 3: Fuel (185 px) -->
+      <div class="zone">
+        <div class="val-row">
+          <span class="lbl">Spalanie L/100</span>
+          <span class="stage-pill" id="vStage">S4</span>
+        </div>
+        <div class="fuel-big" id="vFuel">0.0</div>
+        <div class="sub-grid">
+          <span>śr 4.6</span>
+          <span>EV 68%</span>
+        </div>
+      </div>
+
+      <!-- Zone 4: HV Battery + Temps (240 px) -->
+      <div class="zone">
+        <div class="bat-row">
+          <span class="lbl">BAT HV</span>
+          <span class="soc-big">56%</span>
+          <div class="soc-bar"><div class="soc-fill"></div></div>
+        </div>
+        <div class="temp-grid">
+          <span><b>SIL</b>84°</span>
+          <span><b>BAT</b>23°</span>
+          <span><b>INW</b>21°</span>
+          <span><b>MG2</b>38°</span>
+        </div>
+      </div>
+
+      <!-- Zone 5: ICE / EV kW mini bars (165 px) -->
+      <div class="zone">
+        <span class="lbl">Moc kW</span>
+        <div class="mini-bars">
+          <div class="mbar-row">
+            <span class="mbar-lbl">EV</span>
+            <div class="mbar-track"><div id="mEv" style="width:45%;height:100%;background:#3deb7a;"></div></div>
+            <span class="mbar-val" id="mEvV" style="color:#3deb7a;">+8.4</span>
+          </div>
+          <div class="mbar-row">
+            <span class="mbar-lbl">ICE</span>
+            <div class="mbar-track"><div id="mIce" style="width:0%;height:100%;background:#ffc400;"></div></div>
+            <span class="mbar-val" id="mIceV" style="color:#ffc400;">0.0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone 6: Built-in controls (220 px — NO floating pill needed!) -->
+      <div class="zone actions">
+        <div class="act-btn cam">📷 KAM</div>
+        <div class="act-btn night">🌙 NOC</div>
+        <div class="act-btn fan">🌀 AUTO</div>
+        <div class="act-btn">⚙ OPCJE</div>
+      </div>
+    </div>
+
+    <!-- ANDROID AUTO FULL WIDTH BELOW -->
+    <div class="aa-area">
+      <div class="dim-badge dim-aa" id="dimAa">Android Auto: 1280×610 (zero zasłaniania muzyki!)</div>
+      <div class="aa-main">
+        <div class="aa-map">
+          <div class="road-h"></div>
+          <div class="road-v"></div>
+          <div class="road-v2"></div>
+          <div class="aa-search"><span class="aa-search-dot"></span>Szukaj</div>
+          <div class="aa-car"></div>
+          <div class="aa-limit"><span class="aa-limit-sign">50</span>54 km/h</div>
+        </div>
+        <div class="aa-right">
+          <div class="aa-card aa-dest">
+            <div class="aa-dest-row"><b>🕒 Synów Pułku</b><span>16 min</span></div>
+            <div class="aa-dest-row"><b>💼 Praca</b><span>11 min</span></div>
+          </div>
+          <div class="aa-music">
+            <div>
+              <div class="aa-track">Wasylisa</div>
+              <div class="aa-artist">Percival Schuttenbach</div>
+            </div>
+            <div class="aa-mbtns">
+              <span class="aa-skip">⏮</span>
+              <span class="aa-play">⏸</span>
+              <span class="aa-skip">⏭</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="aa-dock">
+        <div class="aa-icons">
+          <span>⠿</span><span>🎙</span>
+        </div>
+        <div class="aa-icons">
+          <span class="aa-ic">🗺</span>
+          <span class="aa-ic">▶</span>
+          <span class="aa-ic">📞</span>
+          <span class="aa-ic">⚙</span>
+        </div>
+        <div>5G · 22:53</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cmp-box">
+    <table>
+      <thead>
+        <tr>
+          <th>Układ</th>
+          <th>Rozmiar HUD</th>
+          <th>Obszar Android Auto</th>
+          <th>Pastylka HUD/KAM</th>
+          <th>Główny plus / minus</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>Obecny (lewa kolumna)</b></td>
+          <td>195 × 720 px (15,2%)</td>
+          <td>1075 × 720 px (1,49:1)</td>
+          <td>Pływająca 78×156</td>
+          <td><span class="good">+</span> Wielkie cyfry i wysokie słupki<br><span class="warn">−</span> Pastylka wchodzi na muzykę; split-screen wymaga `split_keep.sh`</td>
+        </tr>
+        <tr>
+          <td><b>Górny pasek 110 px</b></td>
+          <td>1280 × 110 px (15,3%)</td>
+          <td>1280 × 610 px (2,10:1)</td>
+          <td><span class="good">Wbudowana w pasek!</span></td>
+          <td><span class="good">+</span> Zawsze Coolwalk z muzyką, ZERO split-screena i pastylki<br><span class="warn">−</span> Niższa mapa (610 px), mniejsze cyfry na pasku</td>
+        </tr>
+        <tr>
+          <td><b>Górny pasek 135 px</b></td>
+          <td>1280 × 135 px (18,8%)</td>
+          <td>1280 × 585 px (2,19:1)</td>
+          <td><span class="good">Wbudowana w pasek!</span></td>
+          <td><span class="good">+</span> Bardzo czytelne cyfry na pasku<br><span class="warn">−</span> Mapa trochę niższa (585 px)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const STATES = {
+  ev:   { cls:'state-ev',   spd:'54', mode:'EV',      rpm:'0 RPM',    kw:'+8.4 kW',  hint:'start ICE: 14 kW', barW:'55%', barC:'#00e676', fuel:'0.0', stg:'S4', evW:'45%', evV:'+8.4', iceW:'0%',  iceV:'0.0' },
+  warm: { cls:'state-warm', spd:'0',  mode:'WARM UP', rpm:'1310 RPM', kw:'1.8 kW',   hint:'ładuje 1.2 kW',    barW:'22%', barC:'#40a9ff', fuel:'1.7', stg:'S2', evW:'12%', evV:'-1.2', iceW:'18%', iceV:'2.0' },
+  ice:  { cls:'state-ice',  spd:'82', mode:'ICE OPT', rpm:'2150 RPM', kw:'24.5 kW',  hint:'optimum 👍',       barW:'78%', barC:'#ffc400', fuel:'5.4', stg:'S4', evW:'15%', evV:'+2.1', iceW:'65%', iceV:'22.4' },
+  brk:  { cls:'state-brk',  spd:'41', mode:'REK 96%', rpm:'0 RPM',    kw:'-16.2 kW', hint:'czysty odzysk',    barW:'72%', barC:'#ff5252', fuel:'0.0', stg:'S4', evW:'72%', evV:'-16.2',iceW:'0%',  iceV:'0.0' }
+};
+let curH = 110;
+function setState(k, btn) {
+  const s = STATES[k];
+  const f = document.getElementById('frame');
+  f.className = 'screen-frame ' + s.cls + (curH === 135 ? ' tall' : '');
+  document.getElementById('vSpd').textContent = s.spd;
+  document.getElementById('vMode').textContent = s.mode;
+  document.getElementById('vRpm').textContent = s.rpm;
+  document.getElementById('vKw').textContent = s.kw;
+  document.getElementById('vHint').textContent = s.hint;
+  const b = document.getElementById('vBar');
+  b.style.width = s.barW; b.style.background = s.barC;
+  document.getElementById('vFuel').textContent = s.fuel;
+  document.getElementById('vStage').textContent = s.stg;
+  document.getElementById('mEv').style.width = s.evW;
+  document.getElementById('mEvV').textContent = s.evV;
+  document.getElementById('mIce').style.width = s.iceW;
+  document.getElementById('mIceV').textContent = s.iceV;
+  btn.parentElement.querySelectorAll('.btn').forEach(x => x.classList.remove('active'));
+  btn.classList.add('active');
+}
+function setH(h) {
+  curH = h;
+  const f = document.getElementById('frame');
+  f.classList.toggle('tall', h === 135);
+  document.getElementById('b110').classList.toggle('active', h === 110);
+  document.getElementById('b135').classList.toggle('active', h === 135);
+  const aaH = 720 - h;
+  const pct = (h / 720 * 100).toFixed(1).replace('.', ',');
+  const ratio = (1280 / aaH).toFixed(2).replace('.', ',');
+  document.getElementById('metaLine').textContent =
+    `Ekran K2401: 1280×720 · Pasek HUD (overlay): 1280×${h} px (${pct}%) · Android Auto (overscan): 1280×${aaH} px (proporcja ${ratio}:1)`;
+  document.getElementById('dimAa').textContent =
+    `Android Auto: 1280×${aaH} (zero zasłaniania muzyki!)`;
+}
+</script>
+</body>
+</html>

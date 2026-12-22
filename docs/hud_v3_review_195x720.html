@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auris HUD v3 — obecny układ 195×720 (przegląd 3 uwag)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground, #e8eef2);
+    line-height: 1.35;
+  }
+  .wrap { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .col-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .col-title {
+    font-size: 11px; font-weight: 800; text-align: center;
+    color: var(--muted-foreground, #94a3b8);
+    text-transform: uppercase; letter-spacing: 0.4px;
+  }
+
+  /* True 195:720 aspect ratio card */
+  .hud {
+    width: 100%;
+    aspect-ratio: 195 / 720;
+    background: #0a0e14;
+    border: 1.5px solid #263242;
+    border-radius: 8px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Top band (~32.8% of 720) */
+  .band {
+    height: 33%;
+    border-radius: 6px;
+    border: 1.5px solid #00e676;
+    background: #0d3520;
+    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+  }
+  .band.blue { background: #0b2338; border-color: #40a9ff; }
+  .band.amber { background: #33270a; border-color: #ffc400; }
+  .band.red { background: #2e0e11; border-color: #ff5252; }
+
+  .b-r1 { display: flex; justify-content: space-between; align-items: flex-start; }
+  .spd { font-size: 26px; font-weight: 900; line-height: 0.9; color: #fff; }
+  .spd-u { font-size: 8px; color: #8fa3b3; font-weight: 700; }
+  .conn { font-size: 7.5px; font-weight: 800; color: #3deb7a; }
+  .b-r2 { display: flex; justify-content: space-between; align-items: center; gap: 3px; }
+  .word { font-size: 12px; font-weight: 900; color: #7cffb2; white-space: nowrap; }
+  .band.blue .word { color: #8ccbff; }
+  .band.amber .word { color: #ffd966; }
+  .band.red .word { color: #ff8a8a; }
+  .ev-pill {
+    font-size: 8px; font-weight: 900; color: #7cffb2;
+    border: 1px solid #00e676; border-radius: 3px; padding: 1px 4px;
+  }
+  .rpm { font-size: 13px; font-weight: 900; color: #fff; }
+
+  .bar-track {
+    height: 11px; background: #16202a; border-radius: 4px;
+    position: relative; overflow: hidden; border: 1px solid #2a3949;
+  }
+  .bar-fill { height: 100%; border-radius: 3px; }
+  .bar-zone-opt {
+    position: absolute; top: 0; bottom: 0; left: 30%; width: 40%;
+    background: rgba(0, 230, 118, 0.25); border-left: 1px solid #00e676; border-right: 1px solid #00e676;
+  }
+  .bar-needle {
+    position: absolute; top: 0; bottom: 0; width: 3px; background: #fff;
+  }
+  .bar-lbl { font-size: 7px; color: #ffd966; text-align: right; font-weight: 700; }
+
+  .text-lines { font-size: 8.5px; color: #d8e6f0; line-height: 1.25; }
+  .b-big { font-size: 19px; font-weight: 900; color: #7cffb2; line-height: 1; display: flex; justify-content: space-between; align-items: baseline; }
+  .band.blue .b-big { color: #8ccbff; }
+  .band.amber .b-big { color: #ffd966; }
+  .band.red .b-big { color: #ff8a8a; }
+  .b-km { font-size: 8px; color: #b8c8d6; font-weight: 700; }
+
+  /* Body (58% left, 42% right) */
+  .body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 58% 1fr;
+    gap: 4px;
+    min-height: 0;
+  }
+  .left-col { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  .card {
+    background: #111821; border: 1px solid #1d2833; border-radius: 5px;
+    padding: 4px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .lbl { font-size: 6.5px; font-weight: 800; color: #8fa3b3; text-transform: uppercase; }
+  .fuel-v { font-size: 18px; font-weight: 900; color: #3deb7a; line-height: 1; }
+  .fuel-sub { display: flex; justify-content: space-between; font-size: 7.5px; color: #cbd5e1; font-weight: 700; }
+  .soc-v { font-size: 18px; font-weight: 900; color: #fff; line-height: 1; }
+  .soc-sub { font-size: 6.5px; color: #94a3b8; font-weight: 700; }
+  .tiles {
+    flex: 1;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  }
+  .tile {
+    background: #111821; border: 1px solid #1d2833; border-radius: 5px;
+    padding: 3px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .t-val { font-size: 13px; font-weight: 900; color: #fff; line-height: 1; }
+  .t-sub { font-size: 7.5px; font-weight: 800; line-height: 1.1; }
+
+  /* Right column: EV / ICE bars */
+  .right-col { display: flex; gap: 3px; min-height: 0; }
+  .pbar {
+    flex: 1; background: #111821; border: 1px solid #1d2833; border-radius: 5px;
+    padding: 3px 2px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  }
+  .pbar-v { font-size: 9px; font-weight: 900; color: #fff; }
+  .pbar-track {
+    flex: 1; width: 70%; background: #0c1219; border-radius: 3px; margin: 3px 0;
+    position: relative; overflow: hidden; border: 1px solid #1e2a38;
+  }
+  .pbar-zero { position: absolute; left: 0; right: 0; top: 55%; height: 1px; background: #64748b; }
+  .pbar-thr { position: absolute; left: 0; right: 0; top: 32%; height: 1.5px; background: #ffc400; }
+
+  /* Bottom buttons */
+  .bot {
+    height: 7.5%;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
+  }
+  .bbtn {
+    background: #111821; border: 1px solid #263445; border-radius: 4px;
+    font-size: 6px; font-weight: 800; color: #cbd5e1;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+  }
+
+  /* Highlight issue tags */
+  .issue-ring {
+    outline: 2px solid #f43f5e;
+    outline-offset: -1px;
+    box-shadow: 0 0 8px rgba(244, 63, 94, 0.55);
+  }
+  .issue-tag {
+    position: absolute;
+    background: #f43f5e;
+    color: #fff;
+    font-size: 7.5px;
+    font-weight: 900;
+    padding: 1px 4px;
+    border-radius: 3px;
+    z-index: 10;
+    line-height: 1.1;
+  }
+
+  .notes {
+    background: var(--card, #111821);
+    border: 1px solid var(--border, #263242);
+    border-radius: var(--radius, 8px);
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    font-size: 11.5px;
+  }
+  .note-item b { display: block; color: #fb7185; margin-bottom: 3px; font-size: 11.5px; }
+  .note-item code { font-family: var(--font-mono, monospace); font-size: 10.5px; color: #93c5fd; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="grid">
+    <!-- 1. WARM UP (Sign mismatch #1) -->
+    <div class="col-wrap">
+      <div class="col-title">1. Warm up (znak #1)</div>
+      <div class="hud">
+        <div class="band blue issue-ring">
+          <div class="issue-tag" style="top:2px;right:2px;">#1 bez −</div>
+          <div class="b-r1"><div><span class="spd">0</span><span class="spd-u"> km/h</span></div><span class="conn">● S 3.9</span></div>
+          <div class="b-r2"><span class="word">WARM UP</span><span class="rpm">1310</span></div>
+          <div class="text-lines">Silnik się grzeje (S2) · 1.7 L/h<br><b>Ładuje baterię 1.2 kW</b></div>
+          <div class="b-big"><span>1.8 kW</span><span class="b-km">2 KM</span></div>
+        </div>
+        <div class="body">
+          <div class="left-col">
+            <div class="card"><span class="lbl">Spalanie L/h</span><span class="fuel-v">1.7</span><div class="fuel-sub"><span>-- śr</span><span>-- spr</span></div></div>
+            <div class="card"><span class="lbl">Bateria HV</span><span class="soc-v">49%</span><span class="soc-sub">INW 16° MG2 18°</span></div>
+            <div class="tiles">
+              <div class="tile"><span class="lbl">SILNIK</span><span class="t-val">40°</span><span class="t-sub" style="color:#3deb7a;">0% EV</span></div>
+              <div class="tile issue-ring" style="position:relative;">
+                <div class="issue-tag" style="top:-1px;right:-1px;">#1 z −</div>
+                <span class="lbl">BAT HV</span><span class="t-val">18°</span><span class="t-sub" style="color:#8ccbff;">−1.2 kW ładuje</span>
+              </div>
+            </div>
+          </div>
+          <div class="right-col">
+            <div class="pbar"><span class="lbl">ICE</span><span class="pbar-v">2</span><div class="pbar-track"><div style="position:absolute;bottom:0;left:0;right:0;height:8%;background:#00e676;"></div></div></div>
+            <div class="pbar"><span class="lbl">EV</span><span class="pbar-v" style="color:#8ccbff;">-1.2</span><div class="pbar-track"><div class="pbar-zero"></div><div class="pbar-thr"></div><div style="position:absolute;top:55%;left:0;right:0;height:6%;background:#40a9ff;"></div></div></div>
+          </div>
+        </div>
+        <div class="bot"><div class="bbtn">OPCJE</div><div class="bbtn">DTC</div><div class="bbtn">WENT.</div><div class="bbtn">LOG</div></div>
+      </div>
+    </div>
+
+    <!-- 2. REKUPERACJA (Sign mismatch #1) -->
+    <div class="col-wrap">
+      <div class="col-title">2. Rekuperacja (znak #1)</div>
+      <div class="hud">
+        <div class="band issue-ring">
+          <div class="issue-tag" style="top:2px;right:2px;">#1 brak −</div>
+          <div class="b-r1"><div><span class="spd">42</span><span class="spd-u"> km/h</span></div><span class="conn">● S 4.1</span></div>
+          <div class="b-r2"><span class="word">REKUPERACJA</span><span class="ev-pill">EV</span></div>
+          <div>
+            <div class="bar-track"><div class="bar-fill" style="width:65%;background:#00c853;"></div></div>
+            <div class="bar-lbl" style="color:#ff8a8a;">klocki ▸</div>
+          </div>
+          <div class="b-big"><span>14.5 kW</span><span class="b-km">20 KM</span></div>
+        </div>
+        <div class="body">
+          <div class="left-col">
+            <div class="card"><span class="lbl">Spalanie L/100</span><span class="fuel-v">0.0</span><div class="fuel-sub"><span>4.8 śr</span><span>64% EV</span></div></div>
+            <div class="card"><span class="lbl">Bateria HV</span><span class="soc-v">58%</span><span class="soc-sub">INW 22° MG2 39°</span></div>
+            <div class="tiles">
+              <div class="tile"><span class="lbl">SILNIK</span><span class="t-val">84°</span><span class="t-sub" style="color:#3deb7a;">64% EV</span></div>
+              <div class="tile"><span class="lbl">BAT HV</span><span class="t-val">24°</span><span class="t-sub" style="color:#8ccbff;">−14.5 kW ładuje</span></div>
+            </div>
+          </div>
+          <div class="right-col">
+            <div class="pbar"><span class="lbl">EV</span><span class="pbar-v" style="color:#8ccbff;">-14.5</span><div class="pbar-track"><div class="pbar-zero"></div><div class="pbar-thr"></div><div style="position:absolute;top:55%;left:0;right:0;height:28%;background:#40a9ff;"></div></div></div>
+          </div>
+        </div>
+        <div class="bot"><div class="bbtn">OPCJE</div><div class="bbtn">DTC</div><div class="bbtn">WENT.</div><div class="bbtn">LOG</div></div>
+      </div>
+    </div>
+
+    <!-- 3. ZATRZYMANIE <10 km/h (Issue #2) -->
+    <div class="col-wrap">
+      <div class="col-title">3. Poniżej 10 km/h (#2)</div>
+      <div class="hud">
+        <div class="band issue-ring">
+          <div class="issue-tag" style="top:2px;right:2px;">#2 plakietka</div>
+          <div class="b-r1"><div><span class="spd">6</span><span class="spd-u"> km/h</span></div><span class="conn">● S 4.1</span></div>
+          <div class="b-r2"><span class="word">ZATRZYMANIE</span><span class="ev-pill">EV</span></div>
+          <div class="text-lines" style="margin-top:4px;"><b>Poniżej 10 km/h hamują klocki.<br>To normalne.</b></div>
+          <div class="b-big"><span style="font-size:10px;color:#8fa3b3;">(brak paska / kW)</span></div>
+        </div>
+        <div class="body">
+          <div class="left-col">
+            <div class="card"><span class="lbl">Spalanie L/100</span><span class="fuel-v">0.0</span><div class="fuel-sub"><span>4.8 śr</span><span>64% EV</span></div></div>
+            <div class="card"><span class="lbl">Bateria HV</span><span class="soc-v">59%</span><span class="soc-sub">INW 22° MG2 39°</span></div>
+            <div class="tiles">
+              <div class="tile"><span class="lbl">SILNIK</span><span class="t-val">84°</span><span class="t-sub" style="color:#3deb7a;">64% EV</span></div>
+              <div class="tile"><span class="lbl">BAT HV</span><span class="t-val">24°</span><span class="t-sub" style="color:#8ccbff;">−1.4 kW ładuje</span></div>
+            </div>
+          </div>
+          <div class="right-col">
+            <div class="pbar"><span class="lbl">EV</span><span class="pbar-v" style="color:#8ccbff;">-1.4</span><div class="pbar-track"><div class="pbar-zero"></div><div class="pbar-thr"></div><div style="position:absolute;top:55%;left:0;right:0;height:5%;background:#40a9ff;"></div></div></div>
+          </div>
+        </div>
+        <div class="bot"><div class="bbtn">OPCJE</div><div class="bbtn">DTC</div><div class="bbtn">WENT.</div><div class="bbtn">LOG</div></div>
+      </div>
+    </div>
+
+    <!-- 4. ICE + GAZU vs POWER on dash (Issue #3) -->
+    <div class="col-wrap">
+      <div class="col-title">4. ICE vs zegary (#3)</div>
+      <div class="hud">
+        <div class="band amber issue-ring">
+          <div class="issue-tag" style="top:2px;right:2px;">#3 kalibracja</div>
+          <div class="b-r1"><div><span class="spd">48</span><span class="spd-u"> km/h</span></div><span class="conn">● S 4.0</span></div>
+          <div class="b-r2"><span class="word">+ GAZU</span><span class="rpm">1850</span></div>
+          <div>
+            <div class="bar-track">
+              <div class="bar-zone-opt"></div>
+              <div class="bar-needle" style="left:27%;"></div>
+            </div>
+            <div class="bar-lbl">ICE 11 kW + EV 22 kW = 33 kW!</div>
+          </div>
+          <div class="b-big"><span>11.0 kW</span><span class="b-km">15 KM</span></div>
+        </div>
+        <div class="body">
+          <div class="left-col">
+            <div class="card"><span class="lbl">Spalanie L/100</span><span class="fuel-v" style="color:#ffc400;">8.4</span><div class="fuel-sub"><span>4.9 śr</span><span>62% EV</span></div></div>
+            <div class="card"><span class="lbl">Bateria HV</span><span class="soc-v">55%</span><span class="soc-sub">INW 26° MG2 45°</span></div>
+            <div class="tiles">
+              <div class="tile"><span class="lbl">SILNIK</span><span class="t-val">86°</span><span class="t-sub" style="color:#3deb7a;">62% EV</span></div>
+              <div class="tile"><span class="lbl">BAT HV</span><span class="t-val">25°</span><span class="t-sub" style="color:#7cffb2;">+22.0 kW oddaje</span></div>
+            </div>
+          </div>
+          <div class="right-col">
+            <div class="pbar"><span class="lbl">ICE</span><span class="pbar-v">11</span><div class="pbar-track"><div style="position:absolute;bottom:0;left:0;right:0;height:18%;background:#00e676;"></div></div></div>
+            <div class="pbar"><span class="lbl">EV</span><span class="pbar-v" style="color:#7cffb2;">+22</span><div class="pbar-track"><div class="pbar-zero"></div><div class="pbar-thr"></div><div style="position:absolute;bottom:45%;left:0;right:0;height:38%;background:#00e676;"></div></div></div>
+          </div>
+        </div>
+        <div class="bot"><div class="bbtn">OPCJE</div><div class="bbtn">DTC</div><div class="bbtn">WENT.</div><div class="bbtn">LOG</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note-item">
+      <b>#1 Niespójny znak energii</b>
+      W <code>BAT HV</code> i słupku <code>EV</code>: <code>+</code> = oddaje, <code>−</code> = ładuje. Ale baner przy <code>REKUPERACJA</code> i <code>WARM UP</code> gubi minus (<code>14.5 kW</code>), a <code>ODZYSK</code> ma minus (<code>−14.5 kW</code>).
+    </div>
+    <div class="note-item">
+      <b>#2 Plakietka ZATRZYMANIE</b>
+      <code>HudV3.java:150</code> podmienia pasek na 2 linijki tekstu przy każdym hamowaniu <code>&lt; 10 km/h</code>. Można ją całkowicie usunąć (zostawić normalny pasek/EV lub dyskretne <code>HAMULEC</code>).
+    </div>
+    <div class="note-item">
+      <b>#3 Kalibracja paska vs POWER</b>
+      <code>HudV3.java:207</code> patrzy tylko na <code>icePowerKw</code> (<code>&lt;12</code> = <code>+ GAZU</code>, <code>12–24</code> = <code>OPTIMUM</code>), ignorując <code>+hvPowerKw</code>! Zegary Toyoty pokazują moc <b>łączną (ICE + EV)</b> — stąd czerwony POWER na desce przy <code>+ GAZU</code> w apce.
+    </div>
+  </div>
+</div>
+</body>
+</html>
