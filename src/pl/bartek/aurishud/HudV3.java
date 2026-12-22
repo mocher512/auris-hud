@@ -938,6 +938,52 @@ final class HudV3 {
                 drawBarCenterText(c, ix1, ix2, barTop, barBot, d.iceTempC + "° → " + targetC + "° · η " + etaW + "%");
                 return;
             }
+        } else if (live && d.hvTempMaxC >= 40 && availH >= 38f) {
+            boolean hotCrit = d.hvTempMaxC >= 42;
+            boolean limited = d.dclKw < 22f || Math.abs(d.cclKw) < 20f;
+            float stripH = Math.min(18f, availH * 0.36f);
+            tmp.set(ix1, barTop, ix2, barTop + stripH);
+            pFill.setColor(hotCrit ? 0xFF5A1418 : 0xFF3A2208);
+            c.drawRoundRect(tmp, 6f, 6f, pFill);
+            String hvLbl;
+            if (limited) {
+                hvLbl = HudSlots.isEn()
+                    ? ("🔥 HV BAT " + d.hvTempMaxC + "° · LIMIT DCL " + Math.round(d.dclKw) + " / CCL " + Math.round(Math.abs(d.cclKw)) + " kW")
+                    : ("🔥 BAT. HV " + d.hvTempMaxC + "° · LIMIT EV " + Math.round(d.dclKw) + " / ODZ " + Math.round(Math.abs(d.cclKw)) + " kW");
+            } else {
+                hvLbl = HudSlots.isEn()
+                    ? ("🔥 HV BAT " + d.hvTempMaxC + "° · COOL CABIN")
+                    : ("🔥 BAT. HV " + d.hvTempMaxC + "° · CHŁODŹ KABINĘ");
+            }
+            float hSz = fit(hvLbl, (ix2 - ix1) - 8f, 11.0f, tfBlack);
+            text(c, hvLbl, (ix1 + ix2) * 0.5f, barTop + stripH * 0.5f + hSz * 0.35f,
+                hSz, hotCrit ? 0xFFFFCDD2 : 0xFFFFE0B2, Paint.Align.CENTER, tfBlack);
+            ecoTop = barTop + stripH + 4f;
+        } else if (live && d.hvTempMaxC > -90 && d.hvTempMaxC <= 10 && availH >= 38f) {
+            boolean limited = d.dclKw < 22f || Math.abs(d.cclKw) < 20f;
+            boolean cabinWarm = d.hvIntakeTempC > -90 && d.hvIntakeTempC >= d.hvTempMaxC + 4;
+            float stripH = Math.min(18f, availH * 0.36f);
+            tmp.set(ix1, barTop, ix2, barTop + stripH);
+            pFill.setColor(0xFF0E2438);
+            c.drawRoundRect(tmp, 6f, 6f, pFill);
+            String hvLbl;
+            if (limited) {
+                hvLbl = HudSlots.isEn()
+                    ? ("❄ HV BAT " + d.hvTempMaxC + "° · LIMIT DCL " + Math.round(d.dclKw) + " / CCL " + Math.round(Math.abs(d.cclKw)) + " kW")
+                    : ("❄ BAT. HV " + d.hvTempMaxC + "° · LIMIT EV " + Math.round(d.dclKw) + " / ODZ " + Math.round(Math.abs(d.cclKw)) + " kW");
+            } else if (cabinWarm) {
+                hvLbl = HudSlots.isEn()
+                    ? ("❄ HV BAT " + d.hvTempMaxC + "° · CABIN WARMING FAN")
+                    : ("❄ BAT. HV " + d.hvTempMaxC + "° · GRZANIE Z KABINY");
+            } else {
+                hvLbl = HudSlots.isEn()
+                    ? ("❄ HV BAT " + d.hvTempMaxC + "° · COLD BATTERY")
+                    : ("❄ BAT. HV " + d.hvTempMaxC + "° · ZIMNA BATERIA");
+            }
+            float cSz = fit(hvLbl, (ix2 - ix1) - 8f, 11.0f, tfBlack);
+            text(c, hvLbl, (ix1 + ix2) * 0.5f, barTop + stripH * 0.5f + cSz * 0.35f,
+                cSz, 0xFFB3E5FC, Paint.Align.CENTER, tfBlack);
+            ecoTop = barTop + stripH + 4f;
         }
 
         drawCoach(c, ix1, ix2, ecoTop, barBot, barBot + 10f, 13f, b);

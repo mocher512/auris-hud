@@ -789,7 +789,12 @@ public class ObdService extends Service {
                         else if (tMax >= 34) desired = (desired >= 5 && tMax >= 35) ? 5 : 4;
                         else if (tMax >= 32) desired = (desired >= 4 && tMax >= 33) ? 4 : 3;
                         else if (tMax >= 30) desired = (desired >= 3 && tMax >= 31) ? 3 : 2;
-                        else if (tMax <= 28) desired = 0;
+                        else if (tMax <= 14 && DATA.hvIntakeTempC > -90 && DATA.hvIntakeTempC >= tMax + 4) {
+                            // Proactive winter warming: pull warm cabin air through cold NiMH battery!
+                            desired = (DATA.hvIntakeTempC >= tMax + 8) ? 3 : 2;
+                        } else if (tMax <= 28 && (tMax >= 16 || DATA.hvIntakeTempC <= -90 || DATA.hvIntakeTempC < tMax + 2)) {
+                            desired = 0;
+                        }
                     } else {
                         desired = 0;
                     }
