@@ -5,6 +5,7 @@
 #   r 192.168.x.y      # explicit radio IP (e.g. when phone is hotspot)
 
 set -u
+trap 'echo ""; echo "Tunel zamknięty."; exit 0' INT TERM
 OMV_HOST="100.97.90.54"
 OMV_USER="root"
 REMOTE_PORT="5556"
