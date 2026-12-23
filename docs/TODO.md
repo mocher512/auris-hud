@@ -17,3 +17,11 @@ Zapisane: 2026-12-23 (po wdrożeniu `v3.6.9` na radio K2401 i telefon).
 ## 5. Zapamiętywanie trybu pracy wentylatora HV po restarcie + domyślnie `SMART`
 - Zapisywać w `SharedPreferences` (`HudSlots`) ostatni wybrany tryb wentylatora baterii HV (`hvFanManual`: `-2` = Smart Auto-Fan, `-1` = Auto ECU, `0..6` = ręczny) i przywracać go automatycznie przy uruchomieniu aplikacji.
 - Domyślna wartość przy pierwszym uruchomieniu: **`SMART` (`-2`)**.
+
+## 6. Bieżący podgląd stanów klimatyzacji (`ECU 7C4`) w `OPCJE → AUTO` (Smart A/C)
+- W zakładce **`OPCJE → AUTO`** (przy przełącznikach i testach **Smart A/C**) dodać odświeżany na żywo panel stanu klimatyzacji z `ECU 7C4`:
+  - aktualny bieg / moc dmuchawy,
+  - ustawiona temperatura (kierowca / pasażer),
+  - kierunek nawiewu (szyba / twarz / nogi / odparowanie `2143`),
+  - stan klimatyzacji / sprężarki (`A/C ON/OFF`, grzanie).
+- Ułatwi to weryfikację na żywo w aucie podczas przeklikiwania testów `Mode 30`.
