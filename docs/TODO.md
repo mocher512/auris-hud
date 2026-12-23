@@ -13,3 +13,7 @@ Zapisane: 2026-12-23 (po wdrożeniu `v3.6.9` na radio K2401 i telefon).
 
 ## 4. Kliknięcie w **`POSTÓJ`** (górny baner / napis stanu) otwiera **Podsumowanie jazdy**
 - Sprawdzić, dlaczego kliknięcie w napis/kafelek **`POSTÓJ`** (gdy auto stoi) obecnie nie otwiera **Podsumowania jazdy** (ze statystykami hamowań itp.) i podpiąć tam akcję otwierania Podsumowania jazdy.
+
+## 5. Zapamiętywanie trybu pracy wentylatora HV po restarcie + domyślnie `SMART`
+- Zapisywać w `SharedPreferences` (`HudSlots`) ostatni wybrany tryb wentylatora baterii HV (`hvFanManual`: `-2` = Smart Auto-Fan, `-1` = Auto ECU, `0..6` = ręczny) i przywracać go automatycznie przy uruchomieniu aplikacji.
+- Domyślna wartość przy pierwszym uruchomieniu: **`SMART` (`-2`)**.
