@@ -44,9 +44,8 @@ public final class HudOverlay extends View {
     private int startX, startY, startW, startH;
     private boolean moved, resizing;
 
-    // Double-tap full-height toggle state
-    private boolean maximized = false;
-    private int savedX, savedY, savedW, savedH;
+    // Dual independent floating profiles (0 = Profile A, 1 = Profile B), toggled by double-tap
+    private int activeProfile = 0;
     private long lastTapMs = 0L;
     private float lastTapX = 0f, lastTapY = 0f;
     private Runnable pendingSingleTap = null;
@@ -171,53 +170,159 @@ public final class HudOverlay extends View {
         }
     }
 
+    private static float aspectRatioFor(boolean landscape) {
+        return landscape ? (390f / 175f) : (HudV3.COMPACT_W / HudV3.COMPACT_H);
+    }
+
     private static float aspectRatio() {
-        return HudSlots.floatingLandscape ? (390f / 175f) : (HudV3.COMPACT_W / HudV3.COMPACT_H);
+        return aspectRatioFor(HudSlots.floatingLandscape);
     }
 
-    private static String widthKey() {
-        return HudSlots.floatingLandscape ? "w_px_land" : "w_px";
-    }
-
-    private static int maxWidthPx(Context ctx) {
+    private static int maxWidthPxFor(Context ctx, boolean landscape) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int maxByW = dm.widthPixels;
-        int maxByH = Math.round(dm.heightPixels * aspectRatio());
+        int maxByH = Math.round(dm.heightPixels * aspectRatioFor(landscape));
         return Math.max(160, Math.min(maxByW, maxByH));
     }
 
-    private static int minWidthPx(Context ctx) {
+    private static int maxWidthPx(Context ctx) {
+        return maxWidthPxFor(ctx, HudSlots.floatingLandscape);
+    }
+
+    private static int minWidthPxFor(Context ctx, boolean landscape) {
         float d = ctx.getResources().getDisplayMetrics().density;
-        if (HudSlots.floatingLandscape) {
+        if (landscape) {
             return Math.max(220, Math.round(210f * Math.min(d, 2.0f)));
         }
         return Math.max(120, Math.round(115f * Math.min(d, 2.0f)));
     }
 
-    private static int defaultWidthPx(Context ctx) {
+    private static int minWidthPx(Context ctx) {
+        return minWidthPxFor(ctx, HudSlots.floatingLandscape);
+    }
+
+    private static int defaultWidthPxFor(Context ctx, boolean landscape) {
         float d = ctx.getResources().getDisplayMetrics().density;
-        if (HudSlots.floatingLandscape) {
+        if (landscape) {
             float baseScale = d <= 1.25f ? 1.0f : (d * 0.55f);
-            return Math.min(maxWidthPx(ctx), Math.round(390f * baseScale));
+            return Math.min(maxWidthPxFor(ctx, true), Math.round(390f * baseScale));
         }
         float baseScale = d <= 1.25f ? 1.0f : (d * 0.65f);
-        return Math.min(maxWidthPx(ctx), Math.round(HudV3.COMPACT_W * baseScale));
+        return Math.min(maxWidthPxFor(ctx, false), Math.round(HudV3.COMPACT_W * baseScale));
+    }
+
+    private static int defaultWidthPx(Context ctx) {
+        return defaultWidthPxFor(ctx, HudSlots.floatingLandscape);
+    }
+
+    private static String pKey(int prof, String field) {
+        return "p" + prof + "_" + field;
+    }
+
+    private static boolean loadProfileLand(SharedPreferences p, int prof) {
+        if (p.contains(pKey(prof, "land"))) {
+            return p.getBoolean(pKey(prof, "land"), prof == 0 && HudSlots.floatingLandscape);
+        }
+        return prof == 0 && HudSlots.floatingLandscape;
+    }
+
+    private static int loadProfileW(Context ctx, SharedPreferences p, int prof, boolean land) {
+        int defW;
+        if (prof == 1 && !p.contains(pKey(1, "w"))) {
+            // Profile B defaults to full-height portrait for instant big view!
+            defW = maxWidthPxFor(ctx, land);
+        } else {
+            int legacyW = p.getInt(land ? "w_px_land" : "w_px", defaultWidthPxFor(ctx, land));
+            defW = (prof == 0) ? legacyW : defaultWidthPxFor(ctx, land);
+        }
+        int w = p.getInt(pKey(prof, "w"), defW);
+        return Math.max(minWidthPxFor(ctx, land), Math.min(maxWidthPxFor(ctx, land), w));
+    }
+
+    private static int loadProfileX(Context ctx, SharedPreferences p, int prof, int w) {
+        if (p.contains(pKey(prof, "x"))) return p.getInt(pKey(prof, "x"), 10);
+        if (prof == 0) return p.getInt("x", 10);
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        return dm.widthPixels > dm.heightPixels ? 0 : Math.max(0, (dm.widthPixels - w) / 2);
+    }
+
+    private static int loadProfileY(Context ctx, SharedPreferences p, int prof, int hPx) {
+        if (p.contains(pKey(prof, "y"))) return p.getInt(pKey(prof, "y"), 24);
+        if (prof == 0) return p.getInt("y", 24);
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        return Math.max(0, (dm.heightPixels - hPx) / 2);
+    }
+
+    public static int getActiveProfile(Context ctx) {
+        if (instance != null) return instance.activeProfile;
+        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt("active_profile", 0);
+    }
+
+    public static void setActiveProfile(Context ctx, int prof) {
+        int target = (prof == 1) ? 1 : 0;
+        Context app = ctx.getApplicationContext();
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putInt("active_profile", target).apply();
+        if (instance != null && wm != null && lp != null) {
+            instance.applyProfile(app, target);
+        } else {
+            HudSlots.floatingLandscape = loadProfileLand(p, target);
+            HudSlots.save(app);
+        }
+    }
+
+    private void saveCurrentProfile() {
+        if (lp == null) return;
+        sp.edit()
+            .putInt("active_profile", activeProfile)
+            .putBoolean(pKey(activeProfile, "land"), HudSlots.floatingLandscape)
+            .putInt(pKey(activeProfile, "w"), lp.width)
+            .putInt(pKey(activeProfile, "x"), lp.x)
+            .putInt(pKey(activeProfile, "y"), lp.y)
+            .apply();
+    }
+
+    private void applyProfile(Context app, int prof) {
+        activeProfile = (prof == 1) ? 1 : 0;
+        boolean land = loadProfileLand(sp, activeProfile);
+        HudSlots.floatingLandscape = land;
+        HudSlots.save(app);
+        int w = loadProfileW(app, sp, activeProfile, land);
+        int hPx = Math.round(w / aspectRatioFor(land));
+        DisplayMetrics dm = app.getResources().getDisplayMetrics();
+        int px = Math.max(0, Math.min(loadProfileX(app, sp, activeProfile, w), Math.max(0, dm.widthPixels - w)));
+        int py = Math.max(0, Math.min(loadProfileY(app, sp, activeProfile, hPx), Math.max(0, dm.heightPixels - hPx)));
+        lp.width = w;
+        lp.height = hPx;
+        lp.x = px;
+        lp.y = py;
+        sp.edit().putInt("active_profile", activeProfile).apply();
+        try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
+        syncDockedCamera(app);
+        invalidate();
     }
 
     public static void setLandscape(Context ctx, boolean landscape) {
         Context app = ctx.getApplicationContext();
+        int prof = getActiveProfile(app);
         HudSlots.floatingLandscape = landscape;
         HudSlots.save(app);
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int w = p.getInt(pKey(prof, landscape ? "w_land" : "w_port"), defaultWidthPxFor(app, landscape));
+        w = Math.max(minWidthPxFor(app, landscape), Math.min(maxWidthPxFor(app, landscape), w));
+        p.edit()
+            .putBoolean(pKey(prof, "land"), landscape)
+            .putInt(pKey(prof, "w"), w)
+            .apply();
         if (instance != null && wm != null && lp != null) {
             DisplayMetrics dm = app.getResources().getDisplayMetrics();
-            int w = instance.sp.getInt(widthKey(), defaultWidthPx(app));
-            w = Math.max(minWidthPx(app), Math.min(maxWidthPx(app), w));
-            int hPx = Math.round(w / aspectRatio());
-            instance.maximized = false;
+            int hPx = Math.round(w / aspectRatioFor(landscape));
             lp.width = w;
             lp.height = hPx;
             lp.x = Math.max(0, Math.min(lp.x, Math.max(0, dm.widthPixels - w)));
             lp.y = Math.max(0, Math.min(lp.y, Math.max(0, dm.heightPixels - hPx)));
+            instance.saveCurrentProfile();
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
             syncDockedCamera(instance.getContext());
             instance.invalidate();
@@ -225,9 +330,12 @@ public final class HudOverlay extends View {
     }
 
     public static int getScalePct(Context ctx) {
-        SharedPreferences p = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        int defW = defaultWidthPx(ctx);
-        int w = p.getInt(widthKey(), defW);
+        Context app = ctx.getApplicationContext();
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int prof = getActiveProfile(app);
+        boolean land = loadProfileLand(p, prof);
+        int defW = defaultWidthPxFor(app, land);
+        int w = loadProfileW(app, p, prof, land);
         return Math.max(50, Math.round(100f * w / Math.max(1, defW)));
     }
 
@@ -238,14 +346,18 @@ public final class HudOverlay extends View {
     }
 
     public static void setWidthPx(Context ctx, int targetW) {
-        int minW = minWidthPx(ctx);
-        int maxW = maxWidthPx(ctx);
+        Context app = ctx.getApplicationContext();
+        int prof = getActiveProfile(app);
+        boolean land = HudSlots.floatingLandscape;
+        int minW = minWidthPxFor(app, land);
+        int maxW = maxWidthPxFor(app, land);
         int w = Math.max(minW, Math.min(maxW, targetW));
-        int hPx = Math.round(w / aspectRatio());
-        ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(widthKey(), w).apply();
+        int hPx = Math.round(w / aspectRatioFor(land));
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(pKey(prof, "w"), w)
+            .putInt(pKey(prof, land ? "w_land" : "w_port"), w)
+            .apply();
         if (instance != null && wm != null && lp != null) {
-            instance.maximized = false;
             lp.width = w;
             lp.height = hPx;
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
@@ -268,9 +380,15 @@ public final class HudOverlay extends View {
         try {
             wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
             HudOverlay v = new HudOverlay(app);
-            int w = v.sp.getInt(widthKey(), defaultWidthPx(app));
-            w = Math.max(minWidthPx(app), Math.min(maxWidthPx(app), w));
-            int hPx = Math.round(w / aspectRatio());
+            int startProf;
+            if (HudSlots.floatStartMode == 1) startProf = 0;
+            else if (HudSlots.floatStartMode == 2) startProf = 1;
+            else startProf = v.sp.getInt("active_profile", 0);
+            v.activeProfile = (startProf == 1) ? 1 : 0;
+            boolean land = loadProfileLand(v.sp, v.activeProfile);
+            HudSlots.floatingLandscape = land;
+            int w = loadProfileW(app, v.sp, v.activeProfile, land);
+            int hPx = Math.round(w / aspectRatioFor(land));
             lp = new WindowManager.LayoutParams(
                 w, hPx,
                 Build.VERSION.SDK_INT >= 26
@@ -280,12 +398,13 @@ public final class HudOverlay extends View {
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
-            lp.x = v.sp.getInt("x", 10);
-            lp.y = v.sp.getInt("y", 24);
+            DisplayMetrics dm = app.getResources().getDisplayMetrics();
+            lp.x = Math.max(0, Math.min(loadProfileX(app, v.sp, v.activeProfile, w), Math.max(0, dm.widthPixels - w)));
+            lp.y = Math.max(0, Math.min(loadProfileY(app, v.sp, v.activeProfile, hPx), Math.max(0, dm.heightPixels - hPx)));
             wm.addView(v, lp);
             instance = v;
             v.h.post(v.ticker);
-            Log.i(TAG, "floating HUD shown " + w + "x" + hPx + " at " + lp.x + "," + lp.y);
+            Log.i(TAG, "floating HUD shown P" + v.activeProfile + " " + w + "x" + hPx + " at " + lp.x + "," + lp.y);
             return true;
         } catch (Exception e) {
             Log.e(TAG, "floating HUD failed", e);
@@ -312,31 +431,8 @@ public final class HudOverlay extends View {
     }
 
     private void toggleMaximize() {
-        Context app = getContext().getApplicationContext();
-        DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        if (!maximized) {
-            savedX = lp.x;
-            savedY = lp.y;
-            savedW = lp.width;
-            savedH = lp.height;
-            int maxW = maxWidthPx(app);
-            int maxH = Math.round(maxW / aspectRatio());
-            lp.width = maxW;
-            lp.height = maxH;
-            // On landscape (car radio), keep it flush left; on portrait phone, center it
-            lp.x = dm.widthPixels > dm.heightPixels ? 0 : Math.max(0, (dm.widthPixels - maxW) / 2);
-            lp.y = Math.max(0, (dm.heightPixels - maxH) / 2);
-            maximized = true;
-        } else {
-            lp.x = savedX;
-            lp.y = savedY;
-            lp.width = savedW;
-            lp.height = savedH;
-            maximized = false;
-        }
-        try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
-        syncDockedCamera(app);
-        invalidate();
+        saveCurrentProfile();
+        applyProfile(getContext().getApplicationContext(), activeProfile == 0 ? 1 : 0);
     }
 
     @Override
@@ -387,7 +483,6 @@ public final class HudOverlay extends View {
                         int newH = Math.round(newW / ar);
                         lp.width = newW;
                         lp.height = newH;
-                        maximized = false;
                         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
                         syncDockedCamera(getContext());
                         invalidate();
@@ -404,14 +499,13 @@ public final class HudOverlay extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (resizing) {
                     resizing = false;
-                    sp.edit().putInt(widthKey(), lp.width).apply();
+                    saveCurrentProfile();
+                    sp.edit().putInt(pKey(activeProfile, HudSlots.floatingLandscape ? "w_land" : "w_port"), lp.width).apply();
                     invalidate();
                     return true;
                 }
                 if (moved) {
-                    if (!maximized) {
-                        sp.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
-                    }
+                    saveCurrentProfile();
                     return true;
                 }
                 handleTapOrDoubleTap(e.getX(), e.getY());

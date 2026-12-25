@@ -106,8 +106,7 @@ final class HudV3 {
         String overheatBanner = null;
     }
 
-    // Standstill detection with hysteresis: "POSTÓJ" only after 2 s at 0 km/h and until 3 km/h is reached,
-    // so creeping / slowing down never flips between the standstill card and the driving card.
+    // Standstill detection with short hysteresis: "POSTÓJ" after 0.5 s at 0 km/h and until 3 km/h is reached.
     private long stillSinceMs = 0L;
     private boolean everMoved = false;
 
@@ -118,9 +117,9 @@ final class HudV3 {
             stillSinceMs = 0L;
             return false;
         }
-        if (d.speedKmh >= 1) return stillSinceMs != 0L && now - stillSinceMs >= 2000L;
+        if (d.speedKmh >= 1) return stillSinceMs != 0L && now - stillSinceMs >= 500L;
         if (stillSinceMs == 0L) stillSinceMs = now;
-        return !everMoved || now - stillSinceMs >= 2000L;
+        return !everMoved || now - stillSinceMs >= 500L;
     }
 
     private Band computeBand(ObdData d) {
@@ -156,7 +155,7 @@ final class HudV3 {
         if (iceOn) b.rpm = String.valueOf(Math.round(d.iceRpm / 10f) * 10);
         else b.evBadge = true;
 
-        if (d.isBraking) {
+        if (d.isBraking && d.speedKmh > 0) {
             float regenKw = Math.max(0f, -d.hvPowerKw);
             if (d.isPureRegen) {
                 b.pal = GREEN;
@@ -190,9 +189,20 @@ final class HudV3 {
         if (iceOn) {
             updateLowSocLatch(d);
             boolean lowSoc = isLowSocForcedCharge(d);
-            boolean idleCheck = "S3".equals(d.warmupStage) && d.speedKmh < 12;
+            boolean idleCheck = d.s3IdleCheckActive;
             boolean engineBraking = d.icePowerKw <= 0.6f && d.speedKmh >= 15
                 && (d.instantFuelLh < 0.35f || d.accelPedalPct < 2.0f);
+            if (idleCheck) {
+                int leftSec = Math.max(1, 10 - d.s3IdleCheckSec);
+                b.pal = AMBER;
+                b.word = "CHECK";
+                b.kind = K_METER;
+                b.barFrac = clamp01(d.s3IdleCheckSec / 10f);
+                b.barCol = 0xFFFFC400;
+                b.line1 = "S3→S4 (~" + leftSec + " s)";
+                b.line2 = en ? "No gas · <=12 km/h" : "Bez gazu · ≤12 km/h";
+                return b;
+            }
             if (lowSoc) {
                 b.pal = AMBER;
                 b.word = en ? "LOW SOC" : "NISKA BAT.";
@@ -201,16 +211,6 @@ final class HudV3 {
                 b.barCol = 0xFFFF9100;
                 b.big = "+" + fmtKw(Math.max(0f, -d.hvPowerKw)) + " kW";
                 b.bigCol = AMBER[2];
-                return b;
-            }
-            if (idleCheck) {
-                b.pal = AMBER;
-                b.word = "CHECK";
-                b.kind = K_METER;
-                b.barFrac = 0.25f;
-                b.barCol = 0xFFFFC400;
-                b.line1 = "S3→S4 (~10 s)";
-                b.line2 = d.iceTempC > -90 ? ((en ? "Engine " : "Silnik ") + d.iceTempC + "°C") : "";
                 return b;
             }
             if (standing) {
@@ -872,6 +872,38 @@ final class HudV3 {
             text(c, b.overheatBanner, (ix1 + ix2) * 0.5f, barTop + stripH * 0.5f + bSz * 0.35f,
                 bSz, 0xFFFFCDD2, Paint.Align.CENTER, tfBlack);
             ecoTop = barTop + stripH + 4f;
+        } else if (live && d.s3IdleCheckActive) {
+            int leftSec = Math.max(1, 10 - d.s3IdleCheckSec);
+            float frac = clamp01(d.s3IdleCheckSec / 10f);
+            String chkLbl = (HudSlots.isEn() ? "⏳ IDLE CHECK ~" : "⏳ CHECK S3→S4 ~") + leftSec
+                + (HudSlots.isEn() ? "s · no gas" : "s · bez gazu");
+            if (availH >= 38f) {
+                float stripH = Math.min(18f, availH * 0.36f);
+                tmp.set(ix1, barTop, ix2, barTop + stripH);
+                pFill.setColor(0xFF282008);
+                c.drawRoundRect(tmp, 6f, 6f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 14f), barTop + stripH);
+                    pFill.setColor(0xFFFFC400);
+                    c.drawRoundRect(tmp, 6f, 6f, pFill);
+                }
+                float wSz = fit(chkLbl, (ix2 - ix1) - 8f, 11.5f, tfBlack);
+                drawBarCenterTextSized(c, ix1, ix2, barTop, barTop + stripH, chkLbl, wSz);
+                ecoTop = barTop + stripH + 4f;
+            } else {
+                tmp.set(ix1, barTop, ix2, barBot);
+                pFill.setColor(0xFF282008);
+                c.drawRoundRect(tmp, 8f, 8f, pFill);
+                float fw = (ix2 - ix1) * frac;
+                if (fw > 2f) {
+                    tmp.set(ix1, barTop, ix1 + Math.max(fw, 16f), barBot);
+                    pFill.setColor(0xFFFFC400);
+                    c.drawRoundRect(tmp, 8f, 8f, pFill);
+                }
+                drawBarCenterText(c, ix1, ix2, barTop, barBot, chkLbl);
+                return;
+            }
         } else if (live && isLowSocForcedCharge(d)) {
             int socInt = Math.round(d.socPct);
             float frac = clamp01((d.socPct - 37f) / 13f);
@@ -1198,6 +1230,12 @@ final class HudV3 {
         // CAT_PWR (0..19)
         switch (id) {
             case HudSlots.PWR_VEH_HP: {
+                if (d.speedKmh == 0) {
+                    // At standstill, show live HV auxiliary draw / charge in kW instead of flickering "1 KM"
+                    float kw = d.hvPowerKw;
+                    out[1] = (kw < -0.1f ? "+" : "") + String.format("%.1f", Math.abs(kw));
+                    out[2] = "kW"; out[3] = "+9.9"; out[4] = "kW"; break;
+                }
                 int hpVal = 0; String sg = "";
                 if (b.kind == K_METER) hpVal = Math.round(Math.max(0f, HudSlots.sysKw(d)) * 1.35962f);
                 else if (b.kind == K_HEADROOM) hpVal = Math.round(Math.max(0f, d.hvPowerKw) * 1.35962f);
@@ -2856,13 +2894,13 @@ final class HudV3 {
         return Math.max(0f, Math.min(d.dclKw, base));
     }
 
-    // Latched Low-SOC forced-charge state verified from real Auris logs (<=42.5% triggers -> holds until ICE stops or SOC >= 50.5%)
+    // Latched Low-SOC forced-charge state verified from 11 real Auris episodes (<=40.0% hard latch -> ~50.0%)
     private boolean lowSocLatch = false;
 
     private void updateLowSocLatch(ObdData d) {
-        if (d.iceRpm < 100 || d.socPct <= 0.5f || d.socPct >= 50.5f) {
+        if (d.iceRpm < 100 || d.socPct <= 0.5f || d.socPct >= 50.0f) {
             lowSocLatch = false;
-        } else if (d.socPct <= 42.5f) {
+        } else if (d.socPct <= 40.0f) {
             lowSocLatch = true;
         }
     }

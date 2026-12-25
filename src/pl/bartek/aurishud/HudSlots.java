@@ -113,6 +113,8 @@ public final class HudSlots {
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
     public static volatile boolean floatingLandscape = false;
+    /** Floating overlay startup profile: 0 = remember last, 1 = always Profile A, 2 = always Profile B. */
+    public static volatile int floatStartMode = 0;
     public static volatile boolean oledProtect = false;
     /** false = Bottom (portrait) / Left (landscape); true = Top (portrait) / Right (landscape). */
     public static volatile boolean buttonsAltSide = false;
@@ -171,6 +173,7 @@ public final class HudSlots {
         leftSlots[3] = sp.getInt("slot3", CAT_TEMP + tempSource);
         floatingEnabled = sp.getBoolean("floating", true);
         floatingLandscape = sp.getBoolean("floating_land", false);
+        floatStartMode = sp.getInt("float_start_mode", 0);
         oledProtect = sp.getBoolean("oled_protect", false);
         buttonsAltSide = sp.getBoolean("btns_alt_side", false);
         demoMode = sp.getBoolean("demo_mode", false);
@@ -218,6 +221,7 @@ public final class HudSlots {
             .putInt("slot3", leftSlots[3])
             .putBoolean("floating", floatingEnabled)
             .putBoolean("floating_land", floatingLandscape)
+            .putInt("float_start_mode", floatStartMode)
             .putBoolean("oled_protect", oledProtect)
             .putBoolean("btns_alt_side", buttonsAltSide)
             .putBoolean("demo_mode", demoMode)

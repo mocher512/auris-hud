@@ -67,6 +67,9 @@ final class DemoSim {
         d.brakeRegenPct = 100;
         d.brakeRegenLoadPct = 0;
         d.warmupStage = "S4";
+        d.s3IdleCheckActive = false;
+        d.s3IdleCheckSec = 0;
+        d.ignTimingDeg = 18.0f;
         d.iceTempC = 86;
         d.accelPedalPct = 18f;
         d.instantFuelLkwh = 0f;
@@ -136,23 +139,26 @@ final class DemoSim {
                 d.mg2Rpm = 0; d.mg2TrqNm = 0f;
                 break;
 
-            case 3: // S3 IDLE CHECK (SOC reached >50.5%, low-SOC latch clears, S3 -> S4 check)
+            case 3: // S3 IDLE CHECK (SOC reached >50%, true ECU Idle Check fingerprint + live 10s countdown!)
                 d.warmupStage = "S3";
-                d.iceTempC = 71;
+                d.s3IdleCheckActive = true;
+                d.s3IdleCheckSec = Math.min(9, 1 + Math.round(u * 8f));
+                d.ignTimingDeg = 10.0f;
+                d.iceTempC = 76;
                 d.hvTempMaxC = 7;
                 d.hvIntakeTempC = 20;
                 d.dclKw = 17f;
                 d.cclKw = -14f;
                 d.hvFanSpeed = 3;
                 d.speedKmh = 0;
-                d.iceRpm = 980 + Math.round(wave * 20);
-                d.icePowerKw = 1.4f;
-                d.hvPowerKw = -0.6f;
-                d.instantFuelLh = 0.8f;
+                d.iceRpm = 995 + Math.round(wave * 10);
+                d.icePowerKw = 2.4f;
+                d.hvPowerKw = 2.6f;
+                d.instantFuelLh = 0.85f;
                 d.instantFuelL100 = 0f;
-                d.socPct = 51.0f;
+                d.socPct = 50.2f;
                 d.accelPedalPct = 0f;
-                d.mg1Rpm = 3520; d.mg1TrqNm = -4f;
+                d.mg1Rpm = 3580; d.mg1TrqNm = -6f;
                 d.mg2Rpm = 0; d.mg2TrqNm = 0f;
                 break;
 

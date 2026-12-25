@@ -312,8 +312,28 @@ public final class HudOptions {
         }
 
         // ==================================================================
-        // TAB 1: HUD (Unified Green Floating Palette + OLED + CSV + Exit)
+        // TAB 1: HUD (Top Exit Button + Unified Green Floating Palette + OLED + CSV)
         // ==================================================================
+        tabHud.addView(makeActionTile(dCtx,
+            en ? "⏻  Close app & release ELM" : "⏻  Zamknij aplikację i zwolnij ELM",
+            en ? "Closes Bluetooth and stops background service" : "Zamyka Bluetooth i zatrzymuje usługę w tle",
+            "#3B1216", "#FF5252", "#FFCDD2", dp,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissAll();
+                    HudOverlay.hide();
+                    HudPill.hide();
+                    CamOverlay.hide("exit");
+                    try {
+                        Intent stop = new Intent(ctx.getApplicationContext(), ObdService.class);
+                        stop.setAction(ObdService.ACTION_STOP);
+                        ctx.getApplicationContext().startService(stop);
+                    } catch (Exception ignored) {}
+                    if (ctx instanceof Activity) ((Activity) ctx).finishAndRemoveTask();
+                }
+            }
+        ));
+
         final boolean floatOn = HudOverlay.isActive() || HudSlots.floatingEnabled;
         final LinearLayout hudPalette = makeDarkCard(
             dCtx, floatOn ? "#0E2E1D" : "#162232", floatOn ? "#00E676" : "#64748B", dp);
@@ -377,6 +397,117 @@ public final class HudOptions {
         hudPalette.addView(floatHdr);
         hudPalette.addView(makeDivider(dCtx, dp));
 
+        // Dual floating profile selector: Profile A <-> Profile B (also toggled by double-tap!)
+        LinearLayout profRow = new LinearLayout(dCtx);
+        profRow.setOrientation(LinearLayout.HORIZONTAL);
+        profRow.setGravity(Gravity.CENTER_VERTICAL);
+        profRow.setPadding(0, Math.round(4 * dp), 0, Math.round(6 * dp));
+        TextView tvProf = new TextView(dCtx);
+        tvProf.setText(en ? "Active profile (2× tap):" : "Profil (dwuklik):");
+        tvProf.setTextColor(Color.parseColor("#E2F7EC"));
+        tvProf.setTextSize(13.5f);
+        tvProf.setTypeface(Typeface.DEFAULT_BOLD);
+        tvProf.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        profRow.addView(tvProf);
+
+        final TextView btnProfA = new TextView(dCtx);
+        final TextView btnProfB = new TextView(dCtx);
+        final TextView tvScale = new TextView(dCtx);
+        final TextView btnPort = new TextView(dCtx);
+        final TextView btnLand = new TextView(dCtx);
+        final Runnable syncOrientBtns = new Runnable() {
+            @Override public void run() {
+                int ap = HudOverlay.getActiveProfile(dCtx);
+                btnProfA.setText(en ? "Profile A" : "Profil A");
+                btnProfA.setTextColor(ap == 0 ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnProfA.setBackground(makeRoundedBg(ap == 0 ? "#00A854" : "#1A2937", ap == 0 ? "#69F0AE" : "#334155", 7 * dp, dp));
+                btnProfB.setText(en ? "Profile B" : "Profil B");
+                btnProfB.setTextColor(ap == 1 ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnProfB.setBackground(makeRoundedBg(ap == 1 ? "#00A854" : "#1A2937", ap == 1 ? "#69F0AE" : "#334155", 7 * dp, dp));
+                boolean land = HudSlots.floatingLandscape;
+                btnPort.setText("↕ Pion");
+                btnPort.setTextColor(land ? Color.parseColor("#94A3B8") : Color.WHITE);
+                btnPort.setBackground(makeRoundedBg(land ? "#1A2937" : "#00A854", land ? "#334155" : "#69F0AE", 7 * dp, dp));
+                btnLand.setText("↔ Poziom");
+                btnLand.setTextColor(land ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnLand.setBackground(makeRoundedBg(land ? "#00A854" : "#1A2937", land ? "#69F0AE" : "#334155", 7 * dp, dp));
+                tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
+            }
+        };
+        btnProfA.setTextSize(13f);
+        btnProfA.setTypeface(Typeface.DEFAULT_BOLD);
+        btnProfA.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        btnProfA.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setActiveProfile(dCtx, 0);
+                syncOrientBtns.run();
+            }
+        });
+        profRow.addView(btnProfA);
+        btnProfB.setTextSize(13f);
+        btnProfB.setTypeface(Typeface.DEFAULT_BOLD);
+        btnProfB.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pblp.leftMargin = Math.round(8 * dp);
+        btnProfB.setLayoutParams(pblp);
+        btnProfB.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setActiveProfile(dCtx, 1);
+                syncOrientBtns.run();
+            }
+        });
+        profRow.addView(btnProfB);
+        hudPalette.addView(profRow);
+
+        // Startup profile mode: Remember last | Always A | Always B
+        LinearLayout startProfRow = new LinearLayout(dCtx);
+        startProfRow.setOrientation(LinearLayout.HORIZONTAL);
+        startProfRow.setGravity(Gravity.CENTER_VERTICAL);
+        startProfRow.setPadding(0, Math.round(2 * dp), 0, Math.round(6 * dp));
+        TextView tvStartProf = new TextView(dCtx);
+        tvStartProf.setText(en ? "On startup:" : "Po starcie:");
+        tvStartProf.setTextColor(Color.parseColor("#B9EBD0"));
+        tvStartProf.setTextSize(12.5f);
+        tvStartProf.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStartProf.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        startProfRow.addView(tvStartProf);
+
+        final TextView[] spBtns = new TextView[3];
+        String[] spLbls = en ? new String[] {"Last", "A", "B"} : new String[] {"Ostatni", "A", "B"};
+        final Runnable syncSpBtns = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 3; i++) {
+                    boolean sel = (HudSlots.floatStartMode == i);
+                    spBtns[i].setTextColor(sel ? Color.WHITE : Color.parseColor("#94A3B8"));
+                    spBtns[i].setBackground(makeRoundedBg(sel ? "#00A854" : "#1A2937", sel ? "#69F0AE" : "#334155", 7 * dp, dp));
+                }
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int mode = i;
+            TextView sb = new TextView(dCtx);
+            sb.setText(spLbls[i]);
+            sb.setTextSize(12f);
+            sb.setTypeface(Typeface.DEFAULT_BOLD);
+            sb.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (i > 0) sblp.leftMargin = Math.round(6 * dp);
+            sb.setLayoutParams(sblp);
+            sb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    HudSlots.floatStartMode = mode;
+                    HudSlots.save(dCtx);
+                    syncSpBtns.run();
+                }
+            });
+            spBtns[i] = sb;
+            startProfRow.addView(sb);
+        }
+        syncSpBtns.run();
+        hudPalette.addView(startProfRow);
+
         // Orientation row ABOVE size stepper (inside the same green palette!)
         LinearLayout orientRow = new LinearLayout(dCtx);
         orientRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -390,22 +521,6 @@ public final class HudOptions {
         tvOrient.setTypeface(Typeface.DEFAULT_BOLD);
         tvOrient.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         orientRow.addView(tvOrient);
-
-        final TextView tvScale = new TextView(dCtx);
-        final TextView btnPort = new TextView(dCtx);
-        final TextView btnLand = new TextView(dCtx);
-        final Runnable syncOrientBtns = new Runnable() {
-            @Override public void run() {
-                boolean land = HudSlots.floatingLandscape;
-                btnPort.setText("↕ Pion");
-                btnPort.setTextColor(land ? Color.parseColor("#94A3B8") : Color.WHITE);
-                btnPort.setBackground(makeRoundedBg(land ? "#1A2937" : "#00A854", land ? "#334155" : "#69F0AE", 7 * dp, dp));
-                btnLand.setText("↔ Poziom");
-                btnLand.setTextColor(land ? Color.WHITE : Color.parseColor("#94A3B8"));
-                btnLand.setBackground(makeRoundedBg(land ? "#00A854" : "#1A2937", land ? "#69F0AE" : "#334155", 7 * dp, dp));
-                tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
-            }
-        };
         btnPort.setTextSize(13f);
         btnPort.setTypeface(Typeface.DEFAULT_BOLD);
         btnPort.setPadding(Math.round(12 * dp), Math.round(7 * dp), Math.round(12 * dp), Math.round(7 * dp));
@@ -678,27 +793,6 @@ public final class HudOptions {
                 }
             });
         tabHud.addView(dispCard);
-
-        // Close & release ELM button
-        tabHud.addView(makeActionTile(dCtx,
-            "⏻  Zamknij aplikację i zwolnij ELM",
-            "Zamyka Bluetooth i zatrzymuje usługę w tle",
-            "#3B1216", "#FF5252", "#FFCDD2", dp,
-            new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    dismissAll();
-                    HudOverlay.hide();
-                    HudPill.hide();
-                    CamOverlay.hide("exit");
-                    try {
-                        Intent stop = new Intent(ctx.getApplicationContext(), ObdService.class);
-                        stop.setAction(ObdService.ACTION_STOP);
-                        ctx.getApplicationContext().startService(stop);
-                    } catch (Exception ignored) {}
-                    if (ctx instanceof Activity) ((Activity) ctx).finishAndRemoveTask();
-                }
-            }
-        ));
 
         // ==================================================================
         // TAB 2: OBD (Adapter Bluetooth + Reset BT + Battery Test + Probe)

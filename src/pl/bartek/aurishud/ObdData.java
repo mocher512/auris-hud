@@ -34,9 +34,12 @@ public class ObdData {
     public volatile float icePowerKw = 0f;
     public volatile int iceTempC = -99;
     public volatile String warmupStage = "--";
+    public volatile boolean s3IdleCheckActive = false;
+    public volatile int s3IdleCheckSec = 0;
     private long s1aStartMs = 0L;
     private boolean s1aDone = false;
     private boolean s4Reached = false;
+    private long s3IdleCheckStartMs = 0L;
 
     // Electric / HV Battery
     public volatile float hvVoltageV = 0f;
@@ -197,6 +200,9 @@ public class ObdData {
         if (s4Reached) {
             if (iceTempC >= 60) {
                 warmupStage = "S4";
+                s3IdleCheckStartMs = 0L;
+                s3IdleCheckActive = false;
+                s3IdleCheckSec = 0;
                 return;
             } else {
                 s4Reached = false;
@@ -204,6 +210,9 @@ public class ObdData {
         }
 
         if (iceTempC < 40) {
+            s3IdleCheckStartMs = 0L;
+            s3IdleCheckActive = false;
+            s3IdleCheckSec = 0;
             if (iceRpm > 700 && s1aStartMs == 0L) {
                 s1aStartMs = now;
             }
@@ -219,15 +228,40 @@ public class ObdData {
             warmupStage = "S1b";
         } else if (iceTempC < 70) {
             s1aDone = true;
+            s3IdleCheckStartMs = 0L;
+            s3IdleCheckActive = false;
+            s3IdleCheckSec = 0;
             warmupStage = "S2";
         } else {
-            // iceTempC >= 70 C: S3 until idle-check completes (ICE stops at standstill / crawl <= 10 km/h;
-            // coasting ICE-off at 40-59 km/h does NOT complete Toyota Gen 3 HSD S3->S4 idle check!)
+            // iceTempC >= 70 C: S3 until true Toyota Gen 3 Idle Check completes!
+            // Real ECU Idle Check fingerprint verified in Auris logs:
+            // rpm ~950-1050 (850..1250), ign ~9-10.5 deg (5.5..12.0), load < 62%, iceKw < 3.8, hvKw > -1.5, speed <= 12
             s1aDone = true;
-            if (iceRpm < 100 && speedKmh <= 10) {
-                s4Reached = true;
-                warmupStage = "S4";
+            boolean isIdleCheckNow = (iceRpm >= 850 && iceRpm <= 1250
+                && speedKmh <= 12 && accelPedalPct < 8f
+                && iceLoadPct < 62f && icePowerKw < 3.8f && hvPowerKw > -1.5f
+                && ignTimingDeg >= 5.5f && ignTimingDeg <= 12.0f);
+            if (isIdleCheckNow) {
+                if (s3IdleCheckStartMs == 0L) s3IdleCheckStartMs = now;
+                s3IdleCheckActive = true;
+                s3IdleCheckSec = (int) ((now - s3IdleCheckStartMs) / 1000L);
+                warmupStage = "S3";
+            } else if (iceRpm < 100 && speedKmh <= 12) {
+                if (s3IdleCheckStartMs > 0L && (now - s3IdleCheckStartMs) >= 4500L) {
+                    s4Reached = true;
+                    warmupStage = "S4";
+                } else {
+                    // Rolled to a stop with ICE already off (0 -> 0 RPM): Idle Check did NOT run yet -> stay S3!
+                    warmupStage = "S3";
+                }
+                s3IdleCheckStartMs = 0L;
+                s3IdleCheckActive = false;
+                s3IdleCheckSec = 0;
             } else {
+                // Interrupted by throttle / speed / forced battery charging -> reset Idle Check timer
+                s3IdleCheckStartMs = 0L;
+                s3IdleCheckActive = false;
+                s3IdleCheckSec = 0;
                 warmupStage = "S3";
             }
         }
