@@ -809,10 +809,11 @@ public class ObdService extends Service {
                     smartFanTarget = desired;
 
                     if (elapsedPulse < 15000L) {
-                        // Equalization pulse (15s at speed >= 4 to draw air across center cells)
+                        // Quiet equalization pulse (15s: speed 2 at standstill/city <30 km/h, speed 3 while driving >=30 km/h)
                         DATA.hvFanTestPulseActive = true;
                         DATA.hvFanTestSecLeft = (int) Math.max(1, (15000L - elapsedPulse + 999L) / 1000L);
-                        int pulseSpd = Math.max(4, smartFanTarget);
+                        int basePulse = (DATA.speedKmh >= 30) ? 3 : 2;
+                        int pulseSpd = Math.max(basePulse, smartFanTarget);
                         if (now - lastFanSet > 3500) {
                             lastFanSet = now;
                             sendCmd("3081060" + pulseSpd + " 1", 1000);
@@ -828,14 +829,15 @@ public class ObdService extends Service {
                             lastFanSet = now;
                             sendCmd("3081060" + smartFanTarget + " 1", 1000);
                         }
-                        // Trigger next 15s equalization pulse every 10 minutes if fan is idle
+                        // Trigger next 15s quiet equalization pulse every 10 minutes if fan is idle
                         if (smartFanTarget == 0 && now - fanTestLastCycleMs >= 600000L) {
                             fanTestPulseStartMs = now;
                             fanTestLastCycleMs = now;
                             DATA.hvFanTestPulseActive = true;
                             DATA.hvFanTestSecLeft = 15;
                             lastFanSet = now;
-                            sendCmd("30810604 1", 1000);
+                            int basePulse = (DATA.speedKmh >= 30) ? 3 : 2;
+                            sendCmd("3081060" + basePulse + " 1", 1000);
                         }
                     }
                 } else if (DATA.hvFanManual >= 0 && DATA.hvFanManual <= 6 && (now - lastFanSet > 4000)) {
