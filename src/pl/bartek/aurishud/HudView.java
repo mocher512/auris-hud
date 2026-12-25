@@ -1525,7 +1525,11 @@ public class HudView extends View {
             if (wasLong) return true;
 
             if (topStatusRect.contains(x, y)) {
-                listener.onBtButtonClick();
+                if (ObdService.DATA.connected || HudSlots.demoMode) {
+                    listener.onTripSummaryClick();
+                } else {
+                    listener.onBtButtonClick();
+                }
                 return true;
             } else if (speedBigRect.contains(x, y)) {
                 listener.onTripSummaryClick();

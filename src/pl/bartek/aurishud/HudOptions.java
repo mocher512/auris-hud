@@ -275,6 +275,7 @@ public final class HudOptions {
 
         final Runnable updateTabs = new Runnable() {
             @Override public void run() {
+                ObdService.DATA.acLiveMonitorActive = (curTab[0] == 3);
                 for (int i = 0; i < 4; i++) {
                     boolean sel = (i == curTab[0]);
                     pages[i].setVisibility(sel ? View.VISIBLE : View.GONE);
@@ -1123,6 +1124,40 @@ public final class HudOptions {
         // ==================================================================
         tabAuto.addView(makeSectionHeader(dCtx, "KLIMATYZACJA SMART (ECU 7C4 → 7CC)", "#40C4FF", dp));
 
+        // Live ECU 7C4 A/C Telemetry Card (polled every ~1.5s while AUTO tab is open)
+        LinearLayout acLiveCard = makeDarkCard(dCtx, "#0E1C28", "#2B5678", dp);
+        acLiveCard.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
+        TextView tvAcLiveHdr = new TextView(dCtx);
+        tvAcLiveHdr.setText("📡  BIEŻĄCY ODCZYT KLIMATYZACJI (NA ŻYWO · 7C4)");
+        tvAcLiveHdr.setTextColor(Color.parseColor("#81D4FA"));
+        tvAcLiveHdr.setTextSize(12.5f);
+        tvAcLiveHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        tvAcLiveHdr.setPadding(0, 0, 0, Math.round(6 * dp));
+        acLiveCard.addView(tvAcLiveHdr);
+
+        LinearLayout acLiveRow = new LinearLayout(dCtx);
+        acLiveRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView tvAcLiveBlower = new TextView(dCtx);
+        final TextView tvAcLiveTemp = new TextView(dCtx);
+        final TextView tvAcLiveDir = new TextView(dCtx);
+        final TextView tvAcLiveComp = new TextView(dCtx);
+        TextView[] acLiveCells = { tvAcLiveBlower, tvAcLiveTemp, tvAcLiveDir, tvAcLiveComp };
+        for (int ci = 0; ci < acLiveCells.length; ci++) {
+            TextView tv = acLiveCells[ci];
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(13f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(Math.round(6 * dp), Math.round(8 * dp), Math.round(6 * dp), Math.round(8 * dp));
+            tv.setBackground(makeRoundedBg("#142636", "#254A66", 8 * dp, dp));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (ci > 0) clp.leftMargin = Math.round(6 * dp);
+            tv.setLayoutParams(clp);
+            acLiveRow.addView(tv);
+        }
+        acLiveCard.addView(acLiveRow);
+        tabAuto.addView(acLiveCard);
+
         // Card 1: Eco-Pause Blower (< threshold ICE temp)
         LinearLayout acEcoCard = makeDarkCard(dCtx, "#10202C", "#254A66", dp);
         acEcoCard.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(10 * dp));
@@ -1576,6 +1611,45 @@ public final class HudOptions {
                     String ll = d.bodyLightTime == 0 ? "15 s" : (d.bodyLightTime == 1 ? "7.5 s" : "30 s");
                     tvLightTimeVal.setText("Aktualnie: " + ll + " (kliknij, aby zmienić)");
                 }
+
+                // Live ECU 7C4 A/C panel update
+                tvAcStat.setText(d.acStatus.isEmpty() ? "Status 7C4: gotowy" : ("Status 7C4: " + d.acStatus));
+                if (!d.connected) {
+                    tvAcLiveBlower.setText("Dmuchawa\n--");
+                    tvAcLiveTemp.setText("Temp.\n--");
+                    tvAcLiveDir.setText("Nawiew\n--");
+                    tvAcLiveComp.setText("A/C · Obieg\n--");
+                } else {
+                    String blwTxt = d.acBlowerLevel < 0 ? "--" : (d.acBlowerLevel == 0 ? "WYŁ (0)" : (d.acBlowerLevel + "/31"));
+                    tvAcLiveBlower.setText("Dmuchawa\n" + blwTxt);
+                    tvAcLiveBlower.setTextColor(d.acEcoPaused ? Color.parseColor("#40C4FF")
+                        : (d.acBlowerLevel > 0 ? Color.parseColor("#7CFFB2") : Color.parseColor("#90A4AE")));
+
+                    String tmpTxt;
+                    if (d.acSetTempRaw < 0) tmpTxt = "--";
+                    else if (d.acSetTempRaw == 0) tmpTxt = "LO";
+                    else if (d.acSetTempRaw >= 0x1E) tmpTxt = "HI";
+                    else tmpTxt = String.format("%.1f°C", 15.5f + d.acSetTempRaw * 0.5f);
+                    tvAcLiveTemp.setText("Temp.\n" + tmpTxt);
+                    tvAcLiveTemp.setTextColor(d.acOverheatActive ? Color.parseColor("#FF6B6B") : Color.WHITE);
+
+                    String dirTxt;
+                    switch (d.acOutletMode) {
+                        case 0x05: dirTxt = "Szyba DEF"; break;
+                        case 0x09: dirTxt = "Nogi+Szyba"; break;
+                        case 0x11: dirTxt = "Nogi"; break;
+                        case 0x25: dirTxt = "Twarz+Nogi"; break;
+                        case 0x2F: dirTxt = "Twarz"; break;
+                        default: dirTxt = d.acOutletMode < 0 ? "--" : String.format("0x%02X", d.acOutletMode); break;
+                    }
+                    tvAcLiveDir.setText("Nawiew\n" + dirTxt);
+                    tvAcLiveDir.setTextColor(d.acOutletMode == 0x05 ? Color.parseColor("#FFCC80") : Color.WHITE);
+
+                    String acOn = d.acCompRaw < 0 ? "?" : (d.acCompRaw > 0 ? "A/C WŁ" : "A/C WYŁ");
+                    String inTxt = d.acIntakeMode == 0x13 ? "Wewn." : (d.acIntakeMode == 0x07 ? "Zewn." : "--");
+                    tvAcLiveComp.setText(acOn + "\n" + inTxt);
+                    tvAcLiveComp.setTextColor(d.acCompRaw > 0 ? Color.parseColor("#40C4FF") : Color.parseColor("#CFD8DC"));
+                }
             }
         };
 
@@ -1591,6 +1665,7 @@ public final class HudOptions {
         HudPopups.applyOverlayTypeIfNeeded(ctx, dlg);
         dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface dialog) {
+                ObdService.DATA.acLiveMonitorActive = false;
                 handler.removeCallbacks(syncTicker);
                 activeSync = null;
                 if (activeOptionsDlg == dlg) activeOptionsDlg = null;
@@ -1604,14 +1679,31 @@ public final class HudOptions {
                 }
             }
         });
+        final int[] bounds = HudPopups.computePopupBounds(ctx, isOverlay);
+        final boolean hidFloating = (bounds[4] == 1);
+        if (hidFloating) {
+            HudOverlay.setTemporarilyHidden(true);
+        }
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) {
-            int sw = dCtx.getResources().getDisplayMetrics().widthPixels;
-            int sh = dCtx.getResources().getDisplayMetrics().heightPixels;
-            int targetW = Math.min(sw - Math.round(16 * dp), Math.round(920 * dp));
-            int targetH = sh - Math.round(24 * dp);
-            w.setLayout(targetW, targetH);
+            WindowManager.LayoutParams wlp = w.getAttributes();
+            if (isOverlay && HudSlots.floatingEnabled && HudOverlay.isActive() && !hidFloating) {
+                // Dock cleanly BESIDE the floating HUD without hiding or dimming it!
+                wlp.gravity = Gravity.TOP | Gravity.LEFT;
+                wlp.x = bounds[0];
+                wlp.y = bounds[1];
+                wlp.width = bounds[2];
+                wlp.height = bounds[3];
+                wlp.dimAmount = 0.0f;
+                w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            } else {
+                int sw = dCtx.getResources().getDisplayMetrics().widthPixels;
+                int sh = dCtx.getResources().getDisplayMetrics().heightPixels;
+                wlp.width = Math.min(sw - Math.round(16 * dp), Math.round(920 * dp));
+                wlp.height = sh - Math.round(24 * dp);
+            }
+            w.setAttributes(wlp);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0xFF0D1520);
             bg.setCornerRadius(14 * dp);

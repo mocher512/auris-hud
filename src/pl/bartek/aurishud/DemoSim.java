@@ -51,6 +51,11 @@ final class DemoSim {
         d.mg1TempC = 52 + (int) (wave * 6);
         d.mg2TempC = 58 + (int) (wave * 8);
         d.hvFanSpeed = 1;
+        d.acBlowerLevel = phase <= 2 ? 12 : (phase == 10 ? 28 : 8);
+        d.acSetTempRaw = 0x0D; // 22.0°C
+        d.acOutletMode = phase == 0 ? 0x09 : (phase == 10 ? 0x2F : 0x25);
+        d.acIntakeMode = phase == 10 ? 0x13 : 0x07;
+        d.acCompRaw = phase >= 9 ? 18 : 0;
         d.fuelLevelPct = 64f;
         d.aux12vV = 14.1f;
         d.catTempC = 485 + (int) (wave * 60);

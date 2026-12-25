@@ -499,13 +499,10 @@ public final class HudOverlay extends View {
                 }
             });
         } else if (v3.hitCabin.contains(x, y)) {
-            setTemporarilyHidden(true);
-            HudOptions.show(app, redraw, 3); // Direct shortcut to AUTO tab (Smart A/C 7C4)
+            HudOptions.show(app, redraw, 3); // Direct shortcut to AUTO tab (Smart A/C 7C4) beside floating HUD
         } else if (v3.hitOpt.contains(x, y)) {
-            setTemporarilyHidden(true);
-            HudOptions.show(app, redraw);
+            HudOptions.show(app, redraw); // Opens beside floating HUD without hiding it
         } else if (v3.hitDtc.contains(x, y)) {
-            setTemporarilyHidden(true);
             if (ObdService.DATA.connected && !ObdService.DATA.dtcBusy) {
                 try { app.startService(new Intent(app, ObdService.class).setAction(ObdService.ACTION_SCAN_DTC)); } catch (Exception ignored) {}
             }
@@ -534,7 +531,7 @@ public final class HudOverlay extends View {
                     dlg.show();
                 }
             });
-        } else if (v3.hitSpeed.contains(x, y)) {
+        } else if (v3.hitSpeed.contains(x, y) || (v3.hitTop.contains(x, y) && (ObdService.DATA.connected || HudSlots.demoMode))) {
             HudPopups.showTripSummary(app, new Runnable() {
                 @Override public void run() {
                     ObdService.DATA.resetTrip();
@@ -548,7 +545,6 @@ public final class HudOverlay extends View {
                 }
             });
         } else if (v3.hitTop.contains(x, y)) {
-            setTemporarilyHidden(true);
             HudOptions.showBtPicker(app);
         }
     }

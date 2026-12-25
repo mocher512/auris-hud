@@ -107,6 +107,11 @@ public class ObdService extends Service {
         targetMac = sp.getString("mac", "");
         targetName = sp.getString("name", "");
         DATA.loggingEnabled = sp.getBoolean("log_enabled", true);
+        DATA.hvFanManual = sp.getInt("hv_fan_mode", -2);
+        if (DATA.hvFanManual == -2) {
+            fanTestLastCycleMs = System.currentTimeMillis();
+            fanTestPulseStartMs = 0L;
+        }
         LogStorage.exportLegacyLogsToDownloads(this);
         startWorker();
     }
@@ -154,8 +159,11 @@ public class ObdService extends Service {
                 DATA.dtcStatus = "Kasowanie błędów OBD...";
                 pendingDtcClear = true;
             } else if (ACTION_SET_FAN.equals(act)) {
-                int fan = intent.getIntExtra(EXTRA_FAN, -1);
+                int fan = intent.getIntExtra(EXTRA_FAN, -2);
                 DATA.hvFanManual = fan;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putInt("hv_fan_mode", fan)
+                    .apply();
                 if (fan == -2) {
                     // Start an immediate 15-second fan equalization pulse!
                     long now = System.currentTimeMillis();
@@ -1871,6 +1879,23 @@ public class ObdService extends Service {
      *   NEVER sets LO temp (safe when A/C compressor is ON). Respects panel override (Defrost 0x05 or blower >= acEcoOverrideBlower).
      */
     private void tickSmartAc(long now) {
+        // Live A/C status monitor when OPCJE -> AUTO tab is open (polls 7C4 every ~1.5s without hurting normal driving Hz)
+        if (DATA.acLiveMonitorActive && (now - acLastReadMs >= 1500L)) {
+            acLastReadMs = now;
+            if (setEcu("7C4", "7CC")) {
+                int blw = parseAcSingleByte(sendCmd("213C", 550), "613C");
+                if (blw >= 0) DATA.acBlowerLevel = blw;
+                int tmp = parseAcSingleByte(sendCmd("2129", 550), "6129");
+                if (tmp >= 0) DATA.acSetTempRaw = tmp;
+                int out = parseAcSingleByte(sendCmd("2143", 550), "6143");
+                if (out >= 0) DATA.acOutletMode = out;
+                int inM = parseAcSingleByte(sendCmd("2144", 550), "6144");
+                if (inM >= 0) DATA.acIntakeMode = inM;
+                int cmp = parseAcSingleByte(sendCmd("2149", 550), "6149");
+                if (cmp >= 0) DATA.acCompRaw = cmp;
+            }
+        }
+
         if (acTestMode == 0 && !HudSlots.acEcoEnabled && !HudSlots.acOverheatEnabled) {
             DATA.acEcoPaused = false;
             DATA.acOverheatActive = false;

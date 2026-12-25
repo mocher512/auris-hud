@@ -55,7 +55,7 @@ public class ObdData {
     public volatile int mg2TempC = -99;
     public volatile int ambTempC = -99;
     public volatile int hvFanSpeed = 0;     // 0..6 actual
-    public volatile int hvFanManual = -1;   // -1 = Auto, -2 = Periodic Test (15s every 10m), 0..6 = manual override
+    public volatile int hvFanManual = -2;   // -2 = Smart Auto-Fan (default), -1 = Auto ECU, 0..6 = manual override
     public volatile boolean hvFanTestPulseActive = false;
     public volatile int hvFanTestSecLeft = 0;
 
@@ -175,6 +175,10 @@ public class ObdData {
     // Smart A/C (ECU 7C4) live status
     public volatile int acBlowerLevel = -1;      // 213C: 0..31 (-1 unknown)
     public volatile int acOutletMode = -1;       // 2143: 0x05=DEF, 0x09=foot+def, 0x11=foot, 0x25=face+foot, 0x2F=face
+    public volatile int acSetTempRaw = -1;       // 2129: 0x00=LO, 0x1E=HI, 0x0D=22.0°C (15.5 + raw*0.5)
+    public volatile int acIntakeMode = -1;       // 2144: 0x07=fresh, 0x13=recirc
+    public volatile int acCompRaw = -1;          // 2149: >0 when A/C compressor active
+    public volatile boolean acLiveMonitorActive = false; // true while OPCJE -> AUTO tab is visible
     public volatile boolean acEcoPaused = false;
     public volatile boolean acOverheatActive = false;
     public volatile String acStatus = "";
@@ -217,9 +221,10 @@ public class ObdData {
             s1aDone = true;
             warmupStage = "S2";
         } else {
-            // iceTempC >= 70 C: S3 until idle-check completes (ICE stops at low speed/stop)
+            // iceTempC >= 70 C: S3 until idle-check completes (ICE stops at standstill / crawl <= 10 km/h;
+            // coasting ICE-off at 40-59 km/h does NOT complete Toyota Gen 3 HSD S3->S4 idle check!)
             s1aDone = true;
-            if (iceRpm < 100 && speedKmh < 60) {
+            if (iceRpm < 100 && speedKmh <= 10) {
                 s4Reached = true;
                 warmupStage = "S4";
             } else {

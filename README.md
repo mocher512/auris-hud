@@ -7,7 +7,7 @@
 **Lekki, responsywny kokpit OBD-II na Androida dla hybryd Toyoty (2ZR-FXE / eCVT)**  
 *Lightweight, high-contrast Android OBD-II cockpit for Toyota Gen 3 HSD hybrids*
 
-[![Download APK](https://img.shields.io/badge/Download%20APK-v3.6.9-00c853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/mocher512/auris-hud/raw/master/releases/AurisHUD-latest.apk)
+[![Download APK](https://img.shields.io/badge/Download%20APK-v3.7.0-00c853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/mocher512/auris-hud/raw/master/releases/AurisHUD-latest.apk)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-1e293b?style=for-the-badge&logo=android&logoColor=7cffb2)](https://github.com/mocher512/auris-hud/raw/master/releases/AurisHUD-latest.apk)
 
 </div>
@@ -16,7 +16,7 @@
 
 ## 📥 Pobieranie / Download
 
-👉 **[Pobierz gotowy plik `AurisHUD-latest.apk` (`v3.6.9`, ~600 KB)](https://github.com/mocher512/auris-hud/raw/master/releases/AurisHUD-latest.apk)**
+👉 **[Pobierz gotowy plik `AurisHUD-latest.apk` (`v3.7.0`, ~600 KB)](https://github.com/mocher512/auris-hud/raw/master/releases/AurisHUD-latest.apk)**
 
 > **Instalacja / Install:** Pobierz `.apk` na telefon lub radio samochodowe z Androidem, zezwól na instalację z nieznanych źródeł i sparuj adapter OBD-II Bluetooth (zalecane: **OBDLink LX/MX+**, **vLinker MC+/BM+**, **ELM327 v1.5**).  
 > *W trybie bez auta możesz od razu włączyć **Tryb Demo** w `OPCJE → HUD`.*
