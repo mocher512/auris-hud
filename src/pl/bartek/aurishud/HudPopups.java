@@ -301,10 +301,9 @@ public final class HudPopups {
             }
         };
         sv.setBackgroundColor(0xFF0E141D);
-        sv.setFillViewport(fullFill);
+        sv.setFillViewport(false);
         sv.addView(content, new ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT,
-            fullFill ? ScrollView.LayoutParams.MATCH_PARENT : ScrollView.LayoutParams.WRAP_CONTENT));
+            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         final AlertDialog dlg = new AlertDialog.Builder(dlgCtx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
             .setView(sv)
             .create();
@@ -338,7 +337,7 @@ public final class HudPopups {
                 wlp.y = b[1];
             }
             wlp.width = b[2];
-            wlp.height = (fullFill && isOverlay) ? b[3] : WindowManager.LayoutParams.WRAP_CONTENT;
+            wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             wlp.dimAmount = hidFloating ? 0.35f : 0.0f;
             if (!hidFloating) {
                 w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -901,7 +900,7 @@ public final class HudPopups {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.bottomMargin = dp(act, wide ? 10 : 6);
             row.setLayoutParams(rlp);
 
@@ -911,7 +910,7 @@ public final class HudPopups {
                 LinearLayout tile = new LinearLayout(act);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER_HORIZONTAL);
-                tile.setPadding(dp(act, wide ? 12 : 8), dp(act, wide ? 10 : 7), dp(act, wide ? 12 : 8), dp(act, wide ? 10 : 7));
+                tile.setPadding(dp(act, wide ? 12 : 8), dp(act, wide ? 14 : 9), dp(act, wide ? 12 : 8), dp(act, wide ? 14 : 9));
                 tile.setBackground(box(0xFF141C27, 0xFF243244, dp(act, 12), dp(act, 1)));
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
                 if (c < cols - 1) tlp.rightMargin = dp(act, wide ? 10 : 6);
@@ -939,9 +938,10 @@ public final class HudPopups {
                 vl.setTextSize(valSp);
                 vl.setTypeface(Typeface.DEFAULT_BOLD);
                 vl.setGravity(Gravity.CENTER);
+                vl.setPadding(0, dp(act, wide ? 6 : 3), 0, dp(act, wide ? 6 : 3));
                 applyTnum(vl);
                 vl.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
                 tile.addView(vl);
                 vals[idx] = vl;
 
