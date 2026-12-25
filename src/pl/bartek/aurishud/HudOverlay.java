@@ -516,8 +516,9 @@ public final class HudOverlay extends View {
     }
 
     private void handleTapOrDoubleTap(final float x, final float y) {
-        // Double-tap on top status, speed, or coach bar toggles Profile A <-> Profile B!
-        boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitSpeed.contains(x, y) || v3.hitCoach.contains(x, y);
+        // Double-tap on top status, speed, state word, or coach bar toggles Profile A <-> Profile B!
+        boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitSpeed.contains(x, y)
+            || v3.hitWord.contains(x, y) || v3.hitCoach.contains(x, y);
         long now = System.currentTimeMillis();
         if (isZoomZone && (now - lastTapMs) < 450L
                 && Math.hypot(x - lastTapX, y - lastTapY) < 120f) {
@@ -625,7 +626,8 @@ public final class HudOverlay extends View {
                     dlg.show();
                 }
             });
-        } else if (v3.hitSpeed.contains(x, y) || (v3.hitTop.contains(x, y) && (ObdService.DATA.connected || HudSlots.demoMode))) {
+        } else if (v3.hitSpeed.contains(x, y) || v3.hitWord.contains(x, y)
+                || (v3.hitTop.contains(x, y) && (ObdService.DATA.connected || HudSlots.demoMode))) {
             HudPopups.showTripSummary(app, new Runnable() {
                 @Override public void run() {
                     ObdService.DATA.resetTrip();

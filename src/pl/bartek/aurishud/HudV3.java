@@ -48,6 +48,7 @@ final class HudV3 {
     // Hit areas in SCREEN pixels (filled on every draw)
     final RectF hitTop = new RectF();
     final RectF hitSpeed = new RectF();
+    final RectF hitWord = new RectF();
     final RectF hitCoach = new RectF();
     final RectF hitRpm = new RectF();
     final RectF hitPower = new RectF();
@@ -479,11 +480,12 @@ final class HudV3 {
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 18f : 22f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
-        setHitC(hitCoach, frameX1, r2Top, ix2 - Math.max(rightW + 8f, 62f), r2Bot);
+        setHitC(hitWord, frameX1, r2Top, ix2 - Math.max(rightW + 8f, 62f), r2Bot);
 
         // Row 3: Thick Coach Bar filling bottom of frame (keeps economizer visible during warm-up & overheat!)
         float barTop = r2Bot + 8f, barBot = botY - 10f;
         drawCoachArea(c, ix1, ix2, barTop, barBot, d, b, live);
+        setHitC(hitCoach, frameX1, barTop, frameX2, barBot);
 
         // 3. Right telemetry panel (4 clickable numerical slots on LEFT + 85px Battery with Mini-Economizer on RIGHT)
         roundBox(c, rightX1, topY, rightX2, botY, 12f, CARD, CARD_BD, 1.5f);
@@ -688,7 +690,7 @@ final class HudV3 {
             float wordSize = fit(wStr, wordMax, b.pal == GREY ? 19f : 23f, tfBlack);
             text(c, wStr, ix1, r2Cy + wordSize * 0.36f, wordSize, b.pal[2], Paint.Align.LEFT, tfBlack);
         }
-        setHitC(hitCoach, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
+        setHitC(hitWord, x1, r2Top, ix2 - Math.max(rightW + 8f, 64f), r2Bot);
 
         // ===== ROW 3: Exact 50/50 split of 272px band (136px upper / 136px lower) with original 43px buttons! =====
         float extraH = Math.max(0f, (y2 - y1) - 272f);
