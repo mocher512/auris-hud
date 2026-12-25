@@ -519,8 +519,8 @@ public final class HudOverlay extends View {
         // Double-tap on top status, speed, or coach bar toggles Profile A <-> Profile B!
         boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitSpeed.contains(x, y) || v3.hitCoach.contains(x, y);
         long now = System.currentTimeMillis();
-        if (isZoomZone && (now - lastTapMs) < 320L
-                && Math.hypot(x - lastTapX, y - lastTapY) < 80f) {
+        if (isZoomZone && (now - lastTapMs) < 450L
+                && Math.hypot(x - lastTapX, y - lastTapY) < 120f) {
             if (pendingSingleTap != null) {
                 h.removeCallbacks(pendingSingleTap);
                 pendingSingleTap = null;
@@ -539,7 +539,7 @@ public final class HudOverlay extends View {
                     handleTap(x, y);
                 }
             };
-            h.postDelayed(pendingSingleTap, 280L);
+            h.postDelayed(pendingSingleTap, 340L);
         } else {
             handleTap(x, y);
         }
