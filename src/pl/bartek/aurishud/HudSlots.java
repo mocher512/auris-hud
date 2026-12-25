@@ -113,6 +113,7 @@ public final class HudSlots {
     public static volatile int tempSource = TEMP_ICE;
     public static volatile boolean floatingEnabled = true;
     public static volatile boolean floatingLandscape = false;
+    public static volatile boolean floatingHideButtons = false;
     /** Floating overlay startup profile: 0 = remember last, 1 = always Profile A, 2 = always Profile B. */
     public static volatile int floatStartMode = 0;
     public static volatile boolean oledProtect = false;

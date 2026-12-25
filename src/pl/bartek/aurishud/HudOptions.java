@@ -415,6 +415,8 @@ public final class HudOptions {
         final TextView tvScale = new TextView(dCtx);
         final TextView btnPort = new TextView(dCtx);
         final TextView btnLand = new TextView(dCtx);
+        final TextView btnBtnsShow = new TextView(dCtx);
+        final TextView btnBtnsHide = new TextView(dCtx);
         final Runnable syncOrientBtns = new Runnable() {
             @Override public void run() {
                 int ap = HudOverlay.getActiveProfile(dCtx);
@@ -431,6 +433,13 @@ public final class HudOptions {
                 btnLand.setText("↔ Poziom");
                 btnLand.setTextColor(land ? Color.WHITE : Color.parseColor("#94A3B8"));
                 btnLand.setBackground(makeRoundedBg(land ? "#00A854" : "#1A2937", land ? "#69F0AE" : "#334155", 7 * dp, dp));
+                boolean noBtn = HudSlots.floatingHideButtons;
+                btnBtnsShow.setText(en ? "Visible" : "Widoczne");
+                btnBtnsShow.setTextColor(noBtn ? Color.parseColor("#94A3B8") : Color.WHITE);
+                btnBtnsShow.setBackground(makeRoundedBg(noBtn ? "#1A2937" : "#00A854", noBtn ? "#334155" : "#69F0AE", 7 * dp, dp));
+                btnBtnsHide.setText(en ? "Hidden" : "Ukryte");
+                btnBtnsHide.setTextColor(noBtn ? Color.WHITE : Color.parseColor("#94A3B8"));
+                btnBtnsHide.setBackground(makeRoundedBg(noBtn ? "#00A854" : "#1A2937", noBtn ? "#69F0AE" : "#334155", 7 * dp, dp));
                 tvScale.setText("Rozmiar: " + HudOverlay.getScalePct(dCtx) + "%");
             }
         };
@@ -547,6 +556,54 @@ public final class HudOptions {
         });
         orientRow.addView(btnLand);
         hudPalette.addView(orientRow);
+
+        // Per-profile Hide Buttons (OPCJE/DTC/LOG) toggle
+        LinearLayout hideBtnRow = new LinearLayout(dCtx);
+        hideBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        hideBtnRow.setGravity(Gravity.CENTER_VERTICAL);
+        hideBtnRow.setPadding(0, Math.round(2 * dp), 0, Math.round(6 * dp));
+        LinearLayout hbLblCol = new LinearLayout(dCtx);
+        hbLblCol.setOrientation(LinearLayout.VERTICAL);
+        hbLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvHb = new TextView(dCtx);
+        tvHb.setText(en ? "Buttons (OPT/DTC/LOG):" : "Przyciski (OPCJE/DTC/LOG):");
+        tvHb.setTextColor(Color.parseColor("#E2F7EC"));
+        tvHb.setTextSize(13f);
+        tvHb.setTypeface(Typeface.DEFAULT_BOLD);
+        hbLblCol.addView(tvHb);
+        TextView tvHbSub = new TextView(dCtx);
+        tvHbSub.setText(en ? "When hidden: long-press speed to open Options" : "Gdy ukryte: przytrzymaj prędkość → OPCJE");
+        tvHbSub.setTextColor(Color.parseColor("#94D8B8"));
+        tvHbSub.setTextSize(10.5f);
+        hbLblCol.addView(tvHbSub);
+        hideBtnRow.addView(hbLblCol);
+
+        btnBtnsShow.setTextSize(12.5f);
+        btnBtnsShow.setTypeface(Typeface.DEFAULT_BOLD);
+        btnBtnsShow.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnBtnsShow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setHideButtons(dCtx, false);
+                syncOrientBtns.run();
+            }
+        });
+        hideBtnRow.addView(btnBtnsShow);
+
+        btnBtnsHide.setTextSize(12.5f);
+        btnBtnsHide.setTypeface(Typeface.DEFAULT_BOLD);
+        btnBtnsHide.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        LinearLayout.LayoutParams hblp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hblp.leftMargin = Math.round(6 * dp);
+        btnBtnsHide.setLayoutParams(hblp);
+        btnBtnsHide.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudOverlay.setHideButtons(dCtx, true);
+                syncOrientBtns.run();
+            }
+        });
+        hideBtnRow.addView(btnBtnsHide);
+        hudPalette.addView(hideBtnRow);
 
         // Size stepper BELOW orientation (inside the same green palette!)
         LinearLayout scaleRow = new LinearLayout(dCtx);

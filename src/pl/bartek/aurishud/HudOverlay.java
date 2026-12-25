@@ -49,6 +49,21 @@ public final class HudOverlay extends View {
     private long lastTapMs = 0L;
     private float lastTapX = 0f, lastTapY = 0f;
     private Runnable pendingSingleTap = null;
+    private boolean longPressFired = false;
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override public void run() {
+            if (moved || resizing) return;
+            longPressFired = true;
+            if (pendingSingleTap != null) {
+                h.removeCallbacks(pendingSingleTap);
+                pendingSingleTap = null;
+            }
+            Context app = getContext().getApplicationContext();
+            HudOptions.show(app, new Runnable() {
+                @Override public void run() { postInvalidate(); }
+            });
+        }
+    };
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -170,8 +185,15 @@ public final class HudOverlay extends View {
         }
     }
 
+    private static float aspectRatioFor(boolean landscape, boolean hideBtns) {
+        if (landscape) {
+            return hideBtns ? (336f / 175f) : (390f / 175f);
+        }
+        return hideBtns ? (HudV3.COMPACT_W / (HudV3.COMPACT_H - 48f)) : (HudV3.COMPACT_W / HudV3.COMPACT_H);
+    }
+
     private static float aspectRatioFor(boolean landscape) {
-        return landscape ? (390f / 175f) : (HudV3.COMPACT_W / HudV3.COMPACT_H);
+        return aspectRatioFor(landscape, HudSlots.floatingHideButtons);
     }
 
     private static float aspectRatio() {
@@ -226,6 +248,10 @@ public final class HudOverlay extends View {
         return prof == 0 && HudSlots.floatingLandscape;
     }
 
+    private static boolean loadProfileNoBtn(SharedPreferences p, int prof) {
+        return p.getBoolean(pKey(prof, "nobtn"), false);
+    }
+
     private static int loadProfileW(Context ctx, SharedPreferences p, int prof, boolean land) {
         int defW;
         if (prof == 1 && !p.contains(pKey(1, "w"))) {
@@ -277,6 +303,7 @@ public final class HudOverlay extends View {
         sp.edit()
             .putInt("active_profile", activeProfile)
             .putBoolean(pKey(activeProfile, "land"), HudSlots.floatingLandscape)
+            .putBoolean(pKey(activeProfile, "nobtn"), HudSlots.floatingHideButtons)
             .putInt(pKey(activeProfile, "w"), lp.width)
             .putInt(pKey(activeProfile, "x"), lp.x)
             .putInt(pKey(activeProfile, "y"), lp.y)
@@ -296,10 +323,12 @@ public final class HudOverlay extends View {
     private void applyProfile(Context app, int prof) {
         activeProfile = (prof == 1) ? 1 : 0;
         boolean land = loadProfileLand(sp, activeProfile);
+        boolean noBtn = loadProfileNoBtn(sp, activeProfile);
         HudSlots.floatingLandscape = land;
+        HudSlots.floatingHideButtons = noBtn;
         HudSlots.save(app);
         int w = loadProfileW(app, sp, activeProfile, land);
-        int hPx = Math.round(w / aspectRatioFor(land));
+        int hPx = Math.round(w / aspectRatioFor(land, noBtn));
         DisplayMetrics dm = app.getResources().getDisplayMetrics();
         int px = clampX(loadProfileX(app, sp, activeProfile, w), w, dm.widthPixels);
         int py = clampY(loadProfileY(app, sp, activeProfile, hPx), hPx, dm.heightPixels);
@@ -311,6 +340,28 @@ public final class HudOverlay extends View {
         try { wm.updateViewLayout(this, lp); } catch (Exception ignored) {}
         syncDockedCamera(app);
         invalidate();
+    }
+
+    public static void setHideButtons(Context ctx, boolean hide) {
+        Context app = ctx.getApplicationContext();
+        int prof = getActiveProfile(app);
+        HudSlots.floatingHideButtons = hide;
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putBoolean(pKey(prof, "nobtn"), hide).apply();
+        if (instance != null && wm != null && lp != null) {
+            boolean land = HudSlots.floatingLandscape;
+            DisplayMetrics dm = app.getResources().getDisplayMetrics();
+            int w = Math.max(minWidthPxFor(app, land), Math.min(maxWidthPxFor(app, land), lp.width));
+            int hPx = Math.round(w / aspectRatioFor(land, hide));
+            lp.width = w;
+            lp.height = hPx;
+            lp.x = clampX(lp.x, w, dm.widthPixels);
+            lp.y = clampY(lp.y, hPx, dm.heightPixels);
+            instance.saveCurrentProfile();
+            try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
+            syncDockedCamera(instance.getContext());
+            instance.invalidate();
+        }
     }
 
     public static void setLandscape(Context ctx, boolean landscape) {
@@ -396,9 +447,11 @@ public final class HudOverlay extends View {
             else startProf = v.sp.getInt("active_profile", 0);
             v.activeProfile = (startProf == 1) ? 1 : 0;
             boolean land = loadProfileLand(v.sp, v.activeProfile);
+            boolean noBtn = loadProfileNoBtn(v.sp, v.activeProfile);
             HudSlots.floatingLandscape = land;
+            HudSlots.floatingHideButtons = noBtn;
             int w = loadProfileW(app, v.sp, v.activeProfile, land);
-            int hPx = Math.round(w / aspectRatioFor(land));
+            int hPx = Math.round(w / aspectRatioFor(land, noBtn));
             lp = new WindowManager.LayoutParams(
                 w, hPx,
                 Build.VERSION.SDK_INT >= 26
@@ -476,12 +529,20 @@ public final class HudOverlay extends View {
                 moved = false;
                 float corner = Math.max(32f, Math.min(getWidth(), getHeight()) * 0.24f);
                 resizing = (e.getX() >= getWidth() - corner && e.getY() >= getHeight() - corner);
+                longPressFired = false;
+                h.removeCallbacks(longPressRunnable);
+                if (!resizing && (v3.hitSpeed.contains(e.getX(), e.getY()) || v3.hitWord.contains(e.getX(), e.getY()) || v3.hitTop.contains(e.getX(), e.getY()))) {
+                    h.postDelayed(longPressRunnable, 550L);
+                }
                 if (resizing) invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 int dx = (int) (e.getRawX() - downX);
                 int dy = (int) (e.getRawY() - downY);
-                if (!moved && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) moved = true;
+                if (!moved && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+                    moved = true;
+                    h.removeCallbacks(longPressRunnable);
+                }
                 if (moved) {
                     if (resizing) {
                         int minW = minWidthPx(getContext());
@@ -507,6 +568,11 @@ public final class HudOverlay extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                h.removeCallbacks(longPressRunnable);
+                if (longPressFired) {
+                    longPressFired = false;
+                    return true;
+                }
                 if (resizing) {
                     resizing = false;
                     saveCurrentProfile();

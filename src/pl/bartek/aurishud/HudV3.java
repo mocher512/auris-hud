@@ -332,9 +332,10 @@ final class HudV3 {
      * Right: battery icon (SOC%, temp, fan) + 3 clickable telemetry slots (power, fuel, temp).
      */
     void drawCompactLandscape(Canvas c, int w, int h, ObdData d, boolean transparentOuter) {
+        final boolean hideBtns = transparentOuter && HudSlots.floatingHideButtons;
         final float baseH = 175f;
         float aspect = (float) w / (float) h;
-        final float landW = Math.max(380f, Math.min(460f, baseH * aspect));
+        final float landW = Math.max(hideBtns ? 336f : 380f, Math.min(460f, baseH * aspect));
         float s = Math.min(w / landW, h / baseH);
         final float landH = transparentOuter ? baseH : Math.max(baseH, Math.min(280f, h / s));
         scale = s;
@@ -362,17 +363,23 @@ final class HudV3 {
         float pad = 5f, gap = 5f;
         float topY = pad, botY = landH - pad;
 
-        // 1. Vertical control buttons: OPCJE / DTC / LOG (Left by default, or Right when buttonsAltSide is ON)
-        float btnW = 48f;
-        float btnX1, btnX2, remX1, remX2;
-        if (HudSlots.buttonsAltSide) {
-            btnX1 = landW - pad - btnW; btnX2 = landW - pad;
-            remX1 = pad; remX2 = btnX1 - gap;
+        // 1. Vertical control buttons: OPCJE / DTC / LOG (optional in floating profile!)
+        float remX1, remX2;
+        if (hideBtns) {
+            remX1 = pad; remX2 = landW - pad;
+            hitOpt.setEmpty(); hitDtc.setEmpty(); hitLog.setEmpty();
         } else {
-            btnX1 = pad; btnX2 = pad + btnW;
-            remX1 = btnX2 + gap; remX2 = landW - pad;
+            float btnW = 48f;
+            float btnX1, btnX2;
+            if (HudSlots.buttonsAltSide) {
+                btnX1 = landW - pad - btnW; btnX2 = landW - pad;
+                remX1 = pad; remX2 = btnX1 - gap;
+            } else {
+                btnX1 = pad; btnX2 = pad + btnW;
+                remX1 = btnX2 + gap; remX2 = landW - pad;
+            }
+            drawButtons3Vertical(c, btnX1, topY, btnX2, botY, d);
         }
-        drawButtons3Vertical(c, btnX1, topY, btnX2, botY, d);
 
         // Split remaining width: 50% colored coaching frame (left), 50% telemetry panel (right)
         float remW = remX2 - remX1 - gap;
@@ -515,8 +522,10 @@ final class HudV3 {
 
     /** Compact v4 cockpit (logical 195 x 330+, stretches coach bar to fill full screen height in normal mode). */
     void drawCompact(Canvas c, int w, int h, ObdData d, boolean transparentOuter) {
-        float s = Math.min(w / COMPACT_W, h / COMPACT_H);
-        float effH = transparentOuter ? COMPACT_H : Math.max(COMPACT_H, Math.min(540f, h / s));
+        final boolean hideBtns = transparentOuter && HudSlots.floatingHideButtons;
+        final float baseCompactH = hideBtns ? (COMPACT_H - 48f) : COMPACT_H;
+        float s = Math.min(w / COMPACT_W, h / baseCompactH);
+        float effH = transparentOuter ? baseCompactH : Math.max(baseCompactH, Math.min(540f, h / s));
         scale = s;
         float drawW = COMPACT_W * s;
         float drawH = effH * s;
@@ -541,18 +550,22 @@ final class HudV3 {
         }
 
         float pad = 5f, gap = 5f, btnH = 43f;
-        float bandTop, bandBot, botTop, botBot;
-        if (HudSlots.buttonsAltSide) {
-            botTop = pad; botBot = pad + btnH;
-            bandTop = botBot + gap; bandBot = effH - pad;
-        } else {
-            bandTop = pad; bandBot = effH - pad - gap - btnH;
-            botTop = bandBot + gap; botBot = effH - pad;
-        }
-
         Band b = computeBand(d);
-        drawBandCompact(c, pad, bandTop, COMPACT_W - pad, bandBot, d, b, flash);
-        drawButtons3(c, pad, botTop, COMPACT_W - pad, botBot, d);
+        if (hideBtns) {
+            hitOpt.setEmpty(); hitDtc.setEmpty(); hitLog.setEmpty();
+            drawBandCompact(c, pad, pad, COMPACT_W - pad, effH - pad, d, b, flash);
+        } else {
+            float bandTop, bandBot, botTop, botBot;
+            if (HudSlots.buttonsAltSide) {
+                botTop = pad; botBot = pad + btnH;
+                bandTop = botBot + gap; bandBot = effH - pad;
+            } else {
+                bandTop = pad; bandBot = effH - pad - gap - btnH;
+                botTop = bandBot + gap; botBot = effH - pad;
+            }
+            drawBandCompact(c, pad, bandTop, COMPACT_W - pad, bandBot, d, b, flash);
+            drawButtons3(c, pad, botTop, COMPACT_W - pad, botBot, d);
+        }
         if (HudSlots.oledProtect) {
             drawOledDots(c, COMPACT_W, effH, now);
         }
