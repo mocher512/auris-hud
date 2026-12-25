@@ -139,6 +139,8 @@ public final class HudSlots {
     public static volatile boolean ecoShowEta = true;
     /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
     public static volatile int btStartDelaySec = 5;
+    /** Auto BT stack (gocsdk_8800) restart interval in minutes when ELM stays silent (0=off, 1..15, default 1). */
+    public static volatile int btResetCooldownMin = 1;
     /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
     public static volatile float fuelCalib = 1.00f;
     // Smart A/C (ECU 7C4) control
@@ -191,6 +193,7 @@ public final class HudSlots {
         ecoSlots[1] = sp.getInt("eco_slot1", ecoShowFuel ? (CAT_FUEL + FUEL_INST) : -1);
         ecoSlots[2] = sp.getInt("eco_slot2", ecoShowEta ? (CAT_PWR + PWR_ETA_AUTO) : -1);
         btStartDelaySec = sp.getInt("bt_start_delay", 5);
+        btResetCooldownMin = sp.getInt("bt_reset_min", 1);
         fuelCalib = sp.getFloat("fuel_calib", 1.00f);
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
         acEcoMaxIceTempC = sp.getInt("ac_eco_max_c", 55);
@@ -239,6 +242,7 @@ public final class HudSlots {
             .putInt("eco_slot1", ecoSlots[1])
             .putInt("eco_slot2", ecoSlots[2])
             .putInt("bt_start_delay", btStartDelaySec)
+            .putInt("bt_reset_min", btResetCooldownMin)
             .putFloat("fuel_calib", fuelCalib)
             .putBoolean("ac_eco_en", acEcoEnabled)
             .putInt("ac_eco_max_c", acEcoMaxIceTempC)

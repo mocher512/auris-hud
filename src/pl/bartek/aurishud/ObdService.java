@@ -358,13 +358,13 @@ public class ObdService extends Service {
                 // Socket opened but ELM is silent: typical hung gocsdk SPP channel on K2401.
                 initFailStreak++;
                 elmLog("ELM milczy po otwarciu gniazda (" + initFailStreak + "×)");
-                // After ~90 s (6×) of continuous silence on the radio, gocsdk_8800 is stuck in
-                // "spp Connected / spp 5 not connected". Allow automatic stack restart at most
-                // once every 3 minutes (>=6 instead of ==6 so it can recover after cooldown too!).
+                // After ~45-55 s (4×) of continuous silence on the radio, gocsdk_8800 is stuck in
+                // "spp Connected / spp 5 not connected". Auto-restart full gocsdk_8800 with user-configurable cooldown.
                 long nowMs = System.currentTimeMillis();
-                if (isRadio && initFailStreak >= 6 && (nowMs - lastStackResetMs) > 180000L) {
+                long cdMs = HudSlots.btResetCooldownMin * 60000L;
+                if (isRadio && HudSlots.btResetCooldownMin > 0 && initFailStreak >= 4 && (nowMs - lastStackResetMs) >= cdMs) {
                     initFailStreak = 0;
-                    restartBtStack("auto: ELM milczy 6× (~90s)");
+                    restartBtStack("auto: ELM milczy 4× (co " + HudSlots.btResetCooldownMin + " min)");
                     continue;
                 }
                 DATA.statusText = "Łączę z ELM... (" + initFailStreak + ")";

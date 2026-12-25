@@ -905,6 +905,63 @@ public final class HudOptions {
         });
         btDelayRow.addView(btnBtPlus);
         btDelayCard.addView(btDelayRow);
+
+        // Configurable auto BT stack reset interval (0 = OFF, 1..15 min, default 1 min)
+        btDelayCard.addView(makeDivider(dCtx, dp));
+        LinearLayout btRstRow = new LinearLayout(dCtx);
+        btRstRow.setOrientation(LinearLayout.HORIZONTAL);
+        btRstRow.setGravity(Gravity.CENTER_VERTICAL);
+        btRstRow.setPadding(0, Math.round(6 * dp), 0, 0);
+        LinearLayout btRstLblCol = new LinearLayout(dCtx);
+        btRstLblCol.setOrientation(LinearLayout.VERTICAL);
+        btRstLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView tvBtRst = new TextView(dCtx);
+        tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+        tvBtRst.setTextColor(Color.WHITE);
+        tvBtRst.setTextSize(14f);
+        tvBtRst.setTypeface(Typeface.DEFAULT_BOLD);
+        btRstLblCol.addView(tvBtRst);
+        TextView tvBtRstSub = new TextView(dCtx);
+        tvBtRstSub.setText("Pełny restart gocsdk_8800, gdy ELM milczy (0 = wył., domyślnie 1 min)");
+        tvBtRstSub.setTextColor(Color.parseColor("#90A4AE"));
+        tvBtRstSub.setTextSize(11f);
+        btRstLblCol.addView(tvBtRstSub);
+        btRstRow.addView(btRstLblCol);
+        TextView btnRstM = new TextView(dCtx);
+        btnRstM.setText(" −1 ");
+        btnRstM.setTextColor(Color.WHITE);
+        btnRstM.setTextSize(15f);
+        btnRstM.setTypeface(Typeface.DEFAULT_BOLD);
+        btnRstM.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnRstM.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        btnRstM.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.btResetCooldownMin = Math.max(0, HudSlots.btResetCooldownMin - 1);
+                HudSlots.save(ctx);
+                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+            }
+        });
+        btRstRow.addView(btnRstM);
+        TextView btnRstP = new TextView(dCtx);
+        btnRstP.setText(" +1 ");
+        btnRstP.setTextColor(Color.WHITE);
+        btnRstP.setTextSize(15f);
+        btnRstP.setTypeface(Typeface.DEFAULT_BOLD);
+        btnRstP.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnRstP.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        LinearLayout.LayoutParams brpLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        brpLp.leftMargin = Math.round(6 * dp);
+        btnRstP.setLayoutParams(brpLp);
+        btnRstP.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.btResetCooldownMin = Math.min(15, HudSlots.btResetCooldownMin + 1);
+                HudSlots.save(ctx);
+                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+            }
+        });
+        btRstRow.addView(btnRstP);
+        btDelayCard.addView(btRstRow);
         tabObd.addView(btDelayCard);
 
         // Fuel consumption calibration multiplier (0.85 .. 1.20)
