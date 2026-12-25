@@ -359,10 +359,10 @@ public class ObdService extends Service {
                 initFailStreak++;
                 elmLog("ELM milczy po otwarciu gniazda (" + initFailStreak + "×)");
                 // After ~90 s (6×) of continuous silence on the radio, gocsdk_8800 is stuck in
-                // "spp Connected / spp 5 not connected". Allow at most ONE automatic child-only
-                // stack restart per 10 min so it never loops during wireless AA handshakes.
+                // "spp Connected / spp 5 not connected". Allow automatic stack restart at most
+                // once every 3 minutes (>=6 instead of ==6 so it can recover after cooldown too!).
                 long nowMs = System.currentTimeMillis();
-                if (isRadio && initFailStreak == 6 && (nowMs - lastStackResetMs) > 600000L) {
+                if (isRadio && initFailStreak >= 6 && (nowMs - lastStackResetMs) > 180000L) {
                     initFailStreak = 0;
                     restartBtStack("auto: ELM milczy 6× (~90s)");
                     continue;
@@ -1816,15 +1816,14 @@ public class ObdService extends Service {
         android.util.Log.i("AurisRAW", "--- batch done, adapter restored ---");
     }
 
-    /** Restarts the K2401 Bluetooth stack child process (gocsdk_8800) via local ADB. No-op on phones. */
+    /** Restarts the K2401 Bluetooth stack (both parent + child gocsdk_8800 so init respawns it cleanly). No-op on phones. */
     private void restartBtStack(String reason) {
         lastStackResetMs = System.currentTimeMillis();
         DATA.statusText = "Reset stosu BT radia...";
         elmLog("Restart stosu BT (" + reason + ")");
         boolean ok = LocalAdb.runShell(
-            "P=$(ps -ef | grep gocsdk_8800 | grep -v grep | awk '$3 != 1 {print $2}'); "
-            + "[ -z \"$P\" ] && P=$(pidof gocsdk_8800); "
-            + "for p in $P; do kill -9 $p; done");
+            "pkill -9 gocsdk_8800 2>/dev/null || killall -9 gocsdk_8800 2>/dev/null || "
+            + "for p in $(pidof gocsdk_8800); do kill -9 $p; done");
         elmLog(ok ? "Restart gocsdk_8800 wysłany (czekam 10s)" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
         sleepMs(ok ? 10000 : 1500);
     }
