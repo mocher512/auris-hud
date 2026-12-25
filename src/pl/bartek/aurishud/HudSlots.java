@@ -85,6 +85,7 @@ public final class HudSlots {
     public static final int DIAG_HV_AMP = 67;
     public static final int DIAG_HV_VOLT = 68;
     public static final int DIAG_REGEN_PCT = 69;
+    public static final int DIAG_THROTTLE = 70;
 
     /** Unified 4 left-hand slots (default: Wheel Nm, ICE kW, Avg L/100, ICE Temp). */
     public static final int[] leftSlots = {
@@ -144,6 +145,8 @@ public final class HudSlots {
     public static volatile int btResetCooldownMin = 1;
     /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
     public static volatile float fuelCalib = 1.00f;
+    /** Fuel tank capacity in liters (30..70 L, default 45 L for Auris/Prius Gen 3). */
+    public static volatile int tankCapL = 45;
     // Smart A/C (ECU 7C4) control
     public static volatile boolean acEcoEnabled = false;
     public static volatile int acEcoMaxIceTempC = 55;
@@ -204,6 +207,7 @@ public final class HudSlots {
         }
         btResetCooldownMin = sp.getInt("bt_reset_min", 1);
         fuelCalib = sp.getFloat("fuel_calib", 1.00f);
+        tankCapL = Math.max(30, Math.min(70, sp.getInt("tank_cap_l", 45)));
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
         acEcoMaxIceTempC = sp.getInt("ac_eco_max_c", 55);
         acEcoOverrideBlower = sp.getInt("ac_eco_ovr_blw", 30);
@@ -256,6 +260,7 @@ public final class HudSlots {
             .putInt("bt_start_delay", btStartDelaySec)
             .putInt("bt_reset_min", btResetCooldownMin)
             .putFloat("fuel_calib", fuelCalib)
+            .putInt("tank_cap_l", tankCapL)
             .putBoolean("ac_eco_en", acEcoEnabled)
             .putInt("ac_eco_max_c", acEcoMaxIceTempC)
             .putInt("ac_eco_ovr_blw", acEcoOverrideBlower)
@@ -314,8 +319,8 @@ public final class HudSlots {
     }
 
     public static float mg1Kw(ObdData d) {
-        // Mechanical/electrical shaft power: + = generating/charging, - = motoring
-        return -(d.mg1TrqNm * d.mg1Rpm) / 9549.3f;
+        // Unified mechanical sign convention (same as MG2): + = motoring (adding torque/power), - = generating (absorbing power from ICE shaft)
+        return (d.mg1TrqNm * d.mg1Rpm) / 9549.3f;
     }
 
     public static float mg2Kw(ObdData d) {
@@ -413,6 +418,7 @@ public final class HudSlots {
             case DIAG_LTFT:      return "LTFT %";
             case DIAG_LOAD:      return en ? "Load %" : "Obciąż. %";
             case DIAG_PEDAL:     return en ? "Pedal %" : "Gaz %";
+            case DIAG_THROTTLE:  return en ? "Throttle %" : "Przep. %";
             case DIAG_HV_AMP:    return en ? "HV Amp" : "Prąd HV";
             case DIAG_HV_VOLT:   return en ? "HV Volt" : "Napięcie";
             case DIAG_REGEN_PCT: return en ? "Regen %" : "Reku %";
@@ -452,8 +458,8 @@ public final class HudSlots {
             case CAT_PWR + PWR_MG1_HP:
                 return new String[] { "Generator / Rozrusznik MG1",
                     "Maszyna elektryczna sprzężona z kołem słonecznym PSD. Odpala ICE, reguluje jego obroty (eCVT) i generuje prąd dla MG2/baterii.\n\n"
-                    + "• Wartość dodatnia (+) = generowanie prądu; ujemna (−) = praca silnikowa (kręcenie ICE / overdrive).\n"
-                    + "• Typowe wartości: 0..+25 kW podczas przyspieszania na benzynie." };
+                    + "• Wartość ujemna (−) = odbiera moc z wału ICE i generuje prąd; dodatnia (+) = praca silnikowa (kręcenie ICE / overdrive).\n"
+                    + "• Typowe wartości: 0..−25 kW podczas jazdy/ładowania na benzynie." };
             case CAT_PWR + PWR_MG2_NM:
             case CAT_PWR + PWR_MG2_KW:
             case CAT_PWR + PWR_MG2_HP:
@@ -618,8 +624,8 @@ public final class HudSlots {
             case CAT_PWR + PWR_MG1_HP:
                 return new String[] { "Generator / Starter MG1",
                     "Electric machine coupled to the PSD sun gear. Starts ICE, controls engine RPM (eCVT), and generates power for MG2/HV battery.\n\n"
-                    + "• Positive (+) = generating electricity; negative (−) = motoring (cranking ICE / overdrive).\n"
-                    + "• Typical values: 0..+25 kW during normal petrol acceleration." };
+                    + "• Negative (−) = generating electricity (absorbing power from ICE); positive (+) = motoring (cranking ICE / overdrive).\n"
+                    + "• Typical values: 0..−25 kW during petrol drive / charging." };
             case CAT_PWR + PWR_MG2_NM:
             case CAT_PWR + PWR_MG2_KW:
             case CAT_PWR + PWR_MG2_HP:

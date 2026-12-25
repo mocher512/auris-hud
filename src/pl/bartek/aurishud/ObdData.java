@@ -28,7 +28,8 @@ public class ObdData {
     public volatile int speedKmh = 0;
     public volatile int iceRpm = 0;
     public volatile float iceLoadPct = 0f;
-    public volatile float accelPedalPct = 0f;
+    public volatile float accelPedalPct = 0f; // Real accelerator pedal (7E2 2101 byte A, 0..100%)
+    public volatile float throttlePct = 0f;   // ICE throttle butterfly position (7E0 0111, 0..100%)
     public volatile float ignTimingDeg = 0f;
     public volatile float mafGs = 0f;
     public volatile float icePowerKw = 0f;
@@ -123,7 +124,8 @@ public class ObdData {
     public volatile long tripTotalMs = 0;
     public volatile long tripEvMs = 0;
     public volatile int tripEvPct = 0;
-    public volatile float fuelLevelPct = -1f;    // OBD 012F: 0..100% (-1 unknown, Auris TS tank = 45 L)
+    public volatile float fuelLevelPct = -1f;    // OBD/7C0 fuel level % (-1 unknown)
+    public volatile float fuelLiters = -1f;      // Direct liters from 7C0 2129 (0.5 L steps, -1 unknown)
     // Live CAN cluster telemetry (verified on Auris Gen 3: 0x611 ODO, 0x614 Trip A, 0x615 Trip B, 0x61A Cluster Avg) + 7E0 0131
     public volatile int canOdoKm = -1;
     public volatile float canTripAKm = -1f;

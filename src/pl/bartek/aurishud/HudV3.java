@@ -1166,6 +1166,9 @@ final class HudV3 {
                 case HudSlots.DIAG_PEDAL:
                     out[0] = "G"; out[1] = String.valueOf(Math.round(d.accelPedalPct));
                     out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
+                case HudSlots.DIAG_THROTTLE:
+                    out[0] = "P"; out[1] = String.valueOf(Math.round(d.throttlePct));
+                    out[2] = "%"; out[3] = "99"; out[4] = "%"; break;
                 case HudSlots.DIAG_HV_AMP:
                     float a = -d.hvCurrentA;
                     out[1] = (a > 0.5f ? "+" : (a < -0.5f ? "−" : "")) + Math.round(Math.abs(a));
@@ -1214,16 +1217,21 @@ final class HudV3 {
                     out[1] = tAvg > 0.1 ? fmtFuel(tAvg) : "--";
                     out[2] = "BAK"; out[3] = "19,9"; out[4] = "BAK"; break;
                 }
-                case HudSlots.FUEL_TANK_L:
-                    out[1] = d.fuelLevelPct >= 0f ? String.format("%.1f", d.fuelLevelPct * 0.45f) : "--";
+                case HudSlots.FUEL_TANK_L: {
+                    float lit = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                    out[1] = lit >= 0f ? String.format("%.1f", lit) : "--";
                     out[2] = "L"; out[3] = "45,0"; out[4] = "L"; break;
-                case HudSlots.FUEL_TANK_PCT:
-                    out[1] = d.fuelLevelPct >= 0f ? String.valueOf(Math.round(d.fuelLevelPct)) : "--";
+                }
+                case HudSlots.FUEL_TANK_PCT: {
+                    float pctVal = d.canFuelRaw >= 0 ? (d.canFuelRaw / 2.55f) : d.fuelLevelPct;
+                    out[1] = pctVal >= 0f ? String.valueOf(Math.round(pctVal)) : "--";
                     out[2] = "%"; out[3] = "100"; out[4] = "%"; break;
+                }
                 case HudSlots.FUEL_RANGE_KM: {
-                    if (d.fuelLevelPct >= 0f) {
-                        float lit = d.fuelLevelPct * 0.45f;
-                        float refAvg = d.avgFuelL100 > 2.0f ? d.avgFuelL100 : 5.5f;
+                    float lit = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                    if (lit >= 0f) {
+                        double tAvg = HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 0.0;
+                        float refAvg = tAvg > 2.0 ? (float) tAvg : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : 5.5f);
                         out[1] = String.valueOf(Math.round((lit / Math.max(2.5f, refAvg)) * 100f));
                     } else out[1] = "--";
                     out[2] = "km"; out[3] = "888"; out[4] = "km"; break;
@@ -1472,6 +1480,14 @@ final class HudV3 {
                     col = d.accelPedalPct >= 60f ? AMBER[2] : TXT;
                 }
                 break;
+            case HudSlots.DIAG_THROTTLE:
+                ico = "🔧"; unit = "PRZEP";
+                if (live) {
+                    int tv = Math.round(d.throttlePct);
+                    valStr = tv >= 100 ? "MAX" : (tv + "%");
+                    col = d.throttlePct >= 60f ? AMBER[2] : TXT;
+                }
+                break;
             case HudSlots.DIAG_HV_AMP:
                 ico = "🔋"; unit = "A";
                 if (live) {
@@ -1657,27 +1673,35 @@ final class HudV3 {
                 break;
             case HudSlots.FUEL_TANK_L:
                 ico = "⛽"; unit = "L";
-                if (live && d.fuelLevelPct >= 0f) {
-                    float lit = d.fuelLevelPct * 0.45f;
-                    valStr = String.format("%.1f", lit);
-                    col = d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? AMBER[2] : BLUE[2]);
+                if (live) {
+                    float lit = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                    if (lit >= 0f) {
+                        valStr = String.format("%.1f", lit);
+                        col = d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? AMBER[2] : BLUE[2]);
+                    } else { col = LBL; }
                 } else { col = LBL; }
                 break;
             case HudSlots.FUEL_TANK_PCT:
                 ico = "⛽"; unit = "BAK%";
-                if (live && d.fuelLevelPct >= 0f) {
-                    valStr = Math.round(d.fuelLevelPct) + "%";
-                    col = d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? AMBER[2] : BLUE[2]);
+                if (live) {
+                    float pctVal = d.canFuelRaw >= 0 ? (d.canFuelRaw / 2.55f) : d.fuelLevelPct;
+                    if (pctVal >= 0f) {
+                        valStr = Math.round(pctVal) + "%";
+                        col = pctVal < 15f ? 0xFFFF6B6B : (pctVal < 28f ? AMBER[2] : BLUE[2]);
+                    } else { col = LBL; }
                 } else { col = LBL; }
                 break;
             case HudSlots.FUEL_RANGE_KM:
                 ico = "🛣"; unit = "km";
-                if (live && d.fuelLevelPct >= 0f) {
-                    float lit = d.fuelLevelPct * 0.45f;
-                    float refAvg = d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (HudSlots.tankDistKm > 2.0 ? (float)((HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0) : 5.5f);
-                    int rng = Math.round((lit / Math.max(2.5f, refAvg)) * 100f);
-                    valStr = String.valueOf(rng);
-                    col = rng < 80 ? 0xFFFF6B6B : (rng < 160 ? AMBER[2] : TXT);
+                if (live) {
+                    float lit = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                    if (lit >= 0f) {
+                        double tAvg = HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 0.0;
+                        float refAvg = tAvg > 2.0 ? (float) tAvg : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : 5.5f);
+                        int rng = Math.round((lit / Math.max(2.5f, refAvg)) * 100f);
+                        valStr = String.valueOf(rng);
+                        col = rng < 80 ? 0xFFFF6B6B : (rng < 160 ? AMBER[2] : TXT);
+                    } else { col = LBL; }
                 } else { col = LBL; }
                 break;
             case HudSlots.FUEL_BSFC:

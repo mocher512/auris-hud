@@ -1034,14 +1034,14 @@ public final class HudPopups {
                     subs[3].setText(en ? "ICE efficiency" : "Sprawność ICE");
                 }
 
-                // Tile 4: Poziom paliwa (liters BIG + % & CAN 0x612 candidate underneath)
-                if (d.fuelLevelPct >= 0f) {
-                    float liters = d.fuelLevelPct * 0.45f;
+                // Tile 4: Poziom paliwa (direct liters BIG + CAN 0x612 % underneath)
+                float liters = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                if (liters >= 0f) {
                     vals[4].setText(String.format("%.1f L", liters));
                     vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
                     String canPctTag = d.canFuelRaw >= 0
                         ? String.format(" · CAN %.0f%%", (d.canFuelRaw * 100f) / 255f) : "";
-                    subs[4].setText(String.format("%.0f%% z 45 L%s", d.fuelLevelPct, canPctTag));
+                    subs[4].setText(String.format("%.0f%% z %d L%s", d.fuelLevelPct, HudSlots.tankCapL, canPctTag));
                 } else {
                     vals[4].setText("--");
                     vals[4].setTextColor(0xFF8FA3B3);
@@ -1049,8 +1049,7 @@ public final class HudPopups {
                 }
 
                 // Tile 5: Zasięg (our own real range BIG + factory cluster range underneath)
-                if (d.fuelLevelPct >= 0f) {
-                    float liters = d.fuelLevelPct * 0.45f;
+                if (liters >= 0f) {
                     double tAvgForRng = HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0
                         : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (d.canClusterAvgL100 > 1.5f ? d.canClusterAvgL100 * HudSlots.fuelCalib : 5.5));
                     int realRangeKm = Math.round((float) ((liters / Math.max(2.5, tAvgForRng)) * 100.0));
@@ -1503,14 +1502,14 @@ public final class HudPopups {
         final TextView[] tSubs = new TextView[tIds.length];
         buildMetricGrid(act, pages[2], 4, tIds, tNames, tTiles, tVals, tSubs, wide ? 30f : 23f, targetIsEco, slotIdx, onChanged);
 
-        // ---- PAGE 3: DIAG (10 tiles: 3 rows in wide [4+4+2], 4 compact rows in portrait [3+3+3+1]) ----
+        // ---- PAGE 3: DIAG (11 tiles: Gas Pedal + ICE Throttle separate!) ----
         final int[] dIds = {
             HudSlots.DIAG_IGN, HudSlots.DIAG_AUX12V, HudSlots.DIAG_EGR, HudSlots.DIAG_STFT, HudSlots.DIAG_LTFT,
-            HudSlots.DIAG_LOAD, HudSlots.DIAG_PEDAL, HudSlots.DIAG_HV_AMP, HudSlots.DIAG_HV_VOLT, HudSlots.DIAG_REGEN_PCT
+            HudSlots.DIAG_LOAD, HudSlots.DIAG_PEDAL, HudSlots.DIAG_THROTTLE, HudSlots.DIAG_HV_AMP, HudSlots.DIAG_HV_VOLT, HudSlots.DIAG_REGEN_PCT
         };
         final String[] dNames = en
-            ? new String[] { "@PLUG:Ignition", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Load", "🦶 Pedal", "🔋 HV Amp", "⚡ HV Volt", "♻ Regen" }
-            : new String[] { "@PLUG:Zapłon", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
+            ? new String[] { "@PLUG:Ignition", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Load", "🦶 Pedal", "🔧 Throttle", "🔋 HV Amp", "⚡ HV Volt", "♻ Regen" }
+            : new String[] { "@PLUG:Zapłon", "🔋 12V Aux", "♻ EGR", "💧 STFT", "💧 LTFT", "⚙ Obciąż.", "🦶 Gaz", "🔧 Przepust.", "🔋 Prąd HV", "⚡ Napięcie", "♻ Ham.reku" };
         final LinearLayout[] dTiles = new LinearLayout[dIds.length];
         final TextView[] dVals = new TextView[dIds.length];
         final TextView[] dSubs = new TextView[dIds.length];
@@ -1599,17 +1598,18 @@ public final class HudPopups {
                 boolean perKm = d.speedKmh >= 3 || !iceOn;
                 float inst = (perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh) * HudSlots.fuelCalib;
                 double tAvg = HudSlots.tankDistKm > 0.2 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 0.0;
-                float lit = d.fuelLevelPct >= 0f ? d.fuelLevelPct * 0.45f : -1f;
-                float refAvg = d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (tAvg > 2.0 ? (float) tAvg : 5.5f);
+                float lit = d.fuelLiters >= 0f ? d.fuelLiters : (d.fuelLevelPct >= 0f ? (d.fuelLevelPct / 100f) * HudSlots.tankCapL : -1f);
+                float refAvg = tAvg > 2.0 ? (float) tAvg : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : 5.5f);
                 int rng = lit >= 0f ? Math.round((lit / Math.max(2.5f, refAvg)) * 100f) : -1;
                 float eta = HudSlots.avgEtaPct(d);
+                float pctCan = d.canFuelRaw >= 0 ? (d.canFuelRaw / 2.55f) : d.fuelLevelPct;
 
-                fVals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--"); fSubs[0].setText("L/100");
-                fVals[1].setText(tAvg > 0.1 ? String.format("%.1f", tAvg) : "--"); fSubs[1].setText(String.format("L/100 · %.0f km", HudSlots.tankDistKm));
-                fVals[2].setText(String.format("%.1f", inst)); fSubs[2].setText(perKm ? "L/100" : "L/h");
-                fVals[3].setText(lit >= 0f ? String.format("%.1f L", lit) : "--"); fSubs[3].setText(en ? "of 45 L" : "z 45 L");
-                fVals[4].setText(d.fuelLevelPct >= 0f ? Math.round(d.fuelLevelPct) + "%" : "--"); fSubs[4].setText("012F");
-                fVals[5].setText(rng >= 0 ? (rng + " km") : "--"); fSubs[5].setText(en ? "estimated" : "szacowany");
+                fVals[0].setText(d.avgFuelL100 > 0.05f ? HudV3.fmtFuel(d.avgFuelL100) : "--"); fSubs[0].setText("L/100");
+                fVals[1].setText(tAvg > 0.1 ? HudV3.fmtFuel(tAvg) : "--"); fSubs[1].setText(String.format("L/100 · %.0f km", HudSlots.tankDistKm));
+                fVals[2].setText(HudV3.fmtFuel(inst)); fSubs[2].setText(perKm ? "L/100" : "L/h");
+                fVals[3].setText(lit >= 0f ? String.format("%.1f L", lit) : "--"); fSubs[3].setText((en ? "of " : "z ") + HudSlots.tankCapL + " L");
+                fVals[4].setText(pctCan >= 0f ? Math.round(pctCan) + "%" : "--"); fSubs[4].setText(d.canFuelRaw >= 0 ? "CAN 612" : "7C0 2129");
+                fVals[5].setText(rng >= 0 ? (rng + " km") : "--"); fSubs[5].setText(en ? "real range" : "realny");
                 fVals[6].setText(d.instantBsfcGkwh > 100f ? String.valueOf(Math.round(d.instantBsfcGkwh)) : "--"); fSubs[6].setText("g/kWh");
                 fVals[7].setText(eta > 1f ? (Math.round(eta) + "%") : "--"); fSubs[7].setText(en ? "ICE efficiency" : "sprawność ICE");
                 fVals[8].setText(HudSlots.evTimePct(d) + "%"); fSubs[8].setText((d.tripEvMs / 60000L) + " min EV");
@@ -1642,11 +1642,12 @@ public final class HudPopups {
                 dVals[3].setText(String.format("%+.1f%%", d.stftPct)); dSubs[3].setText(en ? "short trim" : "krótka kor.");
                 dVals[4].setText(String.format("%+.1f%%", d.ltftPct)); dSubs[4].setText(en ? "long trim" : "długa kor.");
                 dVals[5].setText(Math.round(d.iceLoadPct) + "%"); dSubs[5].setText(en ? "ICE load" : "obciąż. ICE");
-                dVals[6].setText(Math.round(d.accelPedalPct) + "%"); dSubs[6].setText(en ? "throttle" : "pedał gazu");
-                dVals[7].setText(String.format("%+.0f A", -d.hvCurrentA)); dSubs[7].setText(en ? "HV current" : "prąd HV");
-                dVals[8].setText(d.hvVoltageV > 50f ? (Math.round(d.hvVoltageV) + " V") : "--"); dSubs[8].setText(en ? "HV voltage" : "napięcie HV");
+                dVals[6].setText(Math.round(d.accelPedalPct) + "%"); dSubs[6].setText(en ? "gas pedal" : "pedał gazu");
+                dVals[7].setText(Math.round(d.throttlePct) + "%"); dSubs[7].setText(en ? "ICE throttle" : "przepustnica");
+                dVals[8].setText(String.format("%+.0f A", -d.hvCurrentA)); dSubs[8].setText(en ? "HV current" : "prąd HV");
+                dVals[9].setText(d.hvVoltageV > 50f ? (Math.round(d.hvVoltageV) + " V") : "--"); dSubs[9].setText(en ? "HV voltage" : "napięcie HV");
                 int rp = d.sessionBrakesTotal > 0 ? Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal) : -1;
-                dVals[9].setText(rp >= 0 ? (rp + "%") : "--"); dSubs[9].setText(d.sessionBrakesTotal + (en ? " brakes" : " hamowań"));
+                dVals[10].setText(rp >= 0 ? (rp + "%") : "--"); dSubs[10].setText(d.sessionBrakesTotal + (en ? " brakes" : " hamowań"));
                 for (int i = 0; i < dIds.length; i++) {
                     String ot = (dIds[i] == selId) ? null : usedElsewhereTag(dIds[i], targetIsEco, slotIdx);
                     if (dIds[i] == selId) dSubs[i].setText(targetIsEco ? "✓ EKO" : "✓ SLOT");

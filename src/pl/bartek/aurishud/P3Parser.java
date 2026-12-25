@@ -122,12 +122,11 @@ public class P3Parser {
                 }
                 i += 2;
             } else if (pid == 0x11 && i < p.length) {
-                // Throttle position (0x11) fallback: Toyota idle ~15%, WOT ~85%
-                float rawPct = p[i] / 2.55f;
-                d.accelPedalPct = Math.max(0f, Math.min(100f, (rawPct - 15.0f) * 1.45f));
+                // ICE Throttle butterfly position (0x11): keep separate from real accelerator pedal (7E2 2101)
+                d.throttlePct = Math.max(0f, Math.min(100f, p[i] / 2.55f));
                 i += 1;
             } else if (pid == 0x49 && i < p.length) {
-                // Accelerator Pedal Position D: Toyota Gen 3 idle ~15.5% raw, WOT ~80% raw -> scale to 0..100%
+                // Accelerator Pedal Position D (fallback if ECU supports 0149)
                 float rawPct = p[i] / 2.55f;
                 d.accelPedalPct = Math.max(0f, Math.min(100f, (rawPct - 15.5f) * 1.55f));
                 i += 1;
@@ -170,7 +169,8 @@ public class P3Parser {
      */
     public static void parse7E2_2101(int[] p, ObdData d) {
         if (p == null || p.length < 24 || p[0] != 0x61 || p[1] != 0x01) return;
-        // HA uses 1-based index after 61 01 -> payload[2] is b[1], payload[5] is b[4], payload[23] is b[22]
+        // HA uses 1-based index after 61 01 -> payload[2] is A (real accelerator pedal 0..100%), payload[5] is ambient temp, payload[23] is SOC
+        d.accelPedalPct = Math.max(0f, Math.min(100f, p[2] / 2.55f));
         int ambRaw = p[5];
         if (ambRaw < 200) {
             d.ambTempC = ambRaw - 40;

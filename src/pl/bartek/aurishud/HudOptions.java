@@ -1073,6 +1073,58 @@ public final class HudOptions {
         fcCard.addView(fcRow);
         tabObd.addView(fcCard);
 
+        // Configurable Fuel Tank Capacity (30..70 L, default 45 L for Auris/Prius Gen 3)
+        LinearLayout tcCard = makeDarkCard(dCtx, "#131C28", "#2B3D54", dp);
+        tcCard.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(14 * dp), Math.round(10 * dp));
+        LinearLayout tcRow = new LinearLayout(dCtx);
+        tcRow.setOrientation(LinearLayout.HORIZONTAL);
+        tcRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tcLblCol = new LinearLayout(dCtx);
+        tcLblCol.setOrientation(LinearLayout.VERTICAL);
+        tcLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView tvTc = new TextView(dCtx);
+        tvTc.setText("🛢  Pojemność baku: " + HudSlots.tankCapL + " L");
+        tvTc.setTextColor(Color.WHITE);
+        tvTc.setTextSize(14f);
+        tvTc.setTypeface(Typeface.DEFAULT_BOLD);
+        tcLblCol.addView(tvTc);
+        TextView tvTcSub = new TextView(dCtx);
+        tvTcSub.setText("Dla innych hybryd Toyoty (30–70 L, dom. 45 L Auris/Prius)");
+        tvTcSub.setTextColor(Color.parseColor("#90A4AE"));
+        tvTcSub.setTextSize(11f);
+        tcLblCol.addView(tvTcSub);
+        tcRow.addView(tcLblCol);
+        TextView btnTcM = new TextView(dCtx);
+        btnTcM.setText(" − "); btnTcM.setTextColor(Color.WHITE); btnTcM.setTextSize(15f); btnTcM.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTcM.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnTcM.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        btnTcM.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.tankCapL = Math.max(30, HudSlots.tankCapL - 1);
+                HudSlots.save(ctx);
+                tvTc.setText("🛢  Pojemność baku: " + HudSlots.tankCapL + " L");
+            }
+        });
+        tcRow.addView(btnTcM);
+        TextView btnTcP = new TextView(dCtx);
+        btnTcP.setText(" + "); btnTcP.setTextColor(Color.WHITE); btnTcP.setTextSize(15f); btnTcP.setTypeface(Typeface.DEFAULT_BOLD);
+        btnTcP.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnTcP.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
+        LinearLayout.LayoutParams tcpLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tcpLp.leftMargin = Math.round(6 * dp);
+        btnTcP.setLayoutParams(tcpLp);
+        btnTcP.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HudSlots.tankCapL = Math.min(70, HudSlots.tankCapL + 1);
+                HudSlots.save(ctx);
+                tvTc.setText("🛢  Pojemność baku: " + HudSlots.tankCapL + " L");
+            }
+        });
+        tcRow.addView(btnTcP);
+        tcCard.addView(tcRow);
+        tabObd.addView(tcCard);
+
         // ==================================================================
         // TAB 3: RADIO (Auto-start ZLINK5 + Split-screen width chips + Old HA)
         // ==================================================================

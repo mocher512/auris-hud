@@ -635,25 +635,29 @@ public class ObdService extends Service {
                 if (now - lastFuelLvl > 20000L) {
                     lastFuelLvl = now;
                     float pct = -1f;
-                    // On Auris Gen 3, 7E0 012F returns NO DATA; real fuel level is on Combination Meter 7C0 -> 2129 (A * 0.5 L / 45 L)
+                    // On Auris Gen 3, 7E0 012F returns NO DATA; real fuel level is on Combination Meter 7C0 -> 2129 (A * 0.5 L)
                     if (setEcu("7C0", "7C8")) {
                         int fl7c0 = parseAcSingleByte(sendCmd("2129 1", 800), "6129");
-                        if (fl7c0 >= 0 && fl7c0 <= 100) {
+                        if (fl7c0 >= 0 && fl7c0 <= 140) {
                             float liters = fl7c0 * 0.5f;
-                            pct = Math.max(0f, Math.min(100f, (liters / 45.0f) * 100f));
+                            DATA.fuelLiters = liters;
+                            pct = Math.max(0f, Math.min(100f, (liters / Math.max(20f, (float) HudSlots.tankCapL)) * 100f));
                         }
                     }
                     setEcu("7E0", "7E8");
                     if (pct < 0f) {
                         int flByte = parseAcSingleByte(sendCmd("012F 1", 700), "412F");
-                        if (flByte >= 0 && flByte <= 255) pct = (flByte * 100f) / 255f;
+                        if (flByte >= 0 && flByte <= 255) {
+                            pct = (flByte * 100f) / 255f;
+                            DATA.fuelLiters = (pct / 100f) * HudSlots.tankCapL;
+                        }
                     }
                     if (pct >= 0f) {
                         DATA.fuelLevelPct = pct;
                         if (!DATA.refuelPending && HudSlots.lastFuelPct >= 0f && pct >= HudSlots.lastFuelPct + 10f) {
                             DATA.refuelOldPct = HudSlots.lastFuelPct;
                             DATA.refuelNewPct = pct;
-                            DATA.refuelAddedLiters = Math.max(0f, (pct - HudSlots.lastFuelPct) * 0.45f);
+                            DATA.refuelAddedLiters = Math.max(0f, ((pct - HudSlots.lastFuelPct) / 100f) * HudSlots.tankCapL);
                             DATA.refuelPending = true;
                             DATA.refuelDetected = true;
                         } else if (!DATA.refuelPending && (HudSlots.lastFuelPct < 0f || DATA.speedKmh < 5 || Math.abs(pct - HudSlots.lastFuelPct) < 8f)) {
