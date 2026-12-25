@@ -2114,15 +2114,15 @@ public final class HudPopups {
         TextView title = new TextView(dCtx);
         title.setText(en ? "🔋 HV Battery — 14 Blocks" : "🔋 Bateria HV — 14 bloków");
         title.setTextColor(0xFFF8FAFC);
-        title.setTextSize(14f);
+        title.setTextSize(18f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         hdr.addView(title);
 
         final TextView badgeDelta = new TextView(dCtx);
-        badgeDelta.setTextSize(11f);
+        badgeDelta.setTextSize(14.5f);
         badgeDelta.setTypeface(Typeface.DEFAULT_BOLD);
-        badgeDelta.setPadding(dp(dCtx, 8), dp(dCtx, 3), dp(dCtx, 8), dp(dCtx, 3));
+        badgeDelta.setPadding(dp(dCtx, 10), dp(dCtx, 4), dp(dCtx, 10), dp(dCtx, 4));
         hdr.addView(badgeDelta);
         root.addView(hdr);
 
@@ -2141,23 +2141,23 @@ public final class HudPopups {
             LinearLayout k = new LinearLayout(dCtx);
             k.setOrientation(LinearLayout.VERTICAL);
             k.setGravity(Gravity.CENTER);
-            k.setPadding(dp(dCtx, 4), dp(dCtx, 6), dp(dCtx, 4), dp(dCtx, 6));
-            k.setBackground(box(0xFF141E2B, 0xFF223042, dp(dCtx, 8), dp(dCtx, 1)));
+            k.setPadding(dp(dCtx, 6), dp(dCtx, 8), dp(dCtx, 6), dp(dCtx, 8));
+            k.setBackground(box(0xFF141E2B, 0xFF223042, dp(dCtx, 10), dp(dCtx, 1)));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) ilp.leftMargin = dp(dCtx, 5);
+            if (i > 0) ilp.leftMargin = dp(dCtx, 6);
             k.setLayoutParams(ilp);
 
             TextView l = new TextView(dCtx);
             l.setText(kpiLbls[i]);
-            l.setTextColor(0xFF8FA3B3);
-            l.setTextSize(9.5f);
+            l.setTextColor(0xFF94A3B8);
+            l.setTextSize(12f);
             l.setTypeface(Typeface.DEFAULT_BOLD);
             k.addView(l);
 
             TextView v = new TextView(dCtx);
             v.setText("--");
             v.setTextColor(0xFFF1F5F9);
-            v.setTextSize(13.5f);
+            v.setTextSize(24f);
             v.setTypeface(Typeface.DEFAULT_BOLD);
             k.addView(v);
             kpiVals[i] = v;
@@ -2172,16 +2172,16 @@ public final class HudPopups {
 
             @Override protected void onMeasure(int wSpec, int hSpec) {
                 int w = MeasureSpec.getSize(wSpec);
-                setMeasuredDimension(w, dp(dCtx, 198));
+                setMeasuredDimension(w, dp(dCtx, 310));
             }
 
             @Override protected void onDraw(Canvas c) {
                 ObdData d = ObdService.DATA;
                 float w = getWidth(), h = getHeight();
-                float colGap = dp(dCtx, 10);
+                float colGap = dp(dCtx, 14);
                 float colW = (w - colGap) * 0.5f;
                 float rowH = h / 7f;
-                float barH = Math.min(dp(dCtx, 12), rowH * 0.48f);
+                float barH = Math.min(dp(dCtx, 16), rowH * 0.48f);
 
                 float minV = 99f, maxV = 0f;
                 boolean hasBlocks = false;
@@ -2194,7 +2194,7 @@ public final class HudPopups {
                 }
                 if (!hasBlocks) {
                     pt.setColor(0xFF94A3B8);
-                    pt.setTextSize(dp(dCtx, 12));
+                    pt.setTextSize(dp(dCtx, 16));
                     pt.setTextAlign(Paint.Align.CENTER);
                     pt.setTypeface(Typeface.DEFAULT_BOLD);
                     String msg = d.connected
@@ -2230,35 +2230,37 @@ public final class HudPopups {
                     }
 
                     pt.setTypeface(Typeface.MONOSPACE);
-                    pt.setTextSize(dp(dCtx, 10));
+                    pt.setTextSize(dp(dCtx, 14));
                     pt.setTextAlign(Paint.Align.LEFT);
                     pt.setColor(0xFF94A3B8);
-                    c.drawText(String.format("B%02d", i + 1), x0, cy + dp(dCtx, 3), pt);
+                    c.drawText(String.format("B%02d", i + 1), x0, cy + dp(dCtx, 5), pt);
 
-                    float irW = dp(dCtx, 25);
-                    float vW = dp(dCtx, 34);
-                    float trackX1 = x0 + dp(dCtx, 24);
-                    float trackX2 = x0 + colW - vW - irW - dp(dCtx, 4);
+                    float irW = dp(dCtx, 42);
+                    float vW = dp(dCtx, 56);
+                    float trackX1 = x0 + dp(dCtx, 36);
+                    float trackX2 = x0 + colW - vW - irW - dp(dCtx, 6);
 
-                    r.set(trackX1, cy - barH * 0.5f, trackX2, cy + barH * 0.5f);
-                    pf.setColor(0xFF16202C);
-                    c.drawRoundRect(r, dp(dCtx, 3), dp(dCtx, 3), pf);
+                    if (trackX2 > trackX1 + dp(dCtx, 16)) {
+                        r.set(trackX1, cy - barH * 0.5f, trackX2, cy + barH * 0.5f);
+                        pf.setColor(0xFF16202C);
+                        c.drawRoundRect(r, dp(dCtx, 4), dp(dCtx, 4), pf);
 
-                    float frac = Math.max(0.12f, Math.min(1f, (bv - scaleMin) / scaleSpan));
-                    r.set(trackX1, cy - barH * 0.5f, trackX1 + (trackX2 - trackX1) * frac, cy + barH * 0.5f);
-                    pf.setColor(barCol);
-                    c.drawRoundRect(r, dp(dCtx, 3), dp(dCtx, 3), pf);
+                        float frac = Math.max(0.12f, Math.min(1f, (bv - scaleMin) / scaleSpan));
+                        r.set(trackX1, cy - barH * 0.5f, trackX1 + (trackX2 - trackX1) * frac, cy + barH * 0.5f);
+                        pf.setColor(barCol);
+                        c.drawRoundRect(r, dp(dCtx, 4), dp(dCtx, 4), pf);
+                    }
 
                     pt.setTypeface(Typeface.DEFAULT_BOLD);
-                    pt.setTextSize(dp(dCtx, 10));
+                    pt.setTextSize(dp(dCtx, 17));
                     pt.setTextAlign(Paint.Align.RIGHT);
                     pt.setColor(txtCol);
-                    c.drawText(String.format("%.2f", bv), x0 + colW - irW - dp(dCtx, 2), cy + dp(dCtx, 3), pt);
+                    c.drawText(String.format("%.2f", bv), x0 + colW - irW - dp(dCtx, 4), cy + dp(dCtx, 6), pt);
 
-                    pt.setTypeface(Typeface.DEFAULT);
-                    pt.setTextSize(dp(dCtx, 8));
-                    pt.setColor(0xFF8FA3B3);
-                    c.drawText(ir > 0 ? (ir + "mΩ") : "--", x0 + colW, cy + dp(dCtx, 3), pt);
+                    pt.setTypeface(Typeface.DEFAULT_BOLD);
+                    pt.setTextSize(dp(dCtx, 13));
+                    pt.setColor(0xFF94A3B8);
+                    c.drawText(ir > 0 ? (ir + "mΩ") : "--", x0 + colW, cy + dp(dCtx, 5), pt);
                 }
             }
         };
@@ -2268,8 +2270,8 @@ public final class HudPopups {
         legend.setText(en
             ? "🔵 MAX   🟢 OK (≤0.09V)   🟡 Weaker   🔴 Weakest (MIN)"
             : "🔵 MAX   🟢 OK (≤0.09V)   🟡 Słabszy   🔴 Najsłabszy (MIN)");
-        legend.setTextColor(0xFF8FA3B3);
-        legend.setTextSize(10f);
+        legend.setTextColor(0xFF94A3B8);
+        legend.setTextSize(12.5f);
         legend.setGravity(Gravity.CENTER);
         legend.setPadding(0, dp(dCtx, 6), 0, dp(dCtx, 4));
         root.addView(legend);

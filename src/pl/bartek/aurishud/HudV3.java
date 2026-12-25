@@ -856,7 +856,7 @@ final class HudV3 {
         }
         drawTurbineFan(c, bx2 - 18f, btCy, 14.5f, d);
 
-        // 4. Bottom strip: Ambient + Cabin/Intake Temp
+        // 4. Bottom strip: Ambient + Eco A/C crossed-out fan indicator + Cabin/Intake Temp
         pFill.setColor(0x20FFFFFF);
         c.drawRect(bx1 + 5f, divY2, bx2 - 5f, divY2 + 1f, pFill);
         float ambCy = (divY2 + r4Bot) * 0.5f + 4.0f;
@@ -864,6 +864,25 @@ final class HudV3 {
         String inVal = (live && d.hvIntakeTempC > -90) ? (d.hvIntakeTempC + "°") : "--";
         int inCol = (live && d.hvIntakeTempC >= 35) ? AMBER[2] : SUB;
         text(c, ambTxt, bx1 + 3.5f, ambCy, 11.5f, (live && d.ambTempC < 4) ? BLUE[2] : SUB, Paint.Align.LEFT, tfBold);
+        // Center crossed-out 3-blade fan icon showing 3 Eco A/C states (hold strip to toggle ON/OFF!):
+        //   Active override (acEcoPaused) = amber fan + red slash
+        //   Enabled / armed (acEcoEnabled) = green fan + green slash
+        //   Disabled = dim grey crossed-out fan
+        float fanCx = (bx1 + bx2) * 0.5f - 2f;
+        float fanCy = (divY2 + r4Bot) * 0.5f;
+        int ecoFanCol = d.acEcoPaused ? 0xFFFFB74D : (HudSlots.acEcoEnabled ? 0xFF7CFFB2 : 0x5564748B);
+        int ecoSlashCol = d.acEcoPaused ? 0xFFFF5252 : (HudSlots.acEcoEnabled ? 0xFF7CFFB2 : 0x5564748B);
+        pFill.setColor(ecoFanCol);
+        c.drawCircle(fanCx, fanCy, 1.4f, pFill);
+        for (int bi = 0; bi < 3; bi++) {
+            double ang = Math.toRadians(bi * 120 - 30);
+            float bx = fanCx + (float) Math.cos(ang) * 3.2f;
+            float by = fanCy + (float) Math.sin(ang) * 3.2f;
+            c.drawCircle(bx, by, 2.0f, pFill);
+        }
+        pStroke.setStrokeWidth(1.5f);
+        pStroke.setColor(ecoSlashCol);
+        c.drawLine(fanCx - 5.2f, fanCy + 5.2f, fanCx + 5.2f, fanCy - 5.2f, pStroke);
         text(c, inVal, bx2 - 3.5f, ambCy, 11.5f, inCol, Paint.Align.RIGHT, tfBold);
         float inW = pText.measureText(inVal);
         drawCabinIcon(c, bx2 - 3.5f - inW - 13f, ambCy - 10f, 12.5f, 10f, inCol);

@@ -973,38 +973,38 @@ public final class HudOptions {
         btRstLblCol.setOrientation(LinearLayout.VERTICAL);
         btRstLblCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final TextView tvBtRst = new TextView(dCtx);
-        tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+        tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownSec == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownSec + " s")));
         tvBtRst.setTextColor(Color.WHITE);
         tvBtRst.setTextSize(14f);
         tvBtRst.setTypeface(Typeface.DEFAULT_BOLD);
         btRstLblCol.addView(tvBtRst);
         TextView tvBtRstSub = new TextView(dCtx);
-        tvBtRstSub.setText("Pełny restart gocsdk_8800, gdy ELM milczy (0 = wył., domyślnie 1 min)");
+        tvBtRstSub.setText("Pełny restart gocsdk_8800, gdy ELM milczy (co 5 s, 0 = wył.)");
         tvBtRstSub.setTextColor(Color.parseColor("#90A4AE"));
         tvBtRstSub.setTextSize(11f);
         btRstLblCol.addView(tvBtRstSub);
         btRstRow.addView(btRstLblCol);
         TextView btnRstM = new TextView(dCtx);
-        btnRstM.setText(" −1 ");
+        btnRstM.setText(" −5s ");
         btnRstM.setTextColor(Color.WHITE);
-        btnRstM.setTextSize(15f);
+        btnRstM.setTextSize(14f);
         btnRstM.setTypeface(Typeface.DEFAULT_BOLD);
-        btnRstM.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnRstM.setPadding(Math.round(9 * dp), Math.round(6 * dp), Math.round(9 * dp), Math.round(6 * dp));
         btnRstM.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
         btnRstM.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                HudSlots.btResetCooldownMin = Math.max(0, HudSlots.btResetCooldownMin - 1);
+                HudSlots.btResetCooldownSec = HudSlots.btResetCooldownSec <= 15 ? 0 : (HudSlots.btResetCooldownSec - 5);
                 HudSlots.save(ctx);
-                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownSec == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownSec + " s")));
             }
         });
         btRstRow.addView(btnRstM);
         TextView btnRstP = new TextView(dCtx);
-        btnRstP.setText(" +1 ");
+        btnRstP.setText(" +5s ");
         btnRstP.setTextColor(Color.WHITE);
-        btnRstP.setTextSize(15f);
+        btnRstP.setTextSize(14f);
         btnRstP.setTypeface(Typeface.DEFAULT_BOLD);
-        btnRstP.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        btnRstP.setPadding(Math.round(9 * dp), Math.round(6 * dp), Math.round(9 * dp), Math.round(6 * dp));
         btnRstP.setBackground(makeRoundedBg("#1E293B", "#475569", 8 * dp, dp));
         LinearLayout.LayoutParams brpLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1012,9 +1012,9 @@ public final class HudOptions {
         btnRstP.setLayoutParams(brpLp);
         btnRstP.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                HudSlots.btResetCooldownMin = Math.min(15, HudSlots.btResetCooldownMin + 1);
+                HudSlots.btResetCooldownSec = HudSlots.btResetCooldownSec == 0 ? 15 : Math.min(600, HudSlots.btResetCooldownSec + 5);
                 HudSlots.save(ctx);
-                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownMin == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownMin + " min")));
+                tvBtRst.setText("🔄  Auto-reset BT radia: " + (HudSlots.btResetCooldownSec == 0 ? "WYŁ" : ("co " + HudSlots.btResetCooldownSec + " s")));
             }
         });
         btRstRow.addView(btnRstP);

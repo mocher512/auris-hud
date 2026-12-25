@@ -364,10 +364,10 @@ public class ObdService extends Service {
                 // After ~45-55 s (4×) of continuous silence on the radio, gocsdk_8800 is stuck in
                 // "spp Connected / spp 5 not connected". Auto-restart full gocsdk_8800 with user-configurable cooldown.
                 long nowMs = System.currentTimeMillis();
-                long cdMs = HudSlots.btResetCooldownMin * 60000L;
-                if (isRadio && HudSlots.btResetCooldownMin > 0 && initFailStreak >= 4 && (nowMs - lastStackResetMs) >= cdMs) {
+                long cdMs = HudSlots.btResetCooldownSec * 1000L;
+                if (isRadio && HudSlots.btResetCooldownSec > 0 && initFailStreak >= 4 && (nowMs - lastStackResetMs) >= cdMs) {
                     initFailStreak = 0;
-                    restartBtStack("auto: ELM milczy 4× (co " + HudSlots.btResetCooldownMin + " min)");
+                    restartBtStack("auto: ELM milczy 4× (co " + HudSlots.btResetCooldownSec + " s)");
                     continue;
                 }
                 DATA.statusText = "Łączę z ELM... (" + initFailStreak + ")";

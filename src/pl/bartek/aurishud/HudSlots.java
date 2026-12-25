@@ -141,8 +141,8 @@ public final class HudSlots {
     public static volatile boolean ecoShowEta = true;
     /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
     public static volatile int btStartDelaySec = 15;
-    /** Auto BT stack (gocsdk_8800) restart interval in minutes when ELM stays silent (0=off, 1..15, default 1). */
-    public static volatile int btResetCooldownMin = 1;
+    /** Auto BT stack (gocsdk_8800) restart interval in seconds when ELM stays silent (0=off, 15..600, step 5s, default 60s). */
+    public static volatile int btResetCooldownSec = 60;
     /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
     public static volatile float fuelCalib = 1.00f;
     /** Fuel tank capacity in liters (30..70 L, default 45 L for Auris/Prius Gen 3). */
@@ -205,7 +205,11 @@ public final class HudSlots {
             btStartDelaySec = 15;
             sp.edit().putInt("bt_start_delay", 15).putBoolean("bt_delay_v2", true).apply();
         }
-        btResetCooldownMin = sp.getInt("bt_reset_min", 1);
+        if (sp.contains("bt_reset_sec")) {
+            btResetCooldownSec = Math.max(0, Math.min(600, sp.getInt("bt_reset_sec", 60)));
+        } else {
+            btResetCooldownSec = Math.max(0, Math.min(600, sp.getInt("bt_reset_min", 1) * 60));
+        }
         fuelCalib = sp.getFloat("fuel_calib", 1.00f);
         tankCapL = Math.max(30, Math.min(70, sp.getInt("tank_cap_l", 45)));
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);
@@ -258,7 +262,7 @@ public final class HudSlots {
             .putInt("eco_slot1", ecoSlots[1])
             .putInt("eco_slot2", ecoSlots[2])
             .putInt("bt_start_delay", btStartDelaySec)
-            .putInt("bt_reset_min", btResetCooldownMin)
+            .putInt("bt_reset_sec", btResetCooldownSec)
             .putFloat("fuel_calib", fuelCalib)
             .putInt("tank_cap_l", tankCapL)
             .putBoolean("ac_eco_en", acEcoEnabled)

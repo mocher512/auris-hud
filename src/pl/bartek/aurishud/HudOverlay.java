@@ -50,6 +50,7 @@ public final class HudOverlay extends View {
     private float lastTapX = 0f, lastTapY = 0f;
     private Runnable pendingSingleTap = null;
     private boolean longPressFired = false;
+    private boolean longPressCabin = false;
     private final Runnable longPressRunnable = new Runnable() {
         @Override public void run() {
             if (moved || resizing) return;
@@ -59,6 +60,15 @@ public final class HudOverlay extends View {
                 pendingSingleTap = null;
             }
             Context app = getContext().getApplicationContext();
+            if (longPressCabin) {
+                HudSlots.acEcoEnabled = !HudSlots.acEcoEnabled;
+                HudSlots.save(app);
+                android.widget.Toast.makeText(app,
+                    HudSlots.acEcoEnabled ? "Eco A/C: WŁĄCZONE" : "Eco A/C: WYŁĄCZONE",
+                    android.widget.Toast.LENGTH_SHORT).show();
+                postInvalidate();
+                return;
+            }
             HudOptions.show(app, new Runnable() {
                 @Override public void run() { postInvalidate(); }
             });
@@ -530,8 +540,12 @@ public final class HudOverlay extends View {
                 float corner = Math.max(32f, Math.min(getWidth(), getHeight()) * 0.24f);
                 resizing = (e.getX() >= getWidth() - corner && e.getY() >= getHeight() - corner);
                 longPressFired = false;
+                longPressCabin = false;
                 h.removeCallbacks(longPressRunnable);
-                if (!resizing && (v3.hitSpeed.contains(e.getX(), e.getY()) || v3.hitWord.contains(e.getX(), e.getY()) || v3.hitTop.contains(e.getX(), e.getY()))) {
+                if (!resizing && v3.hitCabin.contains(e.getX(), e.getY())) {
+                    longPressCabin = true;
+                    h.postDelayed(longPressRunnable, 550L);
+                } else if (!resizing && (v3.hitSpeed.contains(e.getX(), e.getY()) || v3.hitWord.contains(e.getX(), e.getY()) || v3.hitTop.contains(e.getX(), e.getY()))) {
                     h.postDelayed(longPressRunnable, 550L);
                 }
                 if (resizing) invalidate();
