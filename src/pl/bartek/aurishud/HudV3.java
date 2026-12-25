@@ -106,20 +106,20 @@ final class HudV3 {
         String overheatBanner = null;
     }
 
-    // Standstill detection with short hysteresis: "POSTÓJ" after 0.5 s at 0 km/h and until 3 km/h is reached.
-    private long stillSinceMs = 0L;
-    private boolean everMoved = false;
+    // Instant standstill when speed hits 0 km/h (zero "PŁYNNIE" flash between HAMULEC and POSTÓJ!).
+    // Keeps a tiny release threshold (speed >= 3 km/h) so 1-2 km/h creep doesn't flicker.
+    private boolean wasStanding = true;
 
     private boolean isStanding(ObdData d) {
-        long now = System.currentTimeMillis();
+        if (d.speedKmh <= 0) {
+            wasStanding = true;
+            return true;
+        }
         if (d.speedKmh >= 3) {
-            everMoved = true;
-            stillSinceMs = 0L;
+            wasStanding = false;
             return false;
         }
-        if (d.speedKmh >= 1) return stillSinceMs != 0L && now - stillSinceMs >= 500L;
-        if (stillSinceMs == 0L) stillSinceMs = now;
-        return !everMoved || now - stillSinceMs >= 500L;
+        return wasStanding;
     }
 
     private Band computeBand(ObdData d) {
