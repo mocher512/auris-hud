@@ -1034,9 +1034,12 @@ public final class HudPopups {
 
                 if (d.fuelLevelPct >= 0f) {
                     float liters = d.fuelLevelPct * 0.45f;
-                    vals[4].setText(String.format("%.0f%%", d.fuelLevelPct));
+                    double tAvgForRng = HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0
+                        : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (d.canClusterAvgL100 > 1.5f ? d.canClusterAvgL100 * HudSlots.fuelCalib : 5.5));
+                    int realRangeKm = Math.round((float) ((liters / Math.max(2.5, tAvgForRng)) * 100.0));
+                    vals[4].setText(String.format("~%d km", realRangeKm));
                     vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
-                    subs[4].setText(String.format("~%.1f L / 45 L", liters));
+                    subs[4].setText(String.format("%.0f%% · ~%.1f L / 45 L", d.fuelLevelPct, liters));
                 } else {
                     vals[4].setText("--");
                     vals[4].setTextColor(0xFF8FA3B3);
@@ -1044,17 +1047,21 @@ public final class HudPopups {
                 }
 
                 String refDate = HudSlots.formatLastRefuelDate();
+                String cluTag = d.canClusterAvgL100 > 0.5f ? String.format(" · zeg %.1f", d.canClusterAvgL100) : "";
+                String gapTag = HudSlots.tankGapKm >= 0.5 ? String.format(" (+%.0f)", HudSlots.tankGapKm) : "";
                 if (HudSlots.tankDistKm > 0.2) {
                     double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
                     vals[5].setText(String.format("%.1f", tAvg));
                     vals[5].setTextColor(tAvg <= 4.8 ? 0xFF7CFFB2 : (tAvg <= 6.0 ? 0xFFE8EEF2 : 0xFFFFD966));
-                    subs[5].setText(String.format("%.0f km · %.1f L%s", HudSlots.tankDistKm, HudSlots.tankFuelL,
-                        refDate.isEmpty() ? "" : ((en ? " · since " : " · od ") + refDate)));
+                    subs[5].setText(String.format("%.0f km%s · %.1f L%s%s", HudSlots.tankDistKm, gapTag, HudSlots.tankFuelL, cluTag,
+                        refDate.isEmpty() ? "" : (" · " + refDate.substring(0, Math.min(5, refDate.length())))));
                 } else {
-                    vals[5].setText("--");
+                    vals[5].setText(d.canClusterAvgL100 > 0.5f ? String.format("%.1f*", d.canClusterAvgL100 * HudSlots.fuelCalib) : "--");
                     vals[5].setTextColor(0xFF8FA3B3);
-                    subs[5].setText(refDate.isEmpty() ? (en ? "Resets after +10% confirm" : "Reset po potwierdzeniu +10%")
-                        : ((en ? "Since: " : "Od: ") + refDate));
+                    subs[5].setText(d.canClusterAvgL100 > 0.5f
+                        ? String.format(en ? "Cluster %.1f × %.2f" : "Zegary %.1f × %.2f", d.canClusterAvgL100, HudSlots.fuelCalib)
+                        : (refDate.isEmpty() ? (en ? "Resets after +10% confirm" : "Reset po potwierdzeniu +10%")
+                            : ((en ? "Since: " : "Od: ") + refDate)));
                 }
             }
         };

@@ -552,6 +552,8 @@ public class ObdService extends Service {
         long lastInv2170 = 0;
         long lastFan219B = 0;
         long lastFanSet = 0;
+        long lastClusterCanProbe = 0;
+        long standingSinceMs = 0;
         int smartFanTarget = 0;
         long lastTripTick = System.currentTimeMillis();
         long fpsWindowStart = System.currentTimeMillis();
@@ -665,6 +667,23 @@ public class ObdService extends Service {
                     // Commanded EGR % (012C): A * 100 / 255
                     int egrB = parseAcSingleByte(sendCmd("012C 1", 700), "412C");
                     if (egrB >= 0 && egrB <= 255) DATA.egrPct = (egrB * 100f) / 255f;
+                    // Distance since DTC cleared (0131): 2 bytes (A*256+B) in 1 km resolution (fast 58ms gap-fill fallback)
+                    String rDist = sendCmd("0131 1", 700);
+                    if (rDist != null) {
+                        String dClean = rDist.replace("\r", "").replace("\n", "").replace(">", "").replace(" ", "").toUpperCase(Locale.US);
+                        int di = dClean.indexOf("4131");
+                        if (di >= 0 && di + 8 <= dClean.length()) {
+                            try {
+                                int a = Integer.parseInt(dClean.substring(di + 4, di + 6), 16);
+                                int b = Integer.parseInt(dClean.substring(di + 6, di + 8), 16);
+                                int km = a * 256 + b;
+                                if (km >= 0 && km < 65535) {
+                                    DATA.ecuDistKm = km;
+                                    reconcileTankGapFromEcu(km);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    }
                     // 12V Aux Battery voltage via ATRV (e.g. "14.1V")
                     String r12 = sendCmd("ATRV", 600);
                     if (r12 != null) {
@@ -676,6 +695,18 @@ public class ObdService extends Service {
                             } catch (Exception ignored) {}
                         }
                     }
+                }
+                // Passive CAN cluster probe (0x611 ODO, 0x614 Trip A, 0x615 Trip B, 0x61A Cluster Avg) on STN when parked:
+                // aborts in 25 ms on any wheel movement (0x0B4), so zero HUD lag while driving!
+                if (DATA.speedKmh == 0) {
+                    if (standingSinceMs == 0) standingSinceMs = now;
+                } else {
+                    standingSinceMs = 0;
+                }
+                if (DATA.isStn && DATA.speedKmh == 0 && standingSinceMs > 0 && (now - standingSinceMs) >= 1500L
+                        && (lastClusterCanProbe == 0 || (now - lastClusterCanProbe) >= 180000L)) {
+                    lastClusterCanProbe = now;
+                    probeClusterCan();
                 }
                 if (now - lastTankSave > 30000L) {
                     lastTankSave = now;
@@ -889,17 +920,18 @@ public class ObdService extends Service {
                 logWriter.write("ts_ms,cycle_ms,hz,pids_s,t_7e0,t_2174,t_2198,t_2146,t_2161,"
                     + "speed,ice_rpm,ice_load,accel_pct,ign_deg,maf,ice_kw,mg1_trq,lkwh,bsfc_gkwh,stage,"
                     + "hv_v,hv_a,hv_kw,soc,dcl_kw,ccl_kw,"
-                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan\n");
+                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan,can_odo,can_tripa,can_avg\n");
             }
             ObdData d = DATA;
             logWriter.write(String.format(Locale.US,
-                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d\n",
+                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%.1f,%.1f\n",
                 ts, cycleMs, d.refreshHz, d.fps, t7e0, t2174, t2198, t2146, t2161,
                 d.speedKmh, d.iceRpm, d.iceLoadPct, d.accelPedalPct, d.ignTimingDeg, d.mafGs, d.icePowerKw, d.mg1TrqNm,
                 d.instantFuelLkwh, d.instantBsfcGkwh, d.warmupStage,
                 d.hvVoltageV, d.hvCurrentA, d.hvPowerKw, d.socPct, d.dclKw, d.cclKw,
                 d.brakeRegenTrqNm, d.brakeMastCylTrqNm, d.isPureRegen ? 1 : 0, d.brakeRegenPct,
-                d.instantFuelL100, d.instantFuelLh, d.iceTempC, d.hvTempMaxC, d.invTempC, d.hvFanSpeed));
+                d.instantFuelL100, d.instantFuelLh, d.iceTempC, d.hvTempMaxC, d.invTempC, d.hvFanSpeed,
+                d.canOdoKm, d.canTripAKm, d.canClusterAvgL100));
             DATA.logRows++;
             if (++logUnflushed >= 10) {
                 logWriter.flush();
@@ -915,6 +947,166 @@ public class ObdService extends Service {
             logWriter = null;
             logUnflushed = 0;
         }
+    }
+
+    private double lastSyncedTankDistKm = -1.0;
+
+    /** Reconciles unlogged driving gaps using 0.1 km CAN Trip B (0x615) — never reset by user. */
+    private void reconcileTankGapFromTripB(float tripBKm) {
+        if (HudSlots.demoMode || tripBKm < 0f) return;
+        if (HudSlots.lastCanTripBKm < 0f) {
+            HudSlots.lastCanTripBKm = tripBKm;
+            lastSyncedTankDistKm = HudSlots.tankDistKm;
+            HudSlots.saveTank(this);
+            return;
+        }
+        double realDelta = tripBKm - HudSlots.lastCanTripBKm;
+        if (realDelta < 0.0 || realDelta > 500.0) {
+            // Trip B was manually reset or wrapped -> re-anchor without bogus gap
+            HudSlots.lastCanTripBKm = tripBKm;
+            lastSyncedTankDistKm = HudSlots.tankDistKm;
+            HudSlots.saveTank(this);
+            return;
+        }
+        double integratedDelta = (lastSyncedTankDistKm >= 0.0) ? Math.max(0.0, HudSlots.tankDistKm - lastSyncedTankDistKm) : 0.0;
+        double gapKm = realDelta - integratedDelta;
+        if (gapKm >= 0.4) {
+            double refAvg = DATA.canClusterAvgL100 > 1.0f ? (DATA.canClusterAvgL100 * HudSlots.fuelCalib)
+                : (HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 5.5);
+            HudSlots.tankDistKm += gapKm;
+            HudSlots.tankFuelL += gapKm * (refAvg / 100.0);
+            HudSlots.tankGapKm += gapKm;
+            elmLog(String.format(Locale.US, "Luka dystansu (CAN Trip B): +%.1f km @ %.1f L/100", gapKm, refAvg));
+        }
+        HudSlots.lastCanTripBKm = tripBKm;
+        lastSyncedTankDistKm = HudSlots.tankDistKm;
+        HudSlots.saveTank(this);
+    }
+
+    /** Fallback 1 km gap-fill from 7E0 0131 when CAN Trip B wasn't read yet. */
+    private void reconcileTankGapFromEcu(int ecuKm) {
+        if (HudSlots.demoMode || ecuKm < 0) return;
+        if (DATA.canTripBKm >= 0f) {
+            // CAN Trip B (0.1 km) is active and more precise; just keep ECU anchor updated
+            HudSlots.lastEcuDistKm = ecuKm;
+            return;
+        }
+        if (HudSlots.lastEcuDistKm < 0) {
+            HudSlots.lastEcuDistKm = ecuKm;
+            lastSyncedTankDistKm = HudSlots.tankDistKm;
+            HudSlots.saveTank(this);
+            return;
+        }
+        double realDelta = ecuKm - HudSlots.lastEcuDistKm;
+        if (realDelta < 0.0 || realDelta > 500.0) {
+            HudSlots.lastEcuDistKm = ecuKm;
+            lastSyncedTankDistKm = HudSlots.tankDistKm;
+            HudSlots.saveTank(this);
+            return;
+        }
+        double integratedDelta = (lastSyncedTankDistKm >= 0.0) ? Math.max(0.0, HudSlots.tankDistKm - lastSyncedTankDistKm) : 0.0;
+        double gapKm = realDelta - integratedDelta;
+        if (gapKm >= 1.5) {
+            double refAvg = DATA.canClusterAvgL100 > 1.0f ? (DATA.canClusterAvgL100 * HudSlots.fuelCalib)
+                : (HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 5.5);
+            HudSlots.tankDistKm += gapKm;
+            HudSlots.tankFuelL += gapKm * (refAvg / 100.0);
+            HudSlots.tankGapKm += gapKm;
+            elmLog(String.format(Locale.US, "Luka dystansu (ECU 0131): +%.1f km @ %.1f L/100", gapKm, refAvg));
+            HudSlots.lastEcuDistKm = ecuKm;
+            lastSyncedTankDistKm = HudSlots.tankDistKm;
+            HudSlots.saveTank(this);
+        }
+    }
+
+    /**
+     * Quick STN passive CAN probe when parked: captures 0x611 (ODO), 0x614 (Trip A), 0x615 (Trip B), 0x61A (Cluster Avg).
+     * Includes 0x0B4 (wheel speed) pass filter to abort in <=25 ms the instant the car starts moving!
+     */
+    private void probeClusterCan() {
+        if (outStream == null || inStream == null || !DATA.isStn) return;
+        try {
+            sendCmd("ATCRA", 400);
+            sendCmd("ATCAF0", 400);
+            sendCmd("ATH1", 400);
+            sendCmd("ATS0", 400);
+            sendCmd("STFCP", 400);
+            sendCmd("STFPA 611,7FF", 400);
+            sendCmd("STFPA 614,7FF", 400);
+            sendCmd("STFPA 615,7FF", 400);
+            sendCmd("STFPA 61A,7FF", 400);
+            sendCmd("STFPA 0B4,7FF", 400);
+            currentHeader = "";
+            currentFilter = "";
+            rxQueue.clear();
+            outStream.write("STM\r".getBytes("US-ASCII"));
+            outStream.flush();
+
+            long endMs = System.currentTimeMillis() + 10800L;
+            StringBuilder line = new StringBuilder(40);
+            boolean got611 = false, got614 = false, got615 = false, got61A = false;
+            while (System.currentTimeMillis() < endMs && running && !forceReconnect && !readerEof) {
+                Integer bObj = rxQueue.poll(150, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (bObj == null) continue;
+                int ch = bObj.intValue();
+                if (ch == '>') break;
+                if (ch == '\r' || ch == '\n') {
+                    if (line.length() >= 19) {
+                        String raw = line.toString().trim().toUpperCase(Locale.US);
+                        if (raw.startsWith("0B4") && raw.length() >= 17) {
+                            // Bytes 5..6 (indices 13..17) != 0000 means wheels are moving -> abort immediately!
+                            if (!"0000".equals(raw.substring(13, 17))) break;
+                        } else if (raw.startsWith("611") && raw.length() >= 19) {
+                            try {
+                                DATA.canOdoKm = Integer.parseInt(raw.substring(13, 19), 16);
+                                got611 = true;
+                            } catch (Exception ignored) {}
+                        } else if (raw.startsWith("614") && raw.length() >= 19) {
+                            try {
+                                DATA.canTripAKm = Integer.parseInt(raw.substring(13, 19), 16) / 10f;
+                                got614 = true;
+                            } catch (Exception ignored) {}
+                        } else if (raw.startsWith("615") && raw.length() >= 19) {
+                            try {
+                                float tb = Integer.parseInt(raw.substring(13, 19), 16) / 10f;
+                                DATA.canTripBKm = tb;
+                                got615 = true;
+                                reconcileTankGapFromTripB(tb);
+                            } catch (Exception ignored) {}
+                        } else if (raw.startsWith("61A") && raw.length() >= 17) {
+                            try {
+                                float avg = Integer.parseInt(raw.substring(13, 17), 16) / 10f;
+                                if (avg > 0.5f && avg < 35f) {
+                                    DATA.canClusterAvgL100 = avg;
+                                    got61A = true;
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                        if (got611 && got614 && got615 && got61A) break;
+                    }
+                    line.setLength(0);
+                } else if (ch >= 32 && ch < 127 && line.length() < 40) {
+                    line.append((char) ch);
+                }
+            }
+            // Stop STM and restore normal OBD polling state
+            try {
+                outStream.write("\r".getBytes("US-ASCII"));
+                outStream.flush();
+                sleepMs(180);
+                rxQueue.clear();
+            } catch (Exception ignored) {}
+            sendCmd("STFCP", 400);
+            sendCmd("ATCAF1", 500);
+            sendCmd("ATH1", 500);
+            sendCmd("ATS0", 500);
+            currentHeader = "";
+            currentFilter = "";
+            if (got611 || got614 || got615 || got61A) {
+                elmLog(String.format(Locale.US, "CAN zegary: ODO=%d km, TripA=%.1f, TripB=%.1f, Avg=%.1f L/100",
+                    DATA.canOdoKm, DATA.canTripAKm, DATA.canTripBKm, DATA.canClusterAvgL100));
+            }
+        } catch (Exception ignored) {}
     }
 
     private static final class CanIdStat {

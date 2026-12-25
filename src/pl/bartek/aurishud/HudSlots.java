@@ -155,7 +155,10 @@ public final class HudSlots {
     // Persisted "Since last refuel" tracker
     public static volatile double tankDistKm = 0.0;
     public static volatile double tankFuelL = 0.0;
+    public static volatile double tankGapKm = 0.0;
     public static volatile float lastFuelPct = -1f;
+    public static volatile float lastCanTripBKm = -1f;
+    public static volatile int lastEcuDistKm = -1;
     public static volatile long lastRefuelEpochMs = 0L;
 
     private static volatile boolean loaded = false;
@@ -210,7 +213,10 @@ public final class HudSlots {
         acOverheatOffC = sp.getInt("ac_oh_off_c", 88);
         tankDistKm = Double.longBitsToDouble(sp.getLong("tank_dist_bits", Double.doubleToRawLongBits(0.0)));
         tankFuelL = Double.longBitsToDouble(sp.getLong("tank_fuel_bits", Double.doubleToRawLongBits(0.0)));
+        tankGapKm = Double.longBitsToDouble(sp.getLong("tank_gap_bits", Double.doubleToRawLongBits(0.0)));
         lastFuelPct = sp.getFloat("last_fuel_pct", -1f);
+        lastCanTripBKm = sp.getFloat("last_can_tripb", -1f);
+        lastEcuDistKm = sp.getInt("last_ecu_dist", -1);
         lastRefuelEpochMs = sp.getLong("last_refuel_ms", 0L);
         loaded = true;
     }
@@ -266,7 +272,10 @@ public final class HudSlots {
         sp.edit()
             .putLong("tank_dist_bits", Double.doubleToRawLongBits(tankDistKm))
             .putLong("tank_fuel_bits", Double.doubleToRawLongBits(tankFuelL))
+            .putLong("tank_gap_bits", Double.doubleToRawLongBits(tankGapKm))
             .putFloat("last_fuel_pct", lastFuelPct)
+            .putFloat("last_can_tripb", lastCanTripBKm)
+            .putInt("last_ecu_dist", lastEcuDistKm)
             .putLong("last_refuel_ms", lastRefuelEpochMs)
             .apply();
     }
@@ -274,6 +283,9 @@ public final class HudSlots {
     public static void resetTank(Context ctx) {
         tankDistKm = 0.0;
         tankFuelL = 0.0;
+        tankGapKm = 0.0;
+        if (ObdService.DATA.canTripBKm >= 0f) lastCanTripBKm = ObdService.DATA.canTripBKm;
+        if (ObdService.DATA.ecuDistKm >= 0) lastEcuDistKm = ObdService.DATA.ecuDistKm;
         lastRefuelEpochMs = System.currentTimeMillis();
         saveTank(ctx);
     }

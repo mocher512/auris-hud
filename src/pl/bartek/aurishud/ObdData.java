@@ -124,6 +124,12 @@ public class ObdData {
     public volatile long tripEvMs = 0;
     public volatile int tripEvPct = 0;
     public volatile float fuelLevelPct = -1f;    // OBD 012F: 0..100% (-1 unknown, Auris TS tank = 45 L)
+    // Live CAN cluster telemetry (verified on Auris Gen 3: 0x611 ODO, 0x614 Trip A, 0x615 Trip B, 0x61A Cluster Avg) + 7E0 0131
+    public volatile int canOdoKm = -1;
+    public volatile float canTripAKm = -1f;
+    public volatile float canTripBKm = -1f;
+    public volatile float canClusterAvgL100 = -1f;
+    public volatile int ecuDistKm = -1;
     public volatile boolean refuelDetected = false;
     public volatile boolean refuelPending = false;      // waiting for user confirmation before resetting tank stats
     public volatile float refuelOldPct = 0f;
