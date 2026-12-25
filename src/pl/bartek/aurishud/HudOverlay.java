@@ -283,6 +283,16 @@ public final class HudOverlay extends View {
             .apply();
     }
 
+    private static int clampX(int x, int w, int sw) {
+        int keep = Math.min(w, 120);
+        return Math.max(-(w - keep), Math.min(x, sw - keep));
+    }
+
+    private static int clampY(int y, int h, int sh) {
+        int keep = Math.min(h, 90);
+        return Math.max(-(h - keep), Math.min(y, sh - keep));
+    }
+
     private void applyProfile(Context app, int prof) {
         activeProfile = (prof == 1) ? 1 : 0;
         boolean land = loadProfileLand(sp, activeProfile);
@@ -291,8 +301,8 @@ public final class HudOverlay extends View {
         int w = loadProfileW(app, sp, activeProfile, land);
         int hPx = Math.round(w / aspectRatioFor(land));
         DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        int px = Math.max(0, Math.min(loadProfileX(app, sp, activeProfile, w), Math.max(0, dm.widthPixels - w)));
-        int py = Math.max(0, Math.min(loadProfileY(app, sp, activeProfile, hPx), Math.max(0, dm.heightPixels - hPx)));
+        int px = clampX(loadProfileX(app, sp, activeProfile, w), w, dm.widthPixels);
+        int py = clampY(loadProfileY(app, sp, activeProfile, hPx), hPx, dm.heightPixels);
         lp.width = w;
         lp.height = hPx;
         lp.x = px;
@@ -320,8 +330,8 @@ public final class HudOverlay extends View {
             int hPx = Math.round(w / aspectRatioFor(landscape));
             lp.width = w;
             lp.height = hPx;
-            lp.x = Math.max(0, Math.min(lp.x, Math.max(0, dm.widthPixels - w)));
-            lp.y = Math.max(0, Math.min(lp.y, Math.max(0, dm.heightPixels - hPx)));
+            lp.x = clampX(lp.x, w, dm.widthPixels);
+            lp.y = clampY(lp.y, hPx, dm.heightPixels);
             instance.saveCurrentProfile();
             try { wm.updateViewLayout(instance, lp); } catch (Exception ignored) {}
             syncDockedCamera(instance.getContext());
@@ -399,8 +409,8 @@ public final class HudOverlay extends View {
                 PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
             DisplayMetrics dm = app.getResources().getDisplayMetrics();
-            lp.x = Math.max(0, Math.min(loadProfileX(app, v.sp, v.activeProfile, w), Math.max(0, dm.widthPixels - w)));
-            lp.y = Math.max(0, Math.min(loadProfileY(app, v.sp, v.activeProfile, hPx), Math.max(0, dm.heightPixels - hPx)));
+            lp.x = clampX(loadProfileX(app, v.sp, v.activeProfile, w), w, dm.widthPixels);
+            lp.y = clampY(loadProfileY(app, v.sp, v.activeProfile, hPx), hPx, dm.heightPixels);
             wm.addView(v, lp);
             instance = v;
             v.h.post(v.ticker);
