@@ -631,13 +631,24 @@ public class ObdService extends Service {
                         }
                     }
                 }
-                // Rare slow 7E0 + ATRV (every 20s): Fuel level (012F), Catalyst temp (013C), EGR (012C), 12V Aux (ATRV)
+                // Rare slow 7E0 + 7C0 + ATRV (every 20s): Fuel level (7C0 2129, fallback 7E0 012F), Catalyst temp (013C), EGR (012C), 0131, 12V Aux (ATRV)
                 if (now - lastFuelLvl > 20000L) {
                     lastFuelLvl = now;
-                    String rFl = sendCmd("012F 1", 900);
-                    int flByte = parseAcSingleByte(rFl, "412F");
-                    if (flByte >= 0 && flByte <= 255) {
-                        float pct = (flByte * 100f) / 255f;
+                    float pct = -1f;
+                    // On Auris Gen 3, 7E0 012F returns NO DATA; real fuel level is on Combination Meter 7C0 -> 2129 (A * 0.5 L / 45 L)
+                    if (setEcu("7C0", "7C8")) {
+                        int fl7c0 = parseAcSingleByte(sendCmd("2129 1", 800), "6129");
+                        if (fl7c0 >= 0 && fl7c0 <= 100) {
+                            float liters = fl7c0 * 0.5f;
+                            pct = Math.max(0f, Math.min(100f, (liters / 45.0f) * 100f));
+                        }
+                    }
+                    setEcu("7E0", "7E8");
+                    if (pct < 0f) {
+                        int flByte = parseAcSingleByte(sendCmd("012F 1", 700), "412F");
+                        if (flByte >= 0 && flByte <= 255) pct = (flByte * 100f) / 255f;
+                    }
+                    if (pct >= 0f) {
                         DATA.fuelLevelPct = pct;
                         if (!DATA.refuelPending && HudSlots.lastFuelPct >= 0f && pct >= HudSlots.lastFuelPct + 10f) {
                             DATA.refuelOldPct = HudSlots.lastFuelPct;
@@ -1034,6 +1045,7 @@ public class ObdService extends Service {
             sendCmd("STFPA 611,7FF", 400);
             sendCmd("STFPA 614,7FF", 400);
             sendCmd("STFPA 615,7FF", 400);
+            sendCmd("STFPA 619,7FF", 400);
             sendCmd("STFPA 61A,7FF", 400);
             sendCmd("STFPA 0B4,7FF", 400);
             currentHeader = "";
@@ -1072,6 +1084,11 @@ public class ObdService extends Service {
                                 DATA.canTripBKm = tb;
                                 got615 = true;
                                 reconcileTankGapFromTripB(tb);
+                            } catch (Exception ignored) {}
+                        } else if (raw.startsWith("619") && raw.length() >= 17) {
+                            try {
+                                int rng = Integer.parseInt(raw.substring(13, 17), 16);
+                                if (rng >= 0 && rng < 2000) DATA.canClusterRangeKm = rng;
                             } catch (Exception ignored) {}
                         } else if (raw.startsWith("61A") && raw.length() >= 17) {
                             try {

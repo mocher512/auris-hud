@@ -129,6 +129,7 @@ public class ObdData {
     public volatile float canTripAKm = -1f;
     public volatile float canTripBKm = -1f;
     public volatile float canClusterAvgL100 = -1f;
+    public volatile int canClusterRangeKm = -1;
     public volatile int ecuDistKm = -1;
     public volatile boolean refuelDetected = false;
     public volatile boolean refuelPending = false;      // waiting for user confirmation before resetting tank stats

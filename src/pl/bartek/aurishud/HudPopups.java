@@ -1039,11 +1039,12 @@ public final class HudPopups {
                     int realRangeKm = Math.round((float) ((liters / Math.max(2.5, tAvgForRng)) * 100.0));
                     vals[4].setText(String.format("~%d km", realRangeKm));
                     vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
-                    subs[4].setText(String.format("%.0f%% · ~%.1f L / 45 L", d.fuelLevelPct, liters));
+                    String rngClu = d.canClusterRangeKm >= 0 ? (" · zeg " + d.canClusterRangeKm) : "";
+                    subs[4].setText(String.format("%.0f%% · %.1f L%s", d.fuelLevelPct, liters, rngClu));
                 } else {
                     vals[4].setText("--");
                     vals[4].setTextColor(0xFF8FA3B3);
-                    subs[4].setText(en ? "Waiting for 012F" : "Oczekiwanie na 012F");
+                    subs[4].setText(en ? "Waiting for 7C0 2129" : "Oczekiwanie na poziom paliwa");
                 }
 
                 String refDate = HudSlots.formatLastRefuelDate();
