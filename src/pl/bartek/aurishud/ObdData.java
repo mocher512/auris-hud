@@ -234,24 +234,24 @@ public class ObdData {
             warmupStage = "S2";
         } else {
             // iceTempC >= 70 C: S3 until true Toyota Gen 3 Idle Check completes!
-            // Real ECU Idle Check fingerprint verified in Auris logs:
-            // rpm ~950-1050 (850..1250), ign ~9-10.5 deg (5.5..12.0), load < 62%, iceKw < 3.8, hvKw > -1.5, speed <= 12
+            // Real ECU Idle Check fingerprint verified in Auris logs (both standstill AND coasting 30-55 km/h):
+            // rpm ~950-1150 (850..1250), ign ~6-12 deg (5.5..12.5), load < 60%, iceKw < 3.8, hvKw > -5.5 (allows coasting regen), speed <= 55
             s1aDone = true;
             boolean isIdleCheckNow = (iceRpm >= 850 && iceRpm <= 1250
-                && speedKmh <= 12 && accelPedalPct < 8f
-                && iceLoadPct < 62f && icePowerKw < 3.8f && hvPowerKw > -1.5f
-                && ignTimingDeg >= 5.5f && ignTimingDeg <= 12.0f);
+                && speedKmh <= 55 && accelPedalPct < 6f
+                && iceLoadPct < 60f && icePowerKw < 3.8f && hvPowerKw > -5.5f
+                && ignTimingDeg >= 5.5f && ignTimingDeg <= 12.5f);
             if (isIdleCheckNow) {
                 if (s3IdleCheckStartMs == 0L) s3IdleCheckStartMs = now;
                 s3IdleCheckActive = true;
                 s3IdleCheckSec = (int) ((now - s3IdleCheckStartMs) / 1000L);
                 warmupStage = "S3";
-            } else if (iceRpm < 100 && speedKmh <= 12) {
-                if (s3IdleCheckStartMs > 0L && (now - s3IdleCheckStartMs) >= 4500L) {
+            } else if (iceRpm < 100 && speedKmh <= 55) {
+                if (s3IdleCheckStartMs > 0L && (now - s3IdleCheckStartMs) >= 5000L) {
                     s4Reached = true;
                     warmupStage = "S4";
                 } else {
-                    // Rolled to a stop with ICE already off (0 -> 0 RPM): Idle Check did NOT run yet -> stay S3!
+                    // Rolled to a stop / coasted with ICE already off (0 -> 0 RPM): Idle Check did NOT run yet -> stay S3!
                     warmupStage = "S3";
                 }
                 s3IdleCheckStartMs = 0L;

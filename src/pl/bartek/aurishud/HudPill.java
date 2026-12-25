@@ -30,14 +30,27 @@ public final class HudPill extends View {
     private static final String[] MODE_FILE = {"auto", "day", "night"};
     private static final String[] MODE_LABEL = {"AUTO", "DZIEŃ", "NOC"};
     private static final int[] MODE_COLOR = {0xFF3DEB7A, 0xFFFFC53D, 0xFF5AA9FF};
+    private static final String ENSURE_LED_KEEP =
+        "P=$(cat /data/local/tmp/led_keep.pid 2>/dev/null); "
+        + "if [ -z \"$P\" ] || [ ! -d \"/proc/$P\" ]; then "
+        + "nohup /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 & fi; ";
+
     private static final String[] MODE_CMD = {
-        // rw.out.dark + the OUT_DARK broadcasts are what makes Android Auto (ZLINK) switch its day/night look.
+        // rw.out.dark + OUT_DARK broadcasts switch Android Auto (ZLINK) day/night;
+        // also apply screen_brightness immediately so day/night brightness works even if led_keep.sh wasn't running yet.
         // Never touch `cmd uimode night`: it does not darken AA and breaks K2401 com.android.settings (white-on-white).
         "echo auto > /data/local/tmp/display_mode; S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
             + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
-            + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi",
-        "echo day > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0",
-        "echo night > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1"};
+            + "B=$(cat /data/local/tmp/bright_auto1 2>/dev/null); [ -z \"$B\" ] && B=75; "
+            + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; "
+            + "B=$(cat /data/local/tmp/bright_auto0 2>/dev/null); [ -z \"$B\" ] && B=255; fi; "
+            + "settings put system screen_brightness \"$B\" 2>/dev/null; " + ENSURE_LED_KEEP,
+        "echo day > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; "
+            + "B=$(cat /data/local/tmp/bright_day 2>/dev/null); [ -z \"$B\" ] && B=255; "
+            + "settings put system screen_brightness \"$B\" 2>/dev/null; " + ENSURE_LED_KEEP,
+        "echo night > /data/local/tmp/display_mode; am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
+            + "B=$(cat /data/local/tmp/bright_night 2>/dev/null); [ -z \"$B\" ] && B=75; "
+            + "settings put system screen_brightness \"$B\" 2>/dev/null; " + ENSURE_LED_KEEP};
 
     private static HudPill instance;
     private static View handle;
@@ -100,18 +113,21 @@ public final class HudPill extends View {
             instance = v;
             syncSystemBarForMode(app);
             // Ensure led_keep.sh (physical button LEDs + day/night brightness memory) is running even in floating mode
-            LocalAdb.runShellAsync("P=$(cat /data/local/tmp/led_keep.pid 2>/dev/null); "
-                + "[ -n \"$P\" ] && [ -d \"/proc/$P\" ] || "
-                + "(trap '' HUP; setsid /system/bin/sh /data/local/tmp/led_keep.sh </dev/null >/dev/null 2>&1 &)", null);
+            LocalAdb.runShellAsync(ENSURE_LED_KEEP, null);
             // Read saved display_mode AND actively enforce it immediately + 6s later (after ZLINK boots)
             final String enforceSavedModeCmd =
                 "M=$(cat /data/local/tmp/display_mode 2>/dev/null); "
                 + "am broadcast -n pl.bartek.aurishud/.ConsoleReceiver -a pl.bartek.aurishud.PILL --es mode \"$M\" >/dev/null; "
                 + "if [ \"$M\" = \"day\" ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; "
+                + "B=$(cat /data/local/tmp/bright_day 2>/dev/null); [ -z \"$B\" ] && B=255; "
                 + "elif [ \"$M\" = \"night\" ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
+                + "B=$(cat /data/local/tmp/bright_night 2>/dev/null); [ -z \"$B\" ] && B=75; "
                 + "else S=$(cat /sys/class/switch/ill_det_switch/state 2>/dev/null); "
                 + "if [ \"$S\" = 1 ]; then am broadcast -a com.zjinnova.zlink.action.OUT_DARK_START >/dev/null; setprop rw.out.dark 1; "
-                + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; fi; fi";
+                + "B=$(cat /data/local/tmp/bright_auto1 2>/dev/null); [ -z \"$B\" ] && B=75; "
+                + "else am broadcast -a com.zjinnova.zlink.action.OUT_DARK_STOP >/dev/null; setprop rw.out.dark 0; "
+                + "B=$(cat /data/local/tmp/bright_auto0 2>/dev/null); [ -z \"$B\" ] && B=255; fi; fi; "
+                + "settings put system screen_brightness \"$B\" 2>/dev/null";
             LocalAdb.runShellAsync(enforceSavedModeCmd, null);
             syncBrightnessPrefs();
             v.postDelayed(new Runnable() {

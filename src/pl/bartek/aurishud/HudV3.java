@@ -2902,9 +2902,14 @@ final class HudV3 {
     // ------------------------------------------------------------------ helpers
     static float evThreshold(ObdData d) {
         if (d.speedKmh >= 70) return 0f;
-        if ("S1a".equals(d.warmupStage)) return Math.min(8f, Math.max(0f, d.dclKw * 0.5f));
-        float base = Math.min(15.0f, Math.max(5.0f, d.dclKw * 0.62f));
-        if (d.socPct > 1f && d.socPct < 52f) base *= Math.max(0.45f, (d.socPct - 38f) / 14f);
+        if ("S1a".equals(d.warmupStage)) return Math.min(7.5f, Math.max(0f, d.dclKw * 0.45f));
+        // Calibrated to real Auris Gen 3 logs: at DCL 18-19 kW, ICE starts ~11 kW @ >=58% SOC,
+        // ~8.5-9.0 kW @ 52-54% SOC, and ~7.5-8.0 kW @ 48-50% SOC.
+        float base = Math.min(13.5f, Math.max(5.0f, d.dclKw * 0.58f));
+        if (d.socPct > 1f && d.socPct < 58f) {
+            float f = (d.socPct - 40f) / 18f;
+            base *= Math.max(0.55f, Math.min(1f, 0.45f + 0.55f * f));
+        }
         if (d.speedKmh > 55) base *= 0.85f;
         return Math.max(0f, Math.min(d.dclKw, base));
     }

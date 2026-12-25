@@ -139,7 +139,7 @@ public final class HudSlots {
     public static volatile boolean ecoShowFuel = true;
     public static volatile boolean ecoShowEta = true;
     /** Seconds to wait before initiating BT OBD connection on startup (so Android Auto connects first). */
-    public static volatile int btStartDelaySec = 5;
+    public static volatile int btStartDelaySec = 15;
     /** Auto BT stack (gocsdk_8800) restart interval in minutes when ELM stays silent (0=off, 1..15, default 1). */
     public static volatile int btResetCooldownMin = 1;
     /** Fuel consumption calibration multiplier (0.85..1.20, default 1.00). */
@@ -193,7 +193,12 @@ public final class HudSlots {
         ecoSlots[0] = sp.getInt("eco_slot0", ecoShowHp ? (CAT_PWR + PWR_VEH_HP) : -1);
         ecoSlots[1] = sp.getInt("eco_slot1", ecoShowFuel ? (CAT_FUEL + FUEL_INST) : -1);
         ecoSlots[2] = sp.getInt("eco_slot2", ecoShowEta ? (CAT_PWR + PWR_ETA_AUTO) : -1);
-        btStartDelaySec = sp.getInt("bt_start_delay", 5);
+        btStartDelaySec = sp.getInt("bt_start_delay", 15);
+        if (!sp.getBoolean("bt_delay_v2", false) && btStartDelaySec == 5) {
+            // Migrate old 5s default to 15s (K2401 gocsdk_8800 + AA/HFP needs 12-15s to initialize)
+            btStartDelaySec = 15;
+            sp.edit().putInt("bt_start_delay", 15).putBoolean("bt_delay_v2", true).apply();
+        }
         btResetCooldownMin = sp.getInt("bt_reset_min", 1);
         fuelCalib = sp.getFloat("fuel_calib", 1.00f);
         acEcoEnabled = sp.getBoolean("ac_eco_en", false);

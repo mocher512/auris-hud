@@ -261,6 +261,9 @@ public class ObdService extends Service {
     private void mainLoop() {
         boolean isRadio = new java.io.File("/data/local/tmp/autoha.sh").exists();
         int btDelaySec = Math.max(0, Math.min(60, HudSlots.btStartDelaySec));
+        if (isRadio && android.os.SystemClock.elapsedRealtime() < 45000L && btDelaySec < 15) {
+            btDelaySec = 15; // Cold-boot guard: gocsdk_8800 + AA/HFP handshake takes ~12-15s on K2401
+        }
         if (isRadio && btDelaySec > 0 && !pendingStackReset && !forceReconnect) {
             // Give gocsdk_8800 time after wake/start to finish phone HFP/AA setup before opening OBD SPP.
             DATA.reconnecting = true;
@@ -1826,8 +1829,8 @@ public class ObdService extends Service {
         boolean ok = LocalAdb.runShell(
             "pkill -9 gocsdk_8800 2>/dev/null || killall -9 gocsdk_8800 2>/dev/null || "
             + "for p in $(pidof gocsdk_8800); do kill -9 $p; done");
-        elmLog(ok ? "Restart gocsdk_8800 wysłany (czekam 10s)" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
-        sleepMs(ok ? 10000 : 1500);
+        elmLog(ok ? "Restart gocsdk_8800 wysłany (czekam 15s)" : "Brak lokalnego ADB (telefon?) — pomijam restart stosu");
+        sleepMs(ok ? 15000 : 1500);
     }
 
     private void elmLog(String msg) {
