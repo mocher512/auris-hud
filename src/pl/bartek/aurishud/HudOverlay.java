@@ -516,8 +516,8 @@ public final class HudOverlay extends View {
     }
 
     private void handleTapOrDoubleTap(final float x, final float y) {
-        // Double-tap on speed/coach area toggles instant full-height <-> user-saved size!
-        boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitCoach.contains(x, y);
+        // Double-tap on top status, speed, or coach bar toggles Profile A <-> Profile B!
+        boolean isZoomZone = v3.hitTop.contains(x, y) || v3.hitSpeed.contains(x, y) || v3.hitCoach.contains(x, y);
         long now = System.currentTimeMillis();
         if (isZoomZone && (now - lastTapMs) < 320L
                 && Math.hypot(x - lastTapX, y - lastTapY) < 80f) {
