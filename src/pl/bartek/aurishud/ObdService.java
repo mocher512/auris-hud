@@ -931,18 +931,18 @@ public class ObdService extends Service {
                 logWriter.write("ts_ms,cycle_ms,hz,pids_s,t_7e0,t_2174,t_2198,t_2146,t_2161,"
                     + "speed,ice_rpm,ice_load,accel_pct,ign_deg,maf,ice_kw,mg1_trq,lkwh,bsfc_gkwh,stage,"
                     + "hv_v,hv_a,hv_kw,soc,dcl_kw,ccl_kw,"
-                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan,can_odo,can_tripa,can_avg\n");
+                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan,can_odo,can_tripa,can_avg,can_fuel_raw,can_time_min\n");
             }
             ObdData d = DATA;
             logWriter.write(String.format(Locale.US,
-                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%.1f,%.1f\n",
+                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%.1f,%.1f,%d,%d\n",
                 ts, cycleMs, d.refreshHz, d.fps, t7e0, t2174, t2198, t2146, t2161,
                 d.speedKmh, d.iceRpm, d.iceLoadPct, d.accelPedalPct, d.ignTimingDeg, d.mafGs, d.icePowerKw, d.mg1TrqNm,
                 d.instantFuelLkwh, d.instantBsfcGkwh, d.warmupStage,
                 d.hvVoltageV, d.hvCurrentA, d.hvPowerKw, d.socPct, d.dclKw, d.cclKw,
                 d.brakeRegenTrqNm, d.brakeMastCylTrqNm, d.isPureRegen ? 1 : 0, d.brakeRegenPct,
                 d.instantFuelL100, d.instantFuelLh, d.iceTempC, d.hvTempMaxC, d.invTempC, d.hvFanSpeed,
-                d.canOdoKm, d.canTripAKm, d.canClusterAvgL100));
+                d.canOdoKm, d.canTripAKm, d.canClusterAvgL100, d.canFuelRaw, d.canTripTimeMin));
             DATA.logRows++;
             if (++logUnflushed >= 10) {
                 logWriter.flush();
@@ -1043,10 +1043,12 @@ public class ObdService extends Service {
             sendCmd("ATS0", 400);
             sendCmd("STFCP", 400);
             sendCmd("STFPA 611,7FF", 400);
+            sendCmd("STFPA 612,7FF", 400);
             sendCmd("STFPA 614,7FF", 400);
             sendCmd("STFPA 615,7FF", 400);
             sendCmd("STFPA 619,7FF", 400);
             sendCmd("STFPA 61A,7FF", 400);
+            sendCmd("STFPA 61C,7FF", 400);
             sendCmd("STFPA 0B4,7FF", 400);
             currentHeader = "";
             currentFilter = "";
@@ -1054,9 +1056,9 @@ public class ObdService extends Service {
             outStream.write("STM\r".getBytes("US-ASCII"));
             outStream.flush();
 
-            long endMs = System.currentTimeMillis() + 10800L;
+            long endMs = System.currentTimeMillis() + 11200L;
             StringBuilder line = new StringBuilder(40);
-            boolean got611 = false, got614 = false, got615 = false, got61A = false;
+            boolean got611 = false, got612 = false, got614 = false, got615 = false, got619 = false, got61A = false, got61C = false;
             while (System.currentTimeMillis() < endMs && running && !forceReconnect && !readerEof) {
                 Integer bObj = rxQueue.poll(150, java.util.concurrent.TimeUnit.MILLISECONDS);
                 if (bObj == null) continue;
@@ -1073,6 +1075,11 @@ public class ObdService extends Service {
                                 DATA.canOdoKm = Integer.parseInt(raw.substring(13, 19), 16);
                                 got611 = true;
                             } catch (Exception ignored) {}
+                        } else if (raw.startsWith("612") && raw.length() >= 15) {
+                            try {
+                                DATA.canFuelRaw = Integer.parseInt(raw.substring(13, 15), 16);
+                                got612 = true;
+                            } catch (Exception ignored) {}
                         } else if (raw.startsWith("614") && raw.length() >= 19) {
                             try {
                                 DATA.canTripAKm = Integer.parseInt(raw.substring(13, 19), 16) / 10f;
@@ -1088,7 +1095,10 @@ public class ObdService extends Service {
                         } else if (raw.startsWith("619") && raw.length() >= 17) {
                             try {
                                 int rng = Integer.parseInt(raw.substring(13, 17), 16);
-                                if (rng >= 0 && rng < 2000) DATA.canClusterRangeKm = rng;
+                                if (rng >= 0 && rng < 2000) {
+                                    DATA.canClusterRangeKm = rng;
+                                    got619 = true;
+                                }
                             } catch (Exception ignored) {}
                         } else if (raw.startsWith("61A") && raw.length() >= 17) {
                             try {
@@ -1098,8 +1108,16 @@ public class ObdService extends Service {
                                     got61A = true;
                                 }
                             } catch (Exception ignored) {}
+                        } else if (raw.startsWith("61C") && raw.length() >= 19) {
+                            try {
+                                int mins = Integer.parseInt(raw.substring(15, 19), 16);
+                                if (mins >= 0 && mins < 10000) {
+                                    DATA.canTripTimeMin = mins;
+                                    got61C = true;
+                                }
+                            } catch (Exception ignored) {}
                         }
-                        if (got611 && got614 && got615 && got61A) break;
+                        if (got611 && got612 && got614 && got615 && got619 && got61A && got61C) break;
                     }
                     line.setLength(0);
                 } else if (ch >= 32 && ch < 127 && line.length() < 40) {

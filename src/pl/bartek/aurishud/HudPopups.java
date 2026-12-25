@@ -871,42 +871,42 @@ public final class HudPopups {
         final boolean isOverlay = !(act instanceof Activity);
         final int[] b = computePopupBounds(act, isOverlay);
         boolean wide = b[2] > b[3] * 1.05f;
-        int cols = wide ? 3 : 2;
-        int rows = wide ? 2 : 3;
-        float valSp = wide ? 46f : 34f;
+        int cols = wide ? 4 : 2;
+        int rows = wide ? 2 : 4;
+        float valSp = wide ? 36f : 30f;
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(act, wide ? 12 : 8);
+        int p = dp(act, wide ? 10 : 8);
         root.setPadding(p, p, p, p);
 
         final TextView head = new TextView(act);
         head.setTextColor(Color.WHITE);
-        head.setTextSize(wide ? 19f : 16f);
+        head.setTextSize(wide ? 18f : 15.5f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         head.setPadding(dp(act, 4), 0, dp(act, 4), dp(act, 8));
         root.addView(head);
 
         final boolean en = HudSlots.isEn();
-        final String[] icons = { "⛽", "🛣", "🌿", "📈", "🔋", "🛢" };
+        final String[] icons = { "⛽", "🛣", "🌿", "📈", "💧", "🧭", "🛢", "📍" };
         final String[] names = en
-            ? new String[] { "Avg Fuel", "Trip", "EV Driving", "Eff. / Brake", "Fuel Level", "Since Refuel" }
-            : new String[] { "Śr. spalanie", "Trasa", "Jazda na EV", "Sprawność / Ham.", "Poziom paliwa", "Od tankowania" };
-        final LinearLayout[] tiles = new LinearLayout[6];
-        final TextView[] vals = new TextView[6];
-        final TextView[] subs = new TextView[6];
+            ? new String[] { "Avg Fuel", "Trip", "EV Driving", "Eff. / Brake", "Fuel Level", "Real Range", "Tank Avg", "Tank Dist" }
+            : new String[] { "Śr. spalanie", "Trasa", "Jazda na EV", "Sprawność", "Poziom paliwa", "Zasięg", "Spalanie baku", "Dystans baku" };
+        final LinearLayout[] tiles = new LinearLayout[8];
+        final TextView[] vals = new TextView[8];
+        final TextView[] subs = new TextView[8];
 
         for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(act, wide ? 10 : 6);
+            rlp.bottomMargin = dp(act, wide ? 8 : 6);
             row.setLayoutParams(rlp);
 
             for (int c = 0; c < cols; c++) {
                 int idx = r * cols + c;
-                if (idx >= 6) break;
+                if (idx >= 8) break;
                 LinearLayout tile = new LinearLayout(act);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1001,7 +1001,7 @@ public final class HudPopups {
                 int mins = (int) (d.tripTotalMs / 60000L);
                 head.setText(String.format(en ? "🚘 Trip Summary  (%d min · %.1f km)" : "🚘 Podsumowanie jazdy  (%d min · %.1f km)", mins, d.tripDistKm));
 
-                vals[0].setText(d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--");
+                vals[0].setText(d.avgFuelL100 > 0.05f ? HudV3.fmtFuel(d.avgFuelL100) : "--");
                 int avgCol = d.avgFuelL100 <= 0.05f ? 0xFF8FA3B3
                     : (d.avgFuelL100 <= 4.5f ? 0xFF7CFFB2
                     : (d.avgFuelL100 <= 5.8f ? 0xFFE8EEF2
@@ -1012,58 +1012,78 @@ public final class HudPopups {
                 vals[1].setText(String.format("%.1f km", d.tripDistKm));
                 vals[1].setTextColor(0xFFE8EEF2);
                 float avgSpd = d.tripTotalMs > 5000L ? (float) (d.tripDistKm / (d.tripTotalMs / 3600000.0)) : 0f;
+                String cluTime = d.canTripTimeMin >= 0
+                    ? String.format(" · zeg %dh%02dm", d.canTripTimeMin / 60, d.canTripTimeMin % 60) : "";
                 subs[1].setText(avgSpd > 0.5f
-                    ? String.format(en ? "Avg %.0f km/h · %d min" : "Śr. %.0f km/h · %d min", avgSpd, mins)
-                    : (en ? "Drive time: " : "Czas jazdy: ") + mins + " min");
+                    ? String.format(en ? "%.0f km/h · %d m%s" : "%.0f km/h · %d min%s", avgSpd, mins, cluTime)
+                    : ((en ? "Time: " : "Czas: ") + mins + " min" + cluTime));
 
                 int evT = HudSlots.evTimePct(d);
                 int evMins = (int) (d.tripEvMs / 60000L);
                 vals[2].setText(evT + "%");
                 vals[2].setTextColor(0xFF7CFFB2);
-                subs[2].setText(evMins + " min · " + d.tripEvPct + (en ? "% distance" : "% dystansu"));
+                subs[2].setText(evMins + " min · " + d.tripEvPct + (en ? "% dist." : "% dyst."));
 
                 float eta = HudSlots.avgEtaPct(d);
                 vals[3].setText(eta > 1f ? ("η " + Math.round(eta) + "%") : "--");
                 vals[3].setTextColor(eta >= 34f ? 0xFF7CFFB2 : 0xFFFFD966);
                 if (d.sessionBrakesTotal > 0) {
                     int regPct = Math.round((d.sessionBrakesPure * 100f) / d.sessionBrakesTotal);
-                    subs[3].setText((en ? "Regen brake: " : "Ham. reku: ") + regPct + "% (" + d.sessionBrakesPure + "/" + d.sessionBrakesTotal + ")");
+                    subs[3].setText((en ? "Regen: " : "Reku: ") + regPct + "% (" + d.sessionBrakesPure + "/" + d.sessionBrakesTotal + ")");
                 } else {
-                    subs[3].setText(en ? "ICE thermal efficiency" : "Sprawność silnika ICE");
+                    subs[3].setText(en ? "ICE efficiency" : "Sprawność ICE");
                 }
 
+                // Tile 4: Poziom paliwa (liters BIG + % & CAN 0x612 candidate underneath)
+                if (d.fuelLevelPct >= 0f) {
+                    float liters = d.fuelLevelPct * 0.45f;
+                    vals[4].setText(String.format("%.1f L", liters));
+                    vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
+                    String canPctTag = d.canFuelRaw >= 0
+                        ? String.format(" · CAN %.0f%%", (d.canFuelRaw * 100f) / 255f) : "";
+                    subs[4].setText(String.format("%.0f%% z 45 L%s", d.fuelLevelPct, canPctTag));
+                } else {
+                    vals[4].setText("--");
+                    vals[4].setTextColor(0xFF8FA3B3);
+                    subs[4].setText(en ? "Waiting for 7C0 2129" : "Oczekiwanie na poziom");
+                }
+
+                // Tile 5: Zasięg (our own real range BIG + factory cluster range underneath)
                 if (d.fuelLevelPct >= 0f) {
                     float liters = d.fuelLevelPct * 0.45f;
                     double tAvgForRng = HudSlots.tankDistKm > 2.0 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0
                         : (d.avgFuelL100 > 2.0f ? d.avgFuelL100 : (d.canClusterAvgL100 > 1.5f ? d.canClusterAvgL100 * HudSlots.fuelCalib : 5.5));
                     int realRangeKm = Math.round((float) ((liters / Math.max(2.5, tAvgForRng)) * 100.0));
-                    vals[4].setText(String.format("~%d km", realRangeKm));
-                    vals[4].setTextColor(d.fuelLevelPct < 15f ? 0xFFFF6B6B : (d.fuelLevelPct < 28f ? 0xFFFFD966 : 0xFF8CCBFF));
-                    String rngClu = d.canClusterRangeKm >= 0 ? (" · zeg " + d.canClusterRangeKm) : "";
-                    subs[4].setText(String.format("%.0f%% · %.1f L%s", d.fuelLevelPct, liters, rngClu));
+                    vals[5].setText(String.format("~%d", realRangeKm));
+                    vals[5].setTextColor(realRangeKm < 80 ? 0xFFFF6B6B : (realRangeKm < 160 ? 0xFFFFD966 : 0xFF7CFFB2));
+                    subs[5].setText(d.canClusterRangeKm >= 0
+                        ? String.format("km · zegary %d km", d.canClusterRangeKm)
+                        : "km (realny)");
                 } else {
-                    vals[4].setText("--");
-                    vals[4].setTextColor(0xFF8FA3B3);
-                    subs[4].setText(en ? "Waiting for 7C0 2129" : "Oczekiwanie na poziom paliwa");
+                    vals[5].setText(d.canClusterRangeKm >= 0 ? String.valueOf(d.canClusterRangeKm) : "--");
+                    vals[5].setTextColor(0xFF8FA3B3);
+                    subs[5].setText(d.canClusterRangeKm >= 0 ? "km (zegary)" : "--");
                 }
 
-                String refDate = HudSlots.formatLastRefuelDate();
-                String cluTag = d.canClusterAvgL100 > 0.5f ? String.format(" · zeg %.1f", d.canClusterAvgL100) : "";
-                String gapTag = HudSlots.tankGapKm >= 0.5 ? String.format(" (+%.0f)", HudSlots.tankGapKm) : "";
+                // Tile 6: Spalanie baku (HUD MAF avg BIG with 2 decimals + cluster 0x61A underneath)
+                String cluTag = d.canClusterAvgL100 > 0.5f ? String.format("zegary: %.1f", d.canClusterAvgL100) : "L/100";
                 if (HudSlots.tankDistKm > 0.2) {
                     double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
-                    vals[5].setText(String.format("%.1f", tAvg));
-                    vals[5].setTextColor(tAvg <= 4.8 ? 0xFF7CFFB2 : (tAvg <= 6.0 ? 0xFFE8EEF2 : 0xFFFFD966));
-                    subs[5].setText(String.format("%.0f km%s · %.1f L%s%s", HudSlots.tankDistKm, gapTag, HudSlots.tankFuelL, cluTag,
-                        refDate.isEmpty() ? "" : (" · " + refDate.substring(0, Math.min(5, refDate.length())))));
+                    vals[6].setText(HudV3.fmtFuel(tAvg));
+                    vals[6].setTextColor(tAvg <= 4.8 ? 0xFF7CFFB2 : (tAvg <= 6.0 ? 0xFFE8EEF2 : 0xFFFFD966));
+                    subs[6].setText(String.format("%.1f L · %s", HudSlots.tankFuelL, cluTag));
                 } else {
-                    vals[5].setText(d.canClusterAvgL100 > 0.5f ? String.format("%.1f*", d.canClusterAvgL100 * HudSlots.fuelCalib) : "--");
-                    vals[5].setTextColor(0xFF8FA3B3);
-                    subs[5].setText(d.canClusterAvgL100 > 0.5f
-                        ? String.format(en ? "Cluster %.1f × %.2f" : "Zegary %.1f × %.2f", d.canClusterAvgL100, HudSlots.fuelCalib)
-                        : (refDate.isEmpty() ? (en ? "Resets after +10% confirm" : "Reset po potwierdzeniu +10%")
-                            : ((en ? "Since: " : "Od: ") + refDate)));
+                    vals[6].setText(d.canClusterAvgL100 > 0.5f ? HudV3.fmtFuel(d.canClusterAvgL100 * HudSlots.fuelCalib) : "--");
+                    vals[6].setTextColor(0xFF8FA3B3);
+                    subs[6].setText(cluTag);
                 }
+
+                // Tile 7: Dystans baku (HUD km BIG + Trip A in parentheses + gap if any)
+                String tripATag = d.canTripAKm >= 0f ? String.format("Trip A: %.1f", d.canTripAKm) : "";
+                String gapTag = HudSlots.tankGapKm >= 0.5 ? String.format(" (+%.0f)", HudSlots.tankGapKm) : "";
+                vals[7].setText(String.format("%.0f km", HudSlots.tankDistKm));
+                vals[7].setTextColor(0xFFE8EEF2);
+                subs[7].setText(!tripATag.isEmpty() ? (tripATag + gapTag) : (HudSlots.formatLastRefuelDate().isEmpty() ? "od tankowania" : ("od " + HudSlots.formatLastRefuelDate())));
             }
         };
         showCardDialog(act, root, updater, true, b);

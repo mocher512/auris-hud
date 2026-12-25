@@ -1202,16 +1202,16 @@ final class HudV3 {
             switch (id - HudSlots.CAT_FUEL) {
                 case HudSlots.FUEL_INST: {
                     float fv = !iceOn ? 0f : (d.speedKmh < 3 ? d.instantFuelLh : d.instantFuelL100) * HudSlots.fuelCalib;
-                    out[1] = String.format("%.1f", fv);
+                    out[1] = fmtFuel(fv);
                     out[2] = (iceOn && d.speedKmh < 3) ? "L/h" : "L/100";
                     out[3] = "99,9"; out[4] = "L/100"; break;
                 }
                 case HudSlots.FUEL_AVG:
-                    out[1] = d.avgFuelL100 > 0.05f ? String.format("%.1f", d.avgFuelL100) : "--";
+                    out[1] = d.avgFuelL100 > 0.05f ? fmtFuel(d.avgFuelL100) : "--";
                     out[2] = "L/100"; out[3] = "19,9"; out[4] = "L/100"; break;
                 case HudSlots.FUEL_TANK_AVG: {
                     double tAvg = HudSlots.tankDistKm > 0.2 ? (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0 : 0.0;
-                    out[1] = tAvg > 0.1 ? String.format("%.1f", tAvg) : "--";
+                    out[1] = tAvg > 0.1 ? fmtFuel(tAvg) : "--";
                     out[2] = "BAK"; out[3] = "19,9"; out[4] = "BAK"; break;
                 }
                 case HudSlots.FUEL_TANK_L:
@@ -1639,7 +1639,7 @@ final class HudV3 {
             case HudSlots.FUEL_AVG:
                 ico = "📊"; unit = "L/100";
                 if (live && d.avgFuelL100 > 0.05f) {
-                    valStr = String.format("%.1f", d.avgFuelL100);
+                    valStr = fmtFuel(d.avgFuelL100);
                     col = d.avgFuelL100 <= 4.5f ? GREEN[2]
                         : (d.avgFuelL100 <= 5.8f ? TXT
                         : (d.avgFuelL100 <= 7.2f ? AMBER[2] : 0xFFFF6B6B));
@@ -1651,7 +1651,7 @@ final class HudV3 {
                 ico = "🛢"; unit = "BAK";
                 if (HudSlots.tankDistKm > 0.2) {
                     double tAvg = (HudSlots.tankFuelL / HudSlots.tankDistKm) * 100.0;
-                    valStr = String.format("%.1f", tAvg);
+                    valStr = fmtFuel(tAvg);
                     col = tAvg <= 4.8 ? GREEN[2] : (tAvg <= 6.0 ? TXT : AMBER[2]);
                 } else { col = LBL; }
                 break;
@@ -1709,7 +1709,7 @@ final class HudV3 {
                 unit = perKm ? "L/100" : "L/h";
                 if (live) {
                     float f = (perKm ? (iceOn ? d.instantFuelL100 : 0f) : d.instantFuelLh) * HudSlots.fuelCalib;
-                    valStr = String.format("%.1f", f);
+                    valStr = fmtFuel(f);
                     col = iceOn ? TXT : GREEN[2];
                 }
                 break;
@@ -2900,6 +2900,10 @@ final class HudV3 {
     }
 
     // ------------------------------------------------------------------ helpers
+    static String fmtFuel(double v) {
+        return v < 10.0 ? String.format("%.2f", v) : String.format("%.1f", v);
+    }
+
     static float evThreshold(ObdData d) {
         if (d.speedKmh >= 70) return 0f;
         if ("S1a".equals(d.warmupStage)) return Math.min(7.5f, Math.max(0f, d.dclKw * 0.45f));
