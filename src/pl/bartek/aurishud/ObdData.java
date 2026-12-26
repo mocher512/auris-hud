@@ -157,6 +157,42 @@ public class ObdData {
     public volatile float batDeltaV = 0f;
     public volatile int batMinIdx = -1;
     public volatile int batMaxIdx = -1;
+    public volatile float batMinV = 0f;
+    public volatile float batMaxV = 0f;
+    // Dynamic peak delta-V observed under load (|hvPowerKw| >= 10 kW) during session
+    public volatile float batMaxLoadDv = 0f;
+    public volatile int batMaxLoadMinBlk = -1;
+    public volatile float batMaxLoadAmp = 0f;
+
+    // Passive EV Coulomb Counting (clean pure-EV discharge segments, speed >= 5 km/h)
+    private boolean evSegActive = false;
+    private float evSegStartSoc = 0f;
+    private double evSegAh = 0.0;
+    private double evSegWh = 0.0;
+    public volatile float passiveCapAh = 0f;
+    public volatile float passiveSohPct = 0f;
+    public volatile int passiveSamples = 0;
+    public volatile boolean passiveSohDirty = false;
+
+    // Active HV Battery Tests: 0=IDLE, 1=CAP_WAIT, 2=CAP_RUN, 3=CAP_DONE, 4=LOAD_WAIT, 5=LOAD_RUN, 6=LOAD_DONE
+    public volatile int batTestMode = 0;
+    public volatile float capTestStartSoc = 0f;
+    public volatile double capTestAh = 0.0;
+    public volatile double capTestWh = 0.0;
+    public volatile long capTestStartMs = 0L;
+    public volatile float capTestResultAh = 0f;
+    public volatile float capTestResultSoh = 0f;
+    public volatile float capTestMaxDv = 0f;
+    public volatile int capTestMinBlk = -1;
+    public volatile String capTestStatus = "";
+
+    public volatile long loadTestStartMs = 0L;
+    public volatile float loadTestPeakA = 0f;
+    public volatile float loadTestMaxDv = 0f;
+    public volatile int loadTestMinBlk = -1;
+    public volatile int loadTestAvgMohm = 0;
+    public volatile String loadTestStatus = "";
+    public volatile String pendingBatHistoryEntry = null;
 
     // Comfort / Customization / A/C probe result
     public volatile boolean customBusy = false;
@@ -452,6 +488,148 @@ public class ObdData {
         }
         if (tripDistKm > 0.05) {
             avgFuelL100 = (float) ((tripFuelL / tripDistKm) * 100.0);
+        }
+        tickBatteryHealth(dtMs);
+    }
+
+    /** Updates live 14-block min/max/dV & dynamic peak-load delta-V whenever 2181 arrives. */
+    public synchronized void updateBlockStats() {
+        float minV = 99f, maxV = 0f;
+        int minI = -1, maxI = -1;
+        for (int i = 0; i < 14; i++) {
+            float v = batBlockV[i];
+            if (v > 5f) {
+                if (v < minV) { minV = v; minI = i; }
+                if (v > maxV) { maxV = v; maxI = i; }
+            }
+        }
+        if (minI >= 0 && maxI >= 0) {
+            batMinV = minV;
+            batMaxV = maxV;
+            batDeltaV = maxV - minV;
+            batMinIdx = minI;
+            batMaxIdx = maxI;
+            if (Math.abs(hvPowerKw) >= 10f && batDeltaV > batMaxLoadDv) {
+                batMaxLoadDv = batDeltaV;
+                batMaxLoadMinBlk = minI + 1;
+                batMaxLoadAmp = Math.abs(hvCurrentA);
+            }
+            if (batTestMode == 2 && batDeltaV > capTestMaxDv) {
+                capTestMaxDv = batDeltaV;
+                capTestMinBlk = minI + 1;
+            }
+            if (batTestMode == 5) {
+                if (Math.abs(hvCurrentA) > loadTestPeakA) loadTestPeakA = Math.abs(hvCurrentA);
+                if (batDeltaV > loadTestMaxDv) {
+                    loadTestMaxDv = batDeltaV;
+                    loadTestMinBlk = minI + 1;
+                }
+            }
+        }
+    }
+
+    /** Passive EV Coulomb Counting + Active Capacity (SOH) & 5s High-Load Test state machine. */
+    private void tickBatteryHealth(long dtMs) {
+        if (HudSlots.demoMode || !connected || socPct < 5f) return;
+        double dtH = dtMs / 3600000.0;
+
+        // 1. Passive EV-only clean discharge estimator (speed >= 5 km/h, ICE off, discharging)
+        boolean inCleanEv = (iceRpm < 100 && speedKmh >= 5 && hvCurrentA >= -2f && hvTempMaxC >= 10 && hvTempMaxC <= 40);
+        if (inCleanEv) {
+            if (!evSegActive) {
+                evSegActive = true;
+                evSegStartSoc = socPct;
+                evSegAh = 0.0;
+                evSegWh = 0.0;
+            }
+            evSegAh += hvCurrentA * dtH;
+            evSegWh += hvPowerKw * 1000.0 * dtH;
+        } else if (evSegActive) {
+            float dsoc = evSegStartSoc - socPct;
+            if (dsoc >= 5.0f && evSegAh >= 0.15) {
+                float cap = (float) (evSegAh / (dsoc / 100.0));
+                if (cap >= 2.5f && cap <= 8.0f) {
+                    passiveCapAh = passiveSamples == 0 ? cap : (passiveCapAh * 0.65f + cap * 0.35f);
+                    passiveSohPct = Math.min(105f, (passiveCapAh / 6.5f) * 100f);
+                    passiveSamples++;
+                    passiveSohDirty = true;
+                }
+            }
+            evSegActive = false;
+        }
+
+        // 2. Active Capacity SOH Test (1=CAP_WAIT, 2=CAP_RUN -> finishes at SOC <= 42% or ICE start)
+        if (batTestMode == 1) {
+            boolean condSpd = speedKmh == 0;
+            boolean condIce = iceRpm < 100;
+            boolean condTmp = (hvTempMaxC <= -90) || (hvTempMaxC >= 10 && hvTempMaxC <= 42);
+            boolean condSoc = socPct >= 52f;
+            boolean condAmp = hvCurrentA >= 8.0f;
+            if (condSpd && condIce && condTmp && condSoc && condAmp) {
+                batTestMode = 2;
+                capTestStartSoc = socPct;
+                capTestAh = 0.0;
+                capTestWh = 0.0;
+                capTestMaxDv = batDeltaV;
+                capTestMinBlk = batMinIdx >= 0 ? (batMinIdx + 1) : -1;
+                capTestStartMs = System.currentTimeMillis();
+                capTestStatus = "Pomiar w toku...";
+            }
+        } else if (batTestMode == 2) {
+            if (speedKmh > 3) {
+                batTestMode = 0;
+                capTestStatus = "Przerwano (auto ruszyło)";
+            } else {
+                capTestAh += Math.max(0f, hvCurrentA) * dtH;
+                capTestWh += Math.max(0f, hvPowerKw) * 1000.0 * dtH;
+                float dsoc = capTestStartSoc - socPct;
+                if (socPct <= 42.0f || iceRpm >= 100) {
+                    if (dsoc >= 6.0f && capTestAh >= 0.20) {
+                        capTestResultAh = (float) (capTestAh / (dsoc / 100.0));
+                        capTestResultSoh = Math.max(10f, Math.min(108f, (capTestResultAh / 6.5f) * 100f));
+                        capTestStatus = String.format(java.util.Locale.US, "Zakończono: %.2f Ah (SOH %.0f%%)", capTestResultAh, capTestResultSoh);
+                        String dt = new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(new java.util.Date());
+                        String blk = capTestMinBlk > 0 ? ("B" + String.format("%02d", capTestMinBlk)) : "--";
+                        pendingBatHistoryEntry = String.format(java.util.Locale.US, "%s|SOH|%.2f Ah|%.0f%%|%s Δ%.2fV",
+                            dt, capTestResultAh, capTestResultSoh, blk, capTestMaxDv);
+                        batTestMode = 3;
+                    } else {
+                        batTestMode = 0;
+                        capTestStatus = iceRpm >= 100
+                            ? "Przerwano (odpalił ICE — ustaw klimę na LO, nie grzanie!)"
+                            : "Za mały spadek SOC — spróbuj ponownie";
+                    }
+                }
+            }
+        }
+
+        // 3. Active 5-second High-Load Test (4=LOAD_WAIT -> auto-triggers at >=12 kW EV -> 5s -> 6=LOAD_DONE)
+        if (batTestMode == 4) {
+            if (hvPowerKw >= 12.0f || hvCurrentA >= 55.0f) {
+                batTestMode = 5;
+                loadTestStartMs = System.currentTimeMillis();
+                loadTestPeakA = Math.abs(hvCurrentA);
+                loadTestMaxDv = batDeltaV;
+                loadTestMinBlk = batMinIdx >= 0 ? (batMinIdx + 1) : -1;
+                loadTestStatus = "Trzymaj obciążenie...";
+            }
+        } else if (batTestMode == 5) {
+            if (Math.abs(hvCurrentA) > loadTestPeakA) loadTestPeakA = Math.abs(hvCurrentA);
+            long elapsed = System.currentTimeMillis() - loadTestStartMs;
+            if (elapsed >= 5000L) {
+                int sumR = 0, cntR = 0;
+                for (int i = 0; i < 14; i++) {
+                    if (batBlockMohm[i] > 0) { sumR += batBlockMohm[i]; cntR++; }
+                }
+                loadTestAvgMohm = cntR > 0 ? Math.round((float) sumR / cntR) : 0;
+                String grade = loadTestMaxDv <= 0.22f ? "BDB" : (loadTestMaxDv <= 0.35f ? "OK" : "UWAGA");
+                loadTestStatus = String.format(java.util.Locale.US, "Wynik: ΔV %.2f V · %s (szczyt %.0f A)", loadTestMaxDv, grade, loadTestPeakA);
+                String dt = new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US).format(new java.util.Date());
+                String blk = loadTestMinBlk > 0 ? ("B" + String.format("%02d", loadTestMinBlk)) : "--";
+                pendingBatHistoryEntry = String.format(java.util.Locale.US, "%s|OBC|Δ%.2f V|%s|%s %.0fA",
+                    dt, loadTestMaxDv, grade, blk, loadTestPeakA);
+                batTestMode = 6;
+            }
         }
     }
 

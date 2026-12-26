@@ -549,6 +549,7 @@ public class ObdService extends Service {
         long lastTankSave = 0;
         long lastSoc2101 = 0;
         long lastTemp2187 = 0;
+        long lastBlocks2181 = 0;
         long lastInv2170 = 0;
         long lastFan219B = 0;
         long lastFanSet = 0;
@@ -718,7 +719,8 @@ public class ObdService extends Service {
                 } else {
                     standingSinceMs = 0;
                 }
-                if (DATA.isStn && DATA.speedKmh == 0 && standingSinceMs > 0 && (now - standingSinceMs) >= 1500L
+                if (DATA.isStn && DATA.speedKmh == 0 && !DATA.acEcoPaused && DATA.batTestMode == 0
+                        && standingSinceMs > 0 && (now - standingSinceMs) >= 1500L
                         && (lastClusterCanProbe == 0 || (now - lastClusterCanProbe) >= 180000L)) {
                     lastClusterCanProbe = now;
                     probeClusterCan();
@@ -794,14 +796,40 @@ public class ObdService extends Service {
                     }
                 }
 
-                // Slow 7E2: SOC (every 2.5s)
-                if (now - lastSoc2101 > 2500) {
+                // Slow 7E2: SOC (every 2.5s normally, every 1.0s during active Capacity SOH test)
+                long socInterval = (DATA.batTestMode == 1 || DATA.batTestMode == 2) ? 1000L : 2500L;
+                if (now - lastSoc2101 > socInterval) {
                     lastSoc2101 = now;
                     String r01 = sendCmd("2101 4", 1400);
                     if (r01 != null) {
                         P3Parser.parse7E2_2101(P3Parser.assembleIsoTp(r01, "7EA"), DATA);
                         framesInWindow++;
                     }
+                }
+
+                // Background 14-block HV voltages (2181, ~45ms on already-selected 7E2):
+                // 250ms in 5s Load Test, 1.5s in Capacity SOH Test, 1.0s under heavy load (>=10kW), 5s normal cruise
+                long blkInterval = DATA.batTestMode == 5 ? 250L
+                    : (DATA.batTestMode == 2 ? 1500L
+                    : (Math.abs(DATA.hvPowerKw) >= 10f ? 1000L : 5000L));
+                if (now - lastBlocks2181 > blkInterval) {
+                    lastBlocks2181 = now;
+                    String r81 = sendCmd("2181 5", 1000);
+                    if (r81 != null && P3Parser.parse7E2_2181_Blocks(P3Parser.assembleIsoTp(r81, "7EA"), DATA)) {
+                        DATA.updateBlockStats();
+                        framesInWindow++;
+                    }
+                }
+
+                // Persist completed active battery test or updated passive SOH
+                if (DATA.pendingBatHistoryEntry != null) {
+                    String entry = DATA.pendingBatHistoryEntry;
+                    DATA.pendingBatHistoryEntry = null;
+                    HudSlots.addBatTestHistory(this, entry);
+                }
+                if (DATA.passiveSohDirty) {
+                    DATA.passiveSohDirty = false;
+                    HudSlots.savePassiveBatSoh(this, DATA.passiveCapAh, DATA.passiveSohPct);
                 }
 
                 // Slow 7E2: HV Battery Temps (every 5s)
@@ -935,18 +963,19 @@ public class ObdService extends Service {
                 logWriter.write("ts_ms,cycle_ms,hz,pids_s,t_7e0,t_2174,t_2198,t_2146,t_2161,"
                     + "speed,ice_rpm,ice_load,accel_pct,ign_deg,maf,ice_kw,mg1_trq,lkwh,bsfc_gkwh,stage,"
                     + "hv_v,hv_a,hv_kw,soc,dcl_kw,ccl_kw,"
-                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan,can_odo,can_tripa,can_avg,can_fuel_raw,can_time_min\n");
+                    + "brk_reg_nm,brk_fric_nm,pure_reg,brk_pct,l100,lh,ice_c,hv_c,inv_c,fan,can_odo,can_tripa,can_avg,can_fuel_raw,can_time_min,bat_min_v,bat_max_v,bat_dv,bat_min_blk\n");
             }
             ObdData d = DATA;
             logWriter.write(String.format(Locale.US,
-                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%.1f,%.1f,%d,%d\n",
+                "%d,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.1f,%.0f,%.1f,%.2f,%.2f,%.1f,%.3f,%.0f,%s,%.1f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%.1f,%.1f,%d,%d,%.2f,%.2f,%.2f,%d\n",
                 ts, cycleMs, d.refreshHz, d.fps, t7e0, t2174, t2198, t2146, t2161,
                 d.speedKmh, d.iceRpm, d.iceLoadPct, d.accelPedalPct, d.ignTimingDeg, d.mafGs, d.icePowerKw, d.mg1TrqNm,
                 d.instantFuelLkwh, d.instantBsfcGkwh, d.warmupStage,
                 d.hvVoltageV, d.hvCurrentA, d.hvPowerKw, d.socPct, d.dclKw, d.cclKw,
                 d.brakeRegenTrqNm, d.brakeMastCylTrqNm, d.isPureRegen ? 1 : 0, d.brakeRegenPct,
                 d.instantFuelL100, d.instantFuelLh, d.iceTempC, d.hvTempMaxC, d.invTempC, d.hvFanSpeed,
-                d.canOdoKm, d.canTripAKm, d.canClusterAvgL100, d.canFuelRaw, d.canTripTimeMin));
+                d.canOdoKm, d.canTripAKm, d.canClusterAvgL100, d.canFuelRaw, d.canTripTimeMin,
+                d.batMinV, d.batMaxV, d.batDeltaV, d.batMinIdx >= 0 ? (d.batMinIdx + 1) : 0));
             DATA.logRows++;
             if (++logUnflushed >= 10) {
                 logWriter.flush();

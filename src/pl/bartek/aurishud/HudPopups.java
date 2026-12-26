@@ -2094,15 +2094,16 @@ public final class HudPopups {
     }
 
     // =========================================================================
-    // 5. GRAPHICAL HV BATTERY HEALTH POPUP (14 BLOCKS COLOR-CODED BARS)
+    // 5. GRAPHICAL HV BATTERY HEALTH & TESTS POPUP (4 TABS: BLOCKS / SOH / LOAD / HISTORY)
     // =========================================================================
     public static void showBattery(final Context act, final Runnable onRefresh) {
         final Context dCtx = dialogContext(act);
         final boolean en = HudSlots.isEn();
         LinearLayout root = new LinearLayout(dCtx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 12), dp(dCtx, 10));
+        root.setPadding(dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10));
 
+        // Header: universal title + live ΔV badge
         LinearLayout hdr = new LinearLayout(dCtx);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
@@ -2112,7 +2113,7 @@ public final class HudPopups {
         hdr.setLayoutParams(hlp);
 
         TextView title = new TextView(dCtx);
-        title.setText(en ? "🔋 HV Battery — 14 Blocks" : "🔋 Bateria HV — 14 bloków");
+        title.setText(en ? "🔋 HV Battery" : "🔋 Bateria HV");
         title.setTextColor(0xFFF8FAFC);
         title.setTextSize(18f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2120,17 +2121,71 @@ public final class HudPopups {
         hdr.addView(title);
 
         final TextView badgeDelta = new TextView(dCtx);
-        badgeDelta.setTextSize(14.5f);
+        badgeDelta.setTextSize(14f);
         badgeDelta.setTypeface(Typeface.DEFAULT_BOLD);
         badgeDelta.setPadding(dp(dCtx, 10), dp(dCtx, 4), dp(dCtx, 10), dp(dCtx, 4));
         hdr.addView(badgeDelta);
         root.addView(hdr);
 
+        // 4 top tabs right inside the main HV Battery window
+        LinearLayout tabRow = new LinearLayout(dCtx);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        trlp.bottomMargin = dp(dCtx, 8);
+        tabRow.setLayoutParams(trlp);
+        String[] tabNames = en
+            ? new String[]{"🔋 14 Blocks", "🧪 Capacity", "⚡ Load 5s", "📊 History"}
+            : new String[]{"🔋 14 bloków", "🧪 Pojemność", "⚡ Obciążenie", "📊 Historia"};
+        final TextView[] tabBtns = new TextView[4];
+        final LinearLayout[] pages = new LinearLayout[4];
+        final int[] curTab = {0};
+
+        for (int i = 0; i < 4; i++) {
+            final int ti = i;
+            TextView tb = new TextView(dCtx);
+            tb.setText(tabNames[i]);
+            tb.setTextSize(13f);
+            tb.setTypeface(Typeface.DEFAULT_BOLD);
+            tb.setGravity(Gravity.CENTER);
+            tb.setSingleLine(true);
+            tb.setPadding(dp(dCtx, 6), dp(dCtx, 9), dp(dCtx, 6), dp(dCtx, 9));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) blp.leftMargin = dp(dCtx, 5);
+            tb.setLayoutParams(blp);
+            tabBtns[i] = tb;
+            tabRow.addView(tb);
+
+            LinearLayout pg = new LinearLayout(dCtx);
+            pg.setOrientation(LinearLayout.VERTICAL);
+            pg.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            pages[i] = pg;
+            tb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    curTab[0] = ti;
+                    for (int k = 0; k < 4; k++) {
+                        pages[k].setVisibility(k == ti ? View.VISIBLE : View.GONE);
+                        tabBtns[k].setTextColor(k == ti ? 0xFFF8FAFC : 0xFF94A3B8);
+                        tabBtns[k].setBackground(box(k == ti ? 0xFF1E3A5F : 0xFF141E2B,
+                            k == ti ? 0xFF38BDF8 : 0xFF223042, dp(dCtx, 8), dp(dCtx, 1)));
+                    }
+                }
+            });
+        }
+        for (int k = 0; k < 4; k++) {
+            tabBtns[k].setTextColor(k == 0 ? 0xFFF8FAFC : 0xFF94A3B8);
+            tabBtns[k].setBackground(box(k == 0 ? 0xFF1E3A5F : 0xFF141E2B,
+                k == 0 ? 0xFF38BDF8 : 0xFF223042, dp(dCtx, 8), dp(dCtx, 1)));
+        }
+        root.addView(tabRow);
+        for (int k = 0; k < 4; k++) root.addView(pages[k]);
+
+        // ================= TAB 0: 14 BLOCKS =================
         LinearLayout kpiRow = new LinearLayout(dCtx);
         kpiRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        klp.bottomMargin = dp(dCtx, 10);
+        klp.bottomMargin = dp(dCtx, 8);
         kpiRow.setLayoutParams(klp);
 
         final TextView[] kpiVals = new TextView[4];
@@ -2141,7 +2196,7 @@ public final class HudPopups {
             LinearLayout k = new LinearLayout(dCtx);
             k.setOrientation(LinearLayout.VERTICAL);
             k.setGravity(Gravity.CENTER);
-            k.setPadding(dp(dCtx, 6), dp(dCtx, 8), dp(dCtx, 6), dp(dCtx, 8));
+            k.setPadding(dp(dCtx, 6), dp(dCtx, 7), dp(dCtx, 6), dp(dCtx, 7));
             k.setBackground(box(0xFF141E2B, 0xFF223042, dp(dCtx, 10), dp(dCtx, 1)));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) ilp.leftMargin = dp(dCtx, 6);
@@ -2157,13 +2212,26 @@ public final class HudPopups {
             TextView v = new TextView(dCtx);
             v.setText("--");
             v.setTextColor(0xFFF1F5F9);
-            v.setTextSize(24f);
+            v.setTextSize(23f);
             v.setTypeface(Typeface.DEFAULT_BOLD);
             k.addView(v);
             kpiVals[i] = v;
             kpiRow.addView(k);
         }
-        root.addView(kpiRow);
+        pages[0].addView(kpiRow);
+
+        final TextView tvPassiveBar = new TextView(dCtx);
+        tvPassiveBar.setTextColor(0xFF7CFFB2);
+        tvPassiveBar.setTextSize(13f);
+        tvPassiveBar.setTypeface(Typeface.DEFAULT_BOLD);
+        tvPassiveBar.setGravity(Gravity.CENTER);
+        tvPassiveBar.setPadding(dp(dCtx, 8), dp(dCtx, 5), dp(dCtx, 8), dp(dCtx, 5));
+        tvPassiveBar.setBackground(box(0xFF0E2233, 0xFF224563, dp(dCtx, 8), dp(dCtx, 1)));
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pblp.bottomMargin = dp(dCtx, 6);
+        tvPassiveBar.setLayoutParams(pblp);
+        pages[0].addView(tvPassiveBar);
 
         final View barsView = new View(dCtx) {
             final Paint pf = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2172,7 +2240,7 @@ public final class HudPopups {
 
             @Override protected void onMeasure(int wSpec, int hSpec) {
                 int w = MeasureSpec.getSize(wSpec);
-                setMeasuredDimension(w, dp(dCtx, 310));
+                setMeasuredDimension(w, dp(dCtx, 285));
             }
 
             @Override protected void onDraw(Canvas c) {
@@ -2181,7 +2249,7 @@ public final class HudPopups {
                 float colGap = dp(dCtx, 14);
                 float colW = (w - colGap) * 0.5f;
                 float rowH = h / 7f;
-                float barH = Math.min(dp(dCtx, 16), rowH * 0.48f);
+                float barH = Math.min(dp(dCtx, 15), rowH * 0.48f);
 
                 float minV = 99f, maxV = 0f;
                 boolean hasBlocks = false;
@@ -2264,19 +2332,215 @@ public final class HudPopups {
                 }
             }
         };
-        root.addView(barsView);
+        pages[0].addView(barsView);
 
         TextView legend = new TextView(dCtx);
         legend.setText(en
             ? "🔵 MAX   🟢 OK (≤0.09V)   🟡 Weaker   🔴 Weakest (MIN)"
             : "🔵 MAX   🟢 OK (≤0.09V)   🟡 Słabszy   🔴 Najsłabszy (MIN)");
         legend.setTextColor(0xFF94A3B8);
-        legend.setTextSize(12.5f);
+        legend.setTextSize(12f);
         legend.setGravity(Gravity.CENTER);
-        legend.setPadding(0, dp(dCtx, 6), 0, dp(dCtx, 4));
-        root.addView(legend);
+        legend.setPadding(0, dp(dCtx, 4), 0, dp(dCtx, 4));
+        pages[0].addView(legend);
+        addCloseBtn(dCtx, pages[0], en ? "↻ Refresh 14 blocks + IR" : "↻ Odśwież 14 bloków + mΩ", onRefresh);
 
-        addCloseBtn(dCtx, root, en ? "↻ Refresh" : "↻ Odśwież", onRefresh);
+        // ================= TAB 1: CAPACITY SOH TEST (52% -> 42%) =================
+        final TextView[] capChecks = new TextView[5];
+        LinearLayout chkGrid = new LinearLayout(dCtx);
+        chkGrid.setOrientation(LinearLayout.VERTICAL);
+        for (int rIdx = 0; rIdx < 2; rIdx++) {
+            LinearLayout rRow = new LinearLayout(dCtx);
+            rRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp2.bottomMargin = dp(dCtx, 5);
+            rRow.setLayoutParams(rlp2);
+            for (int cIdx = 0; cIdx < 2; cIdx++) {
+                int idx = rIdx * 2 + cIdx;
+                TextView tv = new TextView(dCtx);
+                tv.setTextSize(13f);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setPadding(dp(dCtx, 8), dp(dCtx, 7), dp(dCtx, 8), dp(dCtx, 7));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (cIdx > 0) clp.leftMargin = dp(dCtx, 6);
+                tv.setLayoutParams(clp);
+                capChecks[idx] = tv;
+                rRow.addView(tv);
+            }
+            chkGrid.addView(rRow);
+        }
+        TextView tvLoadChk = new TextView(dCtx);
+        tvLoadChk.setTextSize(13.5f);
+        tvLoadChk.setTypeface(Typeface.DEFAULT_BOLD);
+        tvLoadChk.setPadding(dp(dCtx, 10), dp(dCtx, 8), dp(dCtx, 10), dp(dCtx, 8));
+        LinearLayout.LayoutParams lclp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lclp.bottomMargin = dp(dCtx, 8);
+        tvLoadChk.setLayoutParams(lclp);
+        capChecks[4] = tvLoadChk;
+        chkGrid.addView(tvLoadChk);
+        pages[1].addView(chkGrid);
+
+        TextView capTip = new TextView(dCtx);
+        capTip.setText(en
+            ? "Tip: Turn on A/C at LO (min temp) + MAX blower + headlights + rear defogger (NO heat — avoids starting ICE!). Test auto-starts at ≥ 8 A and finishes at 42% SOC."
+            : "Wskazówka: włącz klimę A/C na LO (min. temp.) + dmuchawę MAX + światła + ogrzewanie tylnej szyby (NIE grzanie — żeby nie odpalić ICE!). Test ruszy sam przy ≥ 8 A i zakończy się przy 42% SOC.");
+        capTip.setTextColor(0xFFCBD5E1);
+        capTip.setTextSize(12.5f);
+        capTip.setPadding(dp(dCtx, 10), dp(dCtx, 8), dp(dCtx, 10), dp(dCtx, 8));
+        capTip.setBackground(box(0xFF0E2233, 0xFF224563, dp(dCtx, 8), dp(dCtx, 1)));
+        LinearLayout.LayoutParams ctlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ctlp.bottomMargin = dp(dCtx, 8);
+        capTip.setLayoutParams(ctlp);
+        pages[1].addView(capTip);
+
+        final TextView tvCapLive = new TextView(dCtx);
+        tvCapLive.setTextColor(0xFFF8FAFC);
+        tvCapLive.setTextSize(17f);
+        tvCapLive.setTypeface(Typeface.DEFAULT_BOLD);
+        tvCapLive.setGravity(Gravity.CENTER);
+        tvCapLive.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        tvCapLive.setBackground(box(0xFF141E2B, 0xFF2B3E56, dp(dCtx, 10), dp(dCtx, 1)));
+        LinearLayout.LayoutParams clvlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clvlp.bottomMargin = dp(dCtx, 8);
+        tvCapLive.setLayoutParams(clvlp);
+        pages[1].addView(tvCapLive);
+
+        LinearLayout capBtns = new LinearLayout(dCtx);
+        capBtns.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView btnCapStart = new TextView(dCtx);
+        btnCapStart.setText(en ? "▶ ARM / START SOH TEST" : "▶ UZBRÓJ / START TESTU SOH");
+        btnCapStart.setTextColor(0xFF052E16);
+        btnCapStart.setTextSize(14f);
+        btnCapStart.setTypeface(Typeface.DEFAULT_BOLD);
+        btnCapStart.setGravity(Gravity.CENTER);
+        btnCapStart.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        btnCapStart.setBackground(box(0xFF00E676, 0xFF7CFFB2, dp(dCtx, 9), dp(dCtx, 1)));
+        btnCapStart.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
+        btnCapStart.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ObdData d = ObdService.DATA;
+                d.batTestMode = 1;
+                d.capTestStatus = en ? "Armed — waiting for conditions (≥8 A)..." : "Uzbrojony — czekam na warunki (≥8 A)...";
+            }
+        });
+        capBtns.addView(btnCapStart);
+
+        TextView btnCapStop = new TextView(dCtx);
+        btnCapStop.setText(en ? "✖ Stop" : "✖ Przerwij");
+        btnCapStop.setTextColor(0xFFF8FAFC);
+        btnCapStop.setTextSize(14f);
+        btnCapStop.setTypeface(Typeface.DEFAULT_BOLD);
+        btnCapStop.setGravity(Gravity.CENTER);
+        btnCapStop.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        btnCapStop.setBackground(box(0xFF1E293B, 0xFF475569, dp(dCtx, 9), dp(dCtx, 1)));
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cslp.leftMargin = dp(dCtx, 8);
+        btnCapStop.setLayoutParams(cslp);
+        btnCapStop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ObdService.DATA.batTestMode = 0;
+                ObdService.DATA.capTestStatus = en ? "Cancelled" : "Anulowano";
+            }
+        });
+        capBtns.addView(btnCapStop);
+        pages[1].addView(capBtns);
+
+        // ================= TAB 2: 5s HIGH-LOAD WEAK BLOCK TEST =================
+        TextView loadTip = new TextView(dCtx);
+        loadTip.setText(en
+            ? "5-second high-load test: arm the test, then draw ≥ 12 kW EV (smooth EV acceleration or D + brake + gas) for 5 s. Polls all 14 blocks at max rate to catch the weakest cell."
+            : "5-sekundowy test obciążeniowy: uzbrój test i utrzymaj ≥ 12 kW na EV (płynne przyspieszenie EV lub D + hamulec + gaz) przez 5 s. Szybki odczyt 14 bloków wyłapie najsłabsze ogniwo.");
+        loadTip.setTextColor(0xFFCBD5E1);
+        loadTip.setTextSize(13f);
+        loadTip.setPadding(dp(dCtx, 10), dp(dCtx, 9), dp(dCtx, 10), dp(dCtx, 9));
+        loadTip.setBackground(box(0xFF0E2233, 0xFF224563, dp(dCtx, 8), dp(dCtx, 1)));
+        LinearLayout.LayoutParams ltlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ltlp.bottomMargin = dp(dCtx, 10);
+        loadTip.setLayoutParams(ltlp);
+        pages[2].addView(loadTip);
+
+        final TextView tvLoadLive = new TextView(dCtx);
+        tvLoadLive.setTextColor(0xFFF8FAFC);
+        tvLoadLive.setTextSize(18f);
+        tvLoadLive.setTypeface(Typeface.DEFAULT_BOLD);
+        tvLoadLive.setGravity(Gravity.CENTER);
+        tvLoadLive.setPadding(dp(dCtx, 12), dp(dCtx, 16), dp(dCtx, 12), dp(dCtx, 16));
+        tvLoadLive.setBackground(box(0xFF141E2B, 0xFF2B3E56, dp(dCtx, 10), dp(dCtx, 1)));
+        LinearLayout.LayoutParams llvlp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        llvlp.bottomMargin = dp(dCtx, 10);
+        tvLoadLive.setLayoutParams(llvlp);
+        pages[2].addView(tvLoadLive);
+
+        LinearLayout loadBtns = new LinearLayout(dCtx);
+        loadBtns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView btnLoadStart = new TextView(dCtx);
+        btnLoadStart.setText(en ? "⚡ ARM 5s LOAD TEST" : "⚡ UZBRÓJ TEST 5s");
+        btnLoadStart.setTextColor(0xFF2B1A00);
+        btnLoadStart.setTextSize(14f);
+        btnLoadStart.setTypeface(Typeface.DEFAULT_BOLD);
+        btnLoadStart.setGravity(Gravity.CENTER);
+        btnLoadStart.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        btnLoadStart.setBackground(box(0xFFFFC400, 0xFFFFE066, dp(dCtx, 9), dp(dCtx, 1)));
+        btnLoadStart.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
+        btnLoadStart.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ObdData d = ObdService.DATA;
+                d.batTestMode = 4;
+                d.loadTestPeakA = 0f;
+                d.loadTestMaxDv = 0f;
+                d.loadTestMinBlk = -1;
+                d.loadTestStatus = en ? "Armed — draw ≥ 12 kW EV!" : "Uzbrojony — daj ≥ 12 kW na EV!";
+            }
+        });
+        loadBtns.addView(btnLoadStart);
+
+        TextView btnLoadStop = new TextView(dCtx);
+        btnLoadStop.setText(en ? "✖ Stop" : "✖ Reset");
+        btnLoadStop.setTextColor(0xFFF8FAFC);
+        btnLoadStop.setTextSize(14f);
+        btnLoadStop.setTypeface(Typeface.DEFAULT_BOLD);
+        btnLoadStop.setGravity(Gravity.CENTER);
+        btnLoadStop.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        btnLoadStop.setBackground(box(0xFF1E293B, 0xFF475569, dp(dCtx, 9), dp(dCtx, 1)));
+        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lslp.leftMargin = dp(dCtx, 8);
+        btnLoadStop.setLayoutParams(lslp);
+        btnLoadStop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ObdService.DATA.batTestMode = 0;
+                ObdService.DATA.loadTestStatus = "";
+            }
+        });
+        loadBtns.addView(btnLoadStop);
+        pages[2].addView(loadBtns);
+
+        // ================= TAB 3: HISTORY & SUMMARY =================
+        final TextView tvHistSummary = new TextView(dCtx);
+        tvHistSummary.setTextColor(0xFF7CFFB2);
+        tvHistSummary.setTextSize(16f);
+        tvHistSummary.setTypeface(Typeface.DEFAULT_BOLD);
+        tvHistSummary.setGravity(Gravity.CENTER);
+        tvHistSummary.setPadding(dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12));
+        tvHistSummary.setBackground(box(0xFF0D2618, 0xFF00E676, dp(dCtx, 10), dp(dCtx, 1)));
+        LinearLayout.LayoutParams hslp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hslp.bottomMargin = dp(dCtx, 8);
+        tvHistSummary.setLayoutParams(hslp);
+        pages[3].addView(tvHistSummary);
+
+        final TextView tvHistList = new TextView(dCtx);
+        tvHistList.setTextColor(0xFFE2ECF4);
+        tvHistList.setTextSize(14f);
+        tvHistList.setTypeface(Typeface.MONOSPACE);
+        tvHistList.setPadding(dp(dCtx, 12), dp(dCtx, 10), dp(dCtx, 12), dp(dCtx, 10));
+        tvHistList.setBackground(box(0xFF141E2B, 0xFF223042, dp(dCtx, 10), dp(dCtx, 1)));
+        pages[3].addView(tvHistList);
 
         Runnable updater = new Runnable() {
             @Override public void run() {
@@ -2289,6 +2553,16 @@ public final class HudPopups {
                 kpiVals[2].setText(live ? String.format("%+.1fA", cur) : "--");
                 kpiVals[2].setTextColor(cur > 0.5f ? 0xFF7DD3FC : (cur < -0.5f ? 0xFFFFD966 : 0xFFE2ECF4));
                 kpiVals[3].setText(live && d.hvTempMaxC > -90 ? (d.hvTempMaxC + "° · " + d.hvFanSpeed) : "--");
+
+                float showAh = d.passiveCapAh > 0.5f ? d.passiveCapAh : HudSlots.savedPassiveCapAh;
+                float showSoh = d.passiveSohPct > 5f ? d.passiveSohPct : HudSlots.savedPassiveSohPct;
+                String sohStr = showAh > 0.5f
+                    ? String.format("SOH ~%.0f%% (%.2f Ah)", showSoh, showAh)
+                    : (en ? "SOH: drive EV to estimate" : "SOH w tle: zbieram z jazdy EV");
+                String loadStr = d.batMaxLoadDv > 0.01f
+                    ? String.format(" · Max ΔV(obc): %.2fV (B%02d)", d.batMaxLoadDv, d.batMaxLoadMinBlk)
+                    : "";
+                tvPassiveBar.setText(sohStr + loadStr);
 
                 float minV = 99f, maxV = 0f;
                 for (int i = 0; i < 14; i++) {
@@ -2318,6 +2592,93 @@ public final class HudPopups {
                     badgeDelta.setBackground(box(0xFF151B22, 0xFF33414D, dp(dCtx, 99), dp(dCtx, 1)));
                 }
                 barsView.invalidate();
+
+                // Update Tab 1: Capacity SOH Test checklist & live state
+                boolean cSpd = live && d.speedKmh == 0;
+                boolean cIce = live && d.iceRpm < 100;
+                boolean cTmp = live && (d.hvTempMaxC <= -90 || (d.hvTempMaxC >= 10 && d.hvTempMaxC <= 42));
+                boolean cSoc = live && d.socPct >= 52f;
+                boolean cAmp = live && d.hvCurrentA >= 8.0f;
+                String[] cTxt = {
+                    (cSpd ? "✓ " : "✖ ") + (en ? "Stopped (0 km/h)" : "Auto stoi (0 km/h)"),
+                    (cIce ? "✓ " : "✖ ") + (en ? "ICE OFF (0 RPM)" : "Silnik ICE zgaszony"),
+                    (cTmp ? "✓ " : "! ") + "Temp. HV: " + (d.hvTempMaxC > -90 ? (d.hvTempMaxC + "°C") : "--"),
+                    (cSoc ? "✓ " : "! ") + String.format("SOC: %.0f%% (≥52%%)", d.socPct),
+                    (cAmp ? "✓ " : "⏳ ") + String.format(en ? "HV Load: %.1f A (target ≥ 8 A)" : "Obciążenie HV: %.1f A (cel ≥ 8 A)", Math.max(0f, d.hvCurrentA))
+                };
+                boolean[] cOk = {cSpd, cIce, cTmp, cSoc, cAmp};
+                for (int i = 0; i < 5; i++) {
+                    capChecks[i].setText(cTxt[i]);
+                    capChecks[i].setTextColor(cOk[i] ? 0xFF7CFFB2 : 0xFFFFD966);
+                    capChecks[i].setBackground(box(cOk[i] ? 0xFF0D2B1C : 0xFF2B220B,
+                        cOk[i] ? 0xFF00E676 : 0xFFFFC400, dp(dCtx, 8), dp(dCtx, 1)));
+                }
+                if (d.batTestMode == 2) {
+                    float dsoc = Math.max(0f, d.capTestStartSoc - d.socPct);
+                    float goal = Math.max(1f, d.capTestStartSoc - 42f);
+                    int pctDone = Math.min(100, Math.round((dsoc / goal) * 100f));
+                    tvCapLive.setText(String.format("⏳ POMIAR %d%%  (%.0f%% → %.0f%% → 42%%)\nPrąd: %.1f A · Oddano: %.2f Ah · ΔV: %.2f V",
+                        pctDone, d.capTestStartSoc, d.socPct, Math.max(0f, d.hvCurrentA), d.capTestAh, d.batDeltaV));
+                    tvCapLive.setTextColor(0xFF7DD3FC);
+                } else if (d.batTestMode == 3) {
+                    float evKm = (d.capTestResultAh * 201.6f * 0.23f) / 105f;
+                    tvCapLive.setText(String.format("✅ WYNIK: %.2f Ah · SOH %.0f%%\nZasięg EV ~%.1f km · Max ΔV: %.2f V (B%02d)",
+                        d.capTestResultAh, d.capTestResultSoh, evKm, d.capTestMaxDv, Math.max(1, d.capTestMinBlk)));
+                    tvCapLive.setTextColor(0xFF7CFFB2);
+                } else {
+                    String st = d.capTestStatus.isEmpty()
+                        ? (cSoc ? (en ? "Press ARM, then turn on A/C LO + MAX + lights" : "Kliknij UZBRÓJ i włącz klimę LO + MAX + światła")
+                                : (en ? "Charge to ≥52% SOC first (D + brake + light gas)" : "Podładuj najpierw do ≥52% SOC (D + hamulec + lekki gaz)"))
+                        : d.capTestStatus;
+                    tvCapLive.setText(st);
+                    tvCapLive.setTextColor(0xFFE2ECF4);
+                }
+
+                // Update Tab 2: 5s Load Test
+                if (d.batTestMode == 4) {
+                    tvLoadLive.setText(String.format("⚡ CZEKAM NA MOC ≥ 12 kW\nTeraz: %.1f kW (%.0f A) · ΔV: %.2f V",
+                        Math.max(0f, d.hvPowerKw), Math.max(0f, d.hvCurrentA), d.batDeltaV));
+                    tvLoadLive.setTextColor(0xFFFFD966);
+                } else if (d.batTestMode == 5) {
+                    long left = Math.max(0L, 5000L - (System.currentTimeMillis() - d.loadTestStartMs));
+                    tvLoadLive.setText(String.format("🔥 TRZYMAJ! Pozostało %.1f s\nSzczyt: %.0f A · Max ΔV: %.2f V (B%02d)",
+                        left / 1000f, d.loadTestPeakA, d.loadTestMaxDv, Math.max(1, d.loadTestMinBlk)));
+                    tvLoadLive.setTextColor(0xFFFF8A8A);
+                } else if (d.batTestMode == 6) {
+                    String blk = d.loadTestMinBlk > 0 ? String.format("B%02d", d.loadTestMinBlk) : "--";
+                    tvLoadLive.setText(String.format("✅ %s\nNajsłabszy: %s · Śr. IR: %d mΩ",
+                        d.loadTestStatus, blk, d.loadTestAvgMohm));
+                    tvLoadLive.setTextColor(0xFF7CFFB2);
+                } else {
+                    tvLoadLive.setText(String.format("Moc EV: %.1f kW (%.0f A) · SOC: %.0f%%\nKliknij UZBRÓJ, aby rozpocząć 5s test",
+                        Math.max(0f, d.hvPowerKw), Math.max(0f, d.hvCurrentA), d.socPct));
+                    tvLoadLive.setTextColor(0xFFE2ECF4);
+                }
+
+                // Update Tab 3: History
+                float bestAh = d.capTestResultAh > 0.5f ? d.capTestResultAh : showAh;
+                float bestSoh = d.capTestResultSoh > 5f ? d.capTestResultSoh : showSoh;
+                if (bestAh > 0.5f) {
+                    float evKm = (bestAh * 201.6f * 0.23f) / 105f;
+                    tvHistSummary.setText(String.format("Pojemność: %.2f Ah · SOH ~%.0f%%\nRealny zasięg EV (65→42%%): ~%.1f km",
+                        bestAh, bestSoh, evKm));
+                } else {
+                    tvHistSummary.setText(en ? "Run Capacity test or drive EV to estimate SOH"
+                                             : "Wykonaj test Pojemności lub pojeździj na EV");
+                }
+                String hist = HudSlots.batTestHistory == null ? "" : HudSlots.batTestHistory;
+                if (hist.isEmpty()) {
+                    tvHistList.setText(en ? "No saved tests yet." : "Brak zapisanych testów.\nWyniki testów SOH i 5s zapiszą się tu automatycznie.");
+                } else {
+                    String[] rowsH = hist.split(";");
+                    StringBuilder sbH = new StringBuilder();
+                    for (int i = 0; i < rowsH.length; i++) {
+                        if (rowsH[i].isEmpty()) continue;
+                        if (sbH.length() > 0) sbH.append("\n");
+                        sbH.append("• ").append(rowsH[i].replace("|", " · "));
+                    }
+                    tvHistList.setText(sbH.toString());
+                }
             }
         };
         showCardDialog(act, root, updater);

@@ -163,6 +163,10 @@ public final class HudSlots {
     public static volatile float lastCanTripBKm = -1f;
     public static volatile int lastEcuDistKm = -1;
     public static volatile long lastRefuelEpochMs = 0L;
+    // Persisted HV Battery SOH & test history (semicolon-separated recent entries)
+    public static volatile float savedPassiveCapAh = 0f;
+    public static volatile float savedPassiveSohPct = 0f;
+    public static volatile String batTestHistory = "";
 
     private static volatile boolean loaded = false;
 
@@ -226,6 +230,9 @@ public final class HudSlots {
         lastCanTripBKm = sp.getFloat("last_can_tripb", -1f);
         lastEcuDistKm = sp.getInt("last_ecu_dist", -1);
         lastRefuelEpochMs = sp.getLong("last_refuel_ms", 0L);
+        savedPassiveCapAh = sp.getFloat("bat_pass_ah", 0f);
+        savedPassiveSohPct = sp.getFloat("bat_pass_soh", 0f);
+        batTestHistory = sp.getString("bat_test_hist", "");
         loaded = true;
     }
 
@@ -297,6 +304,36 @@ public final class HudSlots {
         if (ObdService.DATA.ecuDistKm >= 0) lastEcuDistKm = ObdService.DATA.ecuDistKm;
         lastRefuelEpochMs = System.currentTimeMillis();
         saveTank(ctx);
+    }
+
+    public static void addBatTestHistory(Context ctx, String entry) {
+        if (entry == null || entry.isEmpty()) return;
+        String cur = batTestHistory == null ? "" : batTestHistory;
+        String[] parts = cur.isEmpty() ? new String[0] : cur.split(";");
+        StringBuilder sb = new StringBuilder(entry);
+        int keep = Math.min(4, parts.length);
+        for (int i = 0; i < keep; i++) {
+            if (!parts[i].isEmpty()) sb.append(";").append(parts[i]);
+        }
+        batTestHistory = sb.toString();
+        if (ctx != null) {
+            ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("bat_test_hist", batTestHistory)
+                .putFloat("bat_pass_ah", savedPassiveCapAh)
+                .putFloat("bat_pass_soh", savedPassiveSohPct)
+                .apply();
+        }
+    }
+
+    public static void savePassiveBatSoh(Context ctx, float capAh, float sohPct) {
+        savedPassiveCapAh = capAh;
+        savedPassiveSohPct = sohPct;
+        if (ctx != null) {
+            ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putFloat("bat_pass_ah", savedPassiveCapAh)
+                .putFloat("bat_pass_soh", savedPassiveSohPct)
+                .apply();
+        }
     }
 
     public static String formatLastRefuelDate() {
